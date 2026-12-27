@@ -496,13 +496,13 @@ void LoadingProgress::SetupControlStates()
 		BASEMODPANEL_SINGLETON.SetupPartnerInScience();
 		SetupPartnerInScience();
 	}
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_WORKSHOP )
 	else if ( BASEMODPANEL_SINGLETON.GetCurrentCommunityMapID() != 0 && BASEMODPANEL_SINGLETON.GetCommunityMapQueueMode() != QUEUEMODE_INVALID )
 	{
 		BASEMODPANEL_SINGLETON.SetupCommunityMapLoad();
 		SetupCommunityMapLoad();
 	}
-#endif // PORTAL2_PUZZLEMAKER
+#endif // PORTAL2_WORKSHOP
 
 	// Hold on to start frame slightly
 	m_flLastEngineTime = Plat_FloatTime() + 0.2f;
@@ -596,7 +596,7 @@ void LoadingProgress::SetupCommunityMapLoad()
 		}
 	}
 
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_WORKSHOP )
 	// Get the avatar for the author of this map
 	const PublishedFileInfo_t *pInfo = WorkshopManager().GetPublishedFileInfoByID( BASEMODPANEL_SINGLETON.GetCurrentCommunityMapID() );
 	if ( pInfo )
@@ -633,7 +633,7 @@ void LoadingProgress::SetupCommunityMapLoad()
 
 		ShowEmployeeBadge( true );
 	}
-#endif // PORTAL2_PUZZLEMAKER
+#endif // PORTAL2_WORKSHOP
 }
 
 bool LoadingProgress::LoadingProgressWantsIsolatedRender( bool bContextValid )

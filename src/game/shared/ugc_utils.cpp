@@ -35,6 +35,21 @@ ISteamRemoteStorage *GetISteamRemoteStorage()
 	return ( steamapicontext != NULL ) ? steamapicontext->SteamRemoteStorage() : NULL;
 }
 
+#if defined( PORTAL2 ) && ( defined( PORTAL2_PUZZLEMAKER ) || defined( PORTAL2_WORKSHOP ) )
+//-----------------------------------------------------------------------------
+// Purpose: Parse the current community map PublishedFileId_t as a 64-bit unsigned int
+//-----------------------------------------------------------------------------
+PublishedFileId_t Portal2_GetCurrentCommunityMapID( void )
+{
+	extern ConVar cm_current_community_map;
+	const char *pszMapID = cm_current_community_map.GetString();
+	if ( !pszMapID || !pszMapID[0] )
+		return 0;
+
+	return (PublishedFileId_t)strtoull( pszMapID, NULL, 10 );
+}
+#endif
+
 //-----------------------------------------------------------------------------
 // Constructor
 //-----------------------------------------------------------------------------
@@ -186,7 +201,7 @@ UGCFileRequestStatus_t CUGCFileRequest::StartDownload(	UGCHandle_t hFileHandle,
 	}
 
 	// We were unable to start our download through the Steam API
-	return ThrowError( "[UGC] Failed to initiate download of file (%s%s%s) from cloud\n", lpszTargetDirectory, CORRECT_PATH_SEPARATOR, lpszTargetFilename );
+	return ThrowError( "[UGC] Failed to initiate download of file (%s%c%s) from cloud\n", lpszTargetDirectory ? lpszTargetDirectory : "", CORRECT_PATH_SEPARATOR, lpszTargetFilename ? lpszTargetFilename : "" );
 }
 
 //-----------------------------------------------------------------------------
@@ -202,9 +217,31 @@ UGCFileRequestStatus_t CUGCFileRequest::StartUpload( CUtlBuffer &buffer, const c
 	Log_Msg( LOG_WORKSHOP, "[UGC] Saving %s to user cloud. (%f)\n", lpszFilename, gpGlobals->realtime );
 #endif // LOG_FILEREQUEST_PROGRESS
 
-	// Write the local copy of the file
+	// Write the local copy of the file in chunks (Steam Cloud single-write limit is 100 MB)
 	ISteamRemoteStorage *pRemoteStorage = GetISteamRemoteStorage();
-	if ( !pRemoteStorage || !pRemoteStorage->FileWrite( lpszFilename, buffer.Base(), buffer.TellPut() ) )
+	if ( !pRemoteStorage )
+		return ThrowError( "[UGC] Failed to write file to cloud\n" );
+
+	UGCFileWriteStreamHandle_t hWriteStream = pRemoteStorage->FileWriteStreamOpen( lpszFilename );
+	if ( hWriteStream == k_UGCFileStreamHandleInvalid )
+		return ThrowError( "[UGC] Failed to write file to cloud\n" );
+
+	int32 nBytesRemaining = buffer.TellPut();
+	int32 nBytesWritten = 0;
+	while ( nBytesRemaining > 0 )
+	{
+		int32 nChunkSize = MIN( nBytesRemaining, (int32)k_unMaxCloudFileChunkSize );
+		if ( !pRemoteStorage->FileWriteStreamWriteChunk( hWriteStream, (const byte *)buffer.Base() + nBytesWritten, nChunkSize ) )
+		{
+			pRemoteStorage->FileWriteStreamCancel( hWriteStream );
+			return ThrowError( "[UGC] Failed to write file to cloud\n" );
+		}
+
+		nBytesWritten += nChunkSize;
+		nBytesRemaining -= nChunkSize;
+	}
+
+	if ( !pRemoteStorage->FileWriteStreamClose( hWriteStream ) )
 		return ThrowError( "[UGC] Failed to write file to cloud\n" );
 
 #ifdef LOG_FILEREQUEST_PROGRESS
@@ -284,13 +321,21 @@ void CUGCFileRequest::Steam_OnUGCDownload( RemoteStorageDownloadUGCResult_t *pRe
 
 	// Allocate a temporary buffer
 	m_bufContents.Clear();
+	m_bufContents.EnsureCapacity( nFileSizeInBytes );
 	m_bufContents.SeekPut( CUtlBuffer::SEEK_HEAD, nFileSizeInBytes );
 
-	// Read in the data
-	if ( pRemoteStorage->UGCRead( m_hCloudID, m_bufContents.Base(), nFileSizeInBytes, 0, k_EUGCRead_ContinueReadingUntilFinished ) != nFileSizeInBytes )
+	// Read in the data in chunks (Steam requires chunked reads for files > 100 MB)
+	int32 nBytesRead = 0;
+	while ( nBytesRead < nFileSizeInBytes )
 	{
-		ThrowError( "[UGC] Failed call to UGCRead on cloud file %s (%llu)\n", pResult->m_pchFileName, m_hCloudID );
-		return;
+		int32 nChunkSize = MIN( nFileSizeInBytes - nBytesRead, (int32)k_unMaxCloudFileChunkSize );
+		int32 nRead = pRemoteStorage->UGCRead( m_hCloudID, (byte *)m_bufContents.Base() + nBytesRead, nChunkSize, (uint32)nBytesRead, k_EUGCRead_ContinueReadingUntilFinished );
+		if ( nRead <= 0 )
+		{
+			ThrowError( "[UGC] Failed call to UGCRead on cloud file %s (%llu)\n", pResult->m_pchFileName, m_hCloudID );
+			return;
+		}
+		nBytesRead += nRead;
 	}
 
 	// Save our name

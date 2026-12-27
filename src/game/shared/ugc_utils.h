@@ -31,6 +31,10 @@ class CUGCFileRequestManager;
 
 extern ISteamRemoteStorage *GetISteamRemoteStorage();
 
+#if defined( PORTAL2 ) && ( defined( PORTAL2_PUZZLEMAKER ) || defined( PORTAL2_WORKSHOP ) )
+PublishedFileId_t Portal2_GetCurrentCommunityMapID( void );
+#endif
+
 enum UGCFileRequestStatus_t
 {
 	UGCFILEREQUEST_INVALID = -2,		// This was an invalid request for some reason

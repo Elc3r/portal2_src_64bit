@@ -18,6 +18,9 @@
 #include "portal_util_shared.h"
 #include "collisionutils.h"
 #include "portal_mp_gamerules.h"
+#if !defined( NO_STEAM ) && ( defined( PORTAL2_PUZZLEMAKER ) || defined( PORTAL2_WORKSHOP ) )
+#include "ugc_utils.h"
+#endif
 
 #ifdef CLIENT_DLL
 
@@ -234,9 +237,9 @@ ConVar paint_compute_contacts_simd("paint_compute_contacts_simd", "1", FCVAR_REP
 
 ConVar prevent_crouch_jump("prevent_crouch_jump", "1", FCVAR_REPLICATED | FCVAR_CHEAT, "Enable/Disable crouch jump prevention.");
 
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) || defined( PORTAL2_WORKSHOP )
 ConVar sv_use_bendy_model("sv_use_bendy_model", "1", FCVAR_REPLICATED, "Use the bendy stick-man as the player model" );
-#endif // PORTAL2_PUZZLEMAKER
+#endif // PORTAL2_PUZZLEMAKER || PORTAL2_WORKSHOP
 
 extern ConVar player_held_object_use_view_model;
 
@@ -1599,10 +1602,13 @@ const char *CPortal_Player::GetPlayerModelName( void )
 {	
 	const char *pszCurrentModelName = g_pszPlayerModel;
 
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) || defined( PORTAL2_WORKSHOP )
     // Reconstruct the community map number from its component pieces
-	extern ConVar cm_current_community_map;
-    const uint64 unCommunityMapId = (uint64) atol(cm_current_community_map.GetString());
+#if !defined( NO_STEAM )
+	const uint64 unCommunityMapId = Portal2_GetCurrentCommunityMapID();
+#else
+	const uint64 unCommunityMapId = 0;
+#endif
 	char szFixedMapName[MAX_PATH];
 #ifdef CLIENT_DLL
 	const char *pszMapName = engine->GetLevelNameShort();
@@ -1610,10 +1616,10 @@ const char *CPortal_Player::GetPlayerModelName( void )
 	const char *pszMapName = gpGlobals->mapname.ToCStr();
 #endif
 	V_strncpy( szFixedMapName, pszMapName, ARRAYSIZE( szFixedMapName ) );
-	V_FixSlashes( szFixedMapName );
-	bool bPuzzleMakerMap = !V_strnicmp( szFixedMapName, "puzzlemaker\\", V_strlen("puzzlemaker\\") );
+	V_FixSlashes( szFixedMapName, '/' );
+	bool bPuzzleMakerMap = !V_strnicmp( szFixedMapName, "puzzlemaker/", V_strlen("puzzlemaker/") );
 
-#endif // PORTAL2_PUZZLEMAKER
+#endif // PORTAL2_PUZZLEMAKER || PORTAL2_WORKSHOP
 	if ( GameRules()->IsMultiplayer() )
 	{
 #if !defined( NO_STEAM ) && !defined( NO_STEAM_GAMECOORDINATOR )
@@ -1638,7 +1644,7 @@ const char *CPortal_Player::GetPlayerModelName( void )
 			pszCurrentModelName = GetEggBotModel();
 		}
 	}
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) || defined( PORTAL2_WORKSHOP )
 	else if ( ( unCommunityMapId != 0 || bPuzzleMakerMap ) && sv_use_bendy_model.GetBool() )
 	{
 		pszCurrentModelName = "models/info_character/info_character_player.mdl";

@@ -41,15 +41,24 @@ Tracking checklist derived from [portal2_patchnotes.md](portal2_patchnotes.md) c
 
 - [x] **Update Steamworks SDK headers & interfaces** *(2017-09-08, 2022-01-31)*
   - Updated from 1.35 to [1.53a](https://github.com/rlabrecque/SteamworksSDK/tree/37e939ea0d938b43a0466d0aa6ed4619c300a7c7) with `SteamController008`, `SteamInput006`, `SteamUGC016` and 64-bit Steam Cloud quotas. Existing Workshop transfers still use `ISteamRemoteStorage`.
-- [ ] **Remove 100 MB Workshop level file size limit** *(2021-05-17)*
-  - Currently constrained by `k_unMaxCloudFileChunkSize = 100 * 1024 * 1024` (`src/public/steam/isteamremotestorage.h`) and `UGCRead` (`src/game/shared/ugc_utils.cpp`); migrate to `ISteamUGC` or remove chunk limit.
-- [ ] **Fix >32-bit Workshop IDs in voting & quick queue + fix missing thumbnails in map voting dialog** *(2020-07-09)*
-  - Audit `PublishedFileId_t` handling and preview loading in `src/game/client/portal2/gameui/portal2/vratemapdialog.cpp`, `vcommunitymapdialog.cpp`, and `basemodpanel.cpp`.
-- [ ] **Remove subscribed map download limits + raise history queue limit to 500 with `cm_max_history_chambers` convar** *(2020-07-09)*
-  - Add `cm_max_history_chambers` (default `500`) and remove legacy queue/download caps.
-- [ ] **Support per-map particle manifests (`particles/map_manifest.txt`) for Workshop levels** *(2021-02-18)*
-  - `src/particles/particles.cpp` currently loads only `particles/particles_manifest.txt`.
-- [ ] **Fix Cave Johnson voice lines not progressing in queued Workshop levels** *(2021-02-18)*
+- [x] **Remove 100 MB Workshop level file size limit** *(2021-05-17)*
+  - Chunked `ISteamRemoteStorage::UGCRead` in `CUGCFileRequest::Steam_OnUGCDownload` (with `EnsureCapacity`) and streamed uploads via `FileWriteStreamOpen` / `FileWriteStreamWriteChunk` / `FileWriteStreamClose` in `CUGCFileRequest::StartUpload` using `k_unMaxCloudFileChunkSize` chunks (`src/game/shared/ugc_utils.cpp`), matching Valve's Steam client chunking contract.
+  - Also synthesized a zeroed secondary model header (`EnsureStudioHdr2`) in `src/datacache/mdlcache.cpp` for legacy v44 `.mdl` props packed in Workshop maps with `studiohdr2index == 0`, preventing the 64-bit `Studio runtime pointer requires a secondary model header` engine error. Verified live on Steam with a 389 MB Workshop map (`moneyquest1_rm.bsp`, ID `3860474129`).
+- [ ] **Fix >32-bit Workshop IDs in voting & quick queue + fix missing thumbnails in map voting dialog** *(2020-07-09 — implemented, needs live Steam test)*
+  - [x] Added 64-bit `Portal2_GetCurrentCommunityMapID()` using `strtoull` (`src/game/shared/ugc_utils.h`, `src/game/shared/ugc_utils.cpp`) replacing `atol(cm_current_community_map.GetString())` across `basemodpanel.cpp`, `portal_player_shared.cpp`, and `vscript_server.cpp`.
+  - [x] Fixed 64-bit-to-`int` subtraction truncation in `SortMapSubscriptionTimes` (`basemodpanel.cpp`), `CommunityMapListSortFunc`, and `QueueHistoryListSortFunc` (`vcommunitymapdialog.cpp`).
+  - [x] Removed the shadowing local `CUtlBuffer srcBuf;` in `RateMapDialog::ThumbnailLoaded` (`src/game/client/portal2/gameui/portal2/vratemapdialog.cpp`) that cleared the JPEG buffer before decoding.
+  - [x] Enabled community map loading screens (`vloadingprogress.cpp`) and Bendy player model detection (`portal_player_shared.cpp`) under `PORTAL2_WORKSHOP`. Verified live in-game thumbs-up voting syncing to Steam for Workshop ID `3860474129`.
+  - [ ] Live Steam test: finish a queued PeTI map, verify the thumbnail renders in the Rate Test Chamber dialog, and advance to the next map via Next Puzzle.
+- [ ] **Remove subscribed map download limits + raise history queue limit to 500 with `cm_max_history_chambers` convar** *(2020-07-09 — implemented, needs live Steam test)*
+  - [x] Added `cm_max_history_chambers` (default `500`, `FCVAR_ARCHIVE`) and `cm_max_quickplay_maps` (default `50`, `FCVAR_ARCHIVE`) in `src/game/client/portal2/gameui/portal2/basemodpanel.cpp`, keeping subscribed map enumeration uncapped and offsetting history queries (`m_nTotalQueueHistoryEntriesOffset`) to fetch the most recent entries. Verified both convars live on ARM64 Release.
+  - [ ] Live Steam test: open the History tab in Community Test Chambers and launch a Quick Play queue.
+- [ ] **Support per-map particle manifests (`maps/<mapname>_particles.txt` & `particles/map_manifest.txt`) for Workshop levels** *(2021-02-18 — implemented, needs live Steam test)*
+  - [x] Implemented `ParseParticleEffectsMap` (`src/game/shared/particle_parse.h`, `src/game/shared/particle_parse.cpp`) called from `CHLClient::LevelInitPreEntity` (`src/game/client/cdll_client_int.cpp`) and `CServerGameDLL::LevelInit` (`src/game/server/gameinterface.cpp`). Checks `maps/<mapname>_particles.txt`, `maps/<basename>_particles.txt` (for `workshop/<handle>/<mapname>` paths), and `particles/map_manifest.txt`, restricting entries to the `particles/` directory. Verified both manifest paths and path-traversal rejection on client and server in ARM64 Release.
+  - [ ] Live Steam test (optional): load a Workshop map with packed custom particles and verify they render cleanly.
+- [ ] **Fix Cave Johnson voice lines not progressing in queued Workshop levels** *(2021-02-18 — implemented, needs live Steam test)*
+  - [x] Replaced `atol` with 64-bit `Portal2_GetCurrentCommunityMapID()` in `GetMapIndexInPlayOrder` and `SetMapAsPlayed` (`src/game/server/vscript_server.cpp`), ensured `scripts/` exists before saving `scripts/vo_progress.txt`, and fixed `KeyValues` cleanup on I/O failure. Verified >32-bit Workshop ID (`3000000001` / `3000000002`) persistence and reload in `vo_progress.txt` via VScript on ARM64 Release.
+  - [ ] Live Steam test: play 2 queued PeTI singleplayer maps back-to-back and verify Cave Johnson advances lines and writes both 64-bit IDs to `update/scripts/vo_progress.txt`.
 
 ### 1.4 Gameplay & Rendering
 

@@ -76,6 +76,100 @@ void ParseParticleEffects( bool bLoadSheets )
 	g_pParticleSystemMgr->DecommitTempMemory();
 }
 
+//-----------------------------------------------------------------------------
+// Purpose: Load per-map particle manifest packed in or alongside a map
+//-----------------------------------------------------------------------------
+void ParseParticleEffectsMap( const char *pMapName, bool bLoadSheets )
+{
+	if ( !pMapName || !pMapName[0] )
+		return;
+
+	MEM_ALLOC_CREDIT();
+
+	// Try maps/<mapname>_particles.txt first, then maps/<basename>_particles.txt for
+	// workshop/<handle>/<mapname> paths, then particles/map_manifest.txt.
+	char szManifestName[MAX_PATH];
+	KeyValues *manifest = NULL;
+	bool bLoaded = false;
+
+	V_snprintf( szManifestName, sizeof( szManifestName ), "maps/%s_particles.txt", pMapName );
+	manifest = new KeyValues( szManifestName );
+	bLoaded = manifest->LoadFromFile( g_pFullFileSystem, szManifestName, "GAME" );
+
+	if ( !bLoaded )
+	{
+		const char *pBaseName = V_GetFileName( pMapName );
+		if ( pBaseName && pBaseName != pMapName && pBaseName[0] )
+		{
+			manifest->deleteThis();
+			V_snprintf( szManifestName, sizeof( szManifestName ), "maps/%s_particles.txt", pBaseName );
+			manifest = new KeyValues( szManifestName );
+			bLoaded = manifest->LoadFromFile( g_pFullFileSystem, szManifestName, "GAME" );
+		}
+	}
+
+	if ( !bLoaded )
+	{
+		manifest->deleteThis();
+		V_strncpy( szManifestName, "particles/map_manifest.txt", sizeof( szManifestName ) );
+		manifest = new KeyValues( szManifestName );
+		bLoaded = manifest->LoadFromFile( g_pFullFileSystem, szManifestName, "GAME" );
+	}
+
+	if ( !bLoaded )
+	{
+		manifest->deleteThis();
+		return;
+	}
+
+	Msg( "Successfully loaded particle effects manifest '%s' for map '%s'\n", szManifestName, pMapName );
+
+	CUtlVector<CUtlString> files;
+	for ( KeyValues *sub = manifest->GetFirstSubKey(); sub != NULL; sub = sub->GetNextKey() )
+	{
+		if ( !Q_stricmp( sub->GetName(), "file" ) )
+		{
+			const char *pszFile = sub->GetString();
+			char szPath[512];
+			V_strncpy( szPath, pszFile, sizeof( szPath ) );
+			V_FixSlashes( szPath, '/' );
+			V_StripFilename( szPath );
+
+			const char *pPath = szPath;
+			if ( pPath[0] == '!' )
+			{
+				pPath++;
+			}
+
+			bool bUnderParticles = ( !Q_stricmp( pPath, "particles" ) || !Q_strnicmp( pPath, "particles/", 10 ) );
+			if ( bUnderParticles && !V_strstr( pszFile, ".." ) )
+			{
+				files.AddToTail( pszFile );
+			}
+			else
+			{
+				Warning( "CParticleMgr::LevelInit:  Manifest '%s' contains a particle file '%s' that's not under the particles directory. Custom particles must be placed in the particles directory.\n", szManifestName, pszFile );
+			}
+		}
+		else
+		{
+			Warning( "CParticleMgr::LevelInit:  Manifest '%s' with bogus file type '%s', expecting 'file'\n", szManifestName, sub->GetName() );
+		}
+	}
+
+	manifest->deleteThis();
+
+	g_pParticleSystemMgr->ShouldLoadSheets( bLoadSheets );
+
+	int nCount = files.Count();
+	for ( int i = 0; i < nCount; ++i )
+	{
+		g_pParticleSystemMgr->ReadParticleConfigFile( files[i], true, false );
+	}
+
+	g_pParticleSystemMgr->DecommitTempMemory();
+}
+
 
 //-----------------------------------------------------------------------------
 // Purpose: 

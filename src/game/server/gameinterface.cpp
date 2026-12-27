@@ -1123,6 +1123,8 @@ CEG_NOINLINE bool CServerGameDLL::LevelInit( const char *pMapName, char const *p
 	ResetWindspeed();
 	UpdateChapterRestrictions( pMapName );
 
+	ParseParticleEffectsMap( pMapName, false );
+
 	CEG_PROTECT_MEMBER_FUNCTION( CServerGameDLL_LevelInit );
 
 	// IGameSystem::LevelInitPreEntityAllSystems() is called when the world is precached
