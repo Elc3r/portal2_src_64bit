@@ -16,7 +16,8 @@
 class CSentenceMixer : public CAudioMixer
 {
 public:
-	CSentenceMixer( voxword_t *pWords );
+	CSentenceMixer( const voxword_t *pWords );
+	CSfxTable *GetCurrentSfx() const { return m_pCurrentWordMixer ? m_VoxWords[m_currentWordIndex].sfx : NULL; }
 	~CSentenceMixer( void );
 
 	// return number of samples mixed
@@ -60,30 +61,32 @@ private:
 	int					m_nNumWords;
 };
 
-CAudioMixer *CreateSentenceMixer( voxword_t *pWords )
+CAudioMixer *CreateSentenceMixer( const voxword_t *pWords, CSfxTable *&pFirstWord )
 {
-	if ( pWords )
-	{
-		return new CSentenceMixer( pWords );
-	}
+	if ( !pWords )
+		return NULL;
 
-	return NULL;
+	// The first playable word may follow missing waves. Keep the channel's
+	// original sound for S_FreeChannel if none of the words loaded.
+	CSentenceMixer *pMixer = new CSentenceMixer( pWords );
+	if ( !pMixer->GetCurrentSfx() )
+	{
+		delete pMixer;
+		return NULL;
+	}
+	pFirstWord = pMixer->GetCurrentSfx();
+	return pMixer;
 }
 
-CSentenceMixer::CSentenceMixer( voxword_t *pWords )
+CSentenceMixer::CSentenceMixer( const voxword_t *pWords )
 {
 	// count the expected number of words
 	m_nNumWords = 0;
-	while ( pWords[m_nNumWords].sfx != NULL )
+	while ( m_nNumWords < ARRAYSIZE( m_VoxWords ) && pWords[m_nNumWords].sfx )
 	{
-		// get a private copy of the words
-		m_VoxWords[m_nNumWords] = pWords[m_nNumWords++];
-		if ( m_nNumWords >= ARRAYSIZE( m_VoxWords ) )
-		{
-			// very long sentence, prevent overflow
-			break;
-		}
-	}	
+		m_VoxWords[m_nNumWords] = pWords[m_nNumWords];
+		++m_nNumWords;
+	}
 
 	// startup all the mixers now, this serves as a hint to the audio streamer
 	// actual mixing will commence when they are ALL ready
@@ -93,7 +96,7 @@ CSentenceMixer::CSentenceMixer( voxword_t *pWords )
 		// the sentence will skip these words
 		m_pWordMixers[nWord] = LoadWord( nWord );
 	}
-	Assert( m_nNumWords < ARRAYSIZE( m_pWordMixers ) );
+	Assert( m_nNumWords <= ARRAYSIZE( m_pWordMixers ) );
 
 	// find first valid word mixer
 	m_currentWordIndex = 0;
@@ -135,10 +138,17 @@ bool CSentenceMixer::IsReadyToMix()
 	// all the words should be available before mixing the sentence
 	for ( int nWord = m_currentWordIndex; nWord < m_nNumWords; nWord++ )
 	{
-		if ( m_pWordMixers[nWord] && !m_pWordMixers[nWord]->IsReadyToMix() )
+		CAudioMixer *pWord = m_pWordMixers[nWord];
+		if ( !pWord )
+			continue;
+
+		CAudioSource *pSource = pWord->GetSource();
+		if ( !pSource || !pWord->IsReadyToMix() )
 		{
-			// Still waiting for async data to arrive
-			return false;
+			// An async failure in a later word must not block the current one forever.
+			if ( nWord == m_currentWordIndex || ( pSource && pSource->GetCacheStatus() != CAudioSource::AUDIO_ERROR_LOADING ) )
+				return false;
+			FreeWord( nWord );
 		}
 	}
 
@@ -245,19 +255,14 @@ void CSentenceMixer::FreeWord( int nWord )
 		m_pWordMixers[nWord] = NULL;
 	}	
 
-	if ( m_VoxWords[nWord].sfx )
+	// A word may have failed to load, or an earlier occurrence of the
+	// same word may already have released its source.
+	CSfxTable *pSfx = m_VoxWords[nWord].sfx;
+	m_VoxWords[nWord].sfx = NULL;
+	if ( pSfx && !m_VoxWords[nWord].fKeepCached && pSfx->pSource && pSfx->pSource->CanDelete() )
 	{
-		// If this wave wasn't precached by the game code
-		if ( !m_VoxWords[nWord].fKeepCached )
-		{
-			// If this was the last mixer that had a reference
-			if ( m_VoxWords[nWord].sfx->pSource->CanDelete() )
-			{
-				// free the source
-				delete m_VoxWords[nWord].sfx->pSource;
-				m_VoxWords[nWord].sfx->pSource = NULL;
-			}
-		}
+		delete pSfx->pSource;
+		pSfx->pSource = NULL;
 	}
 }
 
@@ -363,6 +368,11 @@ int CSentenceMixer::MixDataToDevice( IAudioDevice *pDevice, channel_t *pChannel,
 					break;
 				}
 			}
+		}
+		else if ( outputCount == 0 )
+		{
+			// Retry on the next audio update if a stream stalled.
+			break;
 		}
 	}
 

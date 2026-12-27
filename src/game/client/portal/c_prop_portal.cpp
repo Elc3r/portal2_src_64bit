@@ -137,6 +137,25 @@ public:
 		m_Materials.m_singlePlayerPortalColors[0] = Vector( 64.0f/255.0f, 160.0f/255.0f, 1.0f );
 		m_Materials.m_singlePlayerPortalColors[1] = Vector( 1.0f, 160.0f/255.0f, 32.0f/255.0f );
 	}
+
+	void LevelShutdownPostEntity()
+	{
+		// Release the current map's materials before the material system uncaches them.
+		for ( int i = 0; i < ARRAYSIZE( m_Materials.m_PortalMaterials ); ++i )
+		{
+			m_Materials.m_PortalMaterials[i].Shutdown();
+			m_Materials.m_PortalRenderFixMaterials[i].Shutdown();
+			m_Materials.m_PortalStaticOverlay[i].Shutdown();
+			m_Materials.m_PortalStaticGhostedOverlay[i].Shutdown();
+		}
+		m_Materials.m_PortalDepthDoubler.Shutdown();
+		m_Materials.m_PortalStaticOverlay_Tinted.Shutdown();
+		m_Materials.m_PortalStaticGhostedOverlay_Tinted.Shutdown();
+		m_Materials.m_Portal_Stencil_Hole.Shutdown();
+		m_Materials.m_Portal_Refract.Shutdown();
+		m_Materials.m_nDepthDoubleViewMatrixVarCache = 0;
+		m_Materials.m_nStaticOverlayTintedColorGradientLightVarCache = 0;
+	}
 };
 static CAutoInitBasicPropPortalDrawingMaterials s_FlatBasicPortalDrawingMaterials;
 

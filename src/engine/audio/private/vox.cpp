@@ -71,7 +71,8 @@ const char *COM_Parse (const char *data);
 extern	char		com_token[1024];
 
 // Module Locals
-static char		*rgpparseword[CVOXWORDMAX];	// array of pointers to parsed words
+// Keep a NULL terminator even when all word slots are occupied.
+static char *rgpparseword[CVOXWORDMAX + 1];
 static char		voxperiod[] = "_period";				// vocal pause
 static char		voxcomma[] = "_comma";				// vocal pause
 
@@ -238,7 +239,7 @@ char **VOX_ParseString(char *psz)
 	char c;
 	characterset_t nextWord, skip;
 
-	memset(rgpparseword, 0, sizeof(char *) * CVOXWORDMAX);
+	memset( rgpparseword, 0, sizeof( rgpparseword ) );
 
 	if (!psz)
 		return NULL;
@@ -248,7 +249,7 @@ char **VOX_ParseString(char *psz)
 
 	CharacterSetBuild( &nextWord, " ,.({" );
 	CharacterSetBuild( &skip, "., " );
-	while (!fdone && i < CVOXWORDMAX)
+	while (!fdone)
 	{
 		// scan up to next word
 		c = *pszscan;
@@ -263,9 +264,9 @@ char **VOX_ParseString(char *psz)
 			else if ( c == '{' )
 				pszscan = ScanForwardUntil( pszscan, '}' );
 
+			if ( !*pszscan )
+				break;
 			c = *(++pszscan);
-			if (!c)
-				fdone = 1;
 		}
 
 		if (fdone || !c)
@@ -274,20 +275,19 @@ char **VOX_ParseString(char *psz)
 		{	
 			// if . or , insert pause into rgpparseword,
 			// unless this is the last character
-			if ((c == '.' || c == ',') && *(pszscan+1) != '\n' && *(pszscan+1) != '\r'
+			if (i < CVOXWORDMAX && (c == '.' || c == ',') && *(pszscan+1) != '\n' && *(pszscan+1) != '\r'
 					&& *(pszscan+1) != 0)
 			{
 				if (c == '.')
 					rgpparseword[i++] = voxperiod;
 				else
 					rgpparseword[i++] = voxcomma;
-
-				if (i >= CVOXWORDMAX)
-					break;
 			}
 
 			// null terminate substring
 			*pszscan++ = 0;
+			if ( i == CVOXWORDMAX )
+				break;
 
 			// skip whitespace
 			c = *pszscan;
@@ -1084,7 +1084,8 @@ Pick_next:
 
 void VOX_InsertWords( int ireplace, int cnew, char *pszNew, char *pszNew1, char *pszNew2 )
 {
-	if ( cnew )
+	cnew = MIN( cnew, CVOXWORDMAX - ireplace );
+	if ( cnew > 0 )
 	{
 		// make space in rgpparseword for 'cnew - 1' new words
 		int ccopy = cnew - 1; // number of new slots we need
@@ -1119,7 +1120,7 @@ void VOX_DeleteWord( int iword )
 
 	// slide all words > iword up into vacated slot
 
-	for (int j = iword; j < CVOXWORDMAX-1; j++)
+	for (int j = iword; j < CVOXWORDMAX; j++)
 		rgpparseword[j] = rgpparseword[j+1];
 }
 
@@ -1621,12 +1622,11 @@ void VOX_LoadSound( channel_t *pchan, const char *pszin )
 		// some 'virtual' sentences can end up with 0 words
 		// if no words, then pchan->pMixer is null; chan will be released right away.
 
-		pchan->pMixer = CreateSentenceMixer( rgvoxword );
+		pchan->pMixer = CreateSentenceMixer( rgvoxword, pchan->sfx );
 		if ( !pchan->pMixer )
 			return;
 
 		pchan->flags.isSentence = true;
-		pchan->sfx = rgvoxword[0].sfx;
 		Assert(pchan->sfx);
 
 		if ( g_pSoundServices )

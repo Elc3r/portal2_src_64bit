@@ -937,6 +937,7 @@ void CServerGameDLL::DLLShutdown( void )
 	}
 	g_TextStatsMgr.WriteFile( filesystem );
 
+	g_pParticleSystemMgr->Shutdown();
 	IGameSystem::ShutdownAllSystems();
 
 #ifdef SERVER_USES_VGUI

@@ -1543,6 +1543,7 @@ CEG_NOINLINE void CHLClient::Shutdown( void )
 	TermSmokeFogOverlay();
 	view->Shutdown();
 	g_pParticleSystemMgr->UncacheAllParticleSystems();
+	g_pParticleSystemMgr->Shutdown();
 
 	UncacheAllMovies();
 	UncacheAllMaterials();

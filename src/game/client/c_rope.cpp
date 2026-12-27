@@ -109,7 +109,20 @@ static ConVar rope_solid_maxalpha( "rope_solid_maxalpha", "1" );
 
 static int			g_nRopePointsSimulated;
 
-static IMaterial *g_pSplineCableShadowdepth = NULL;
+class CAutoInitRopeShadowDepthMaterial : public CAutoGameSystem
+{
+public:
+	CMaterialReference m_Material;
+	virtual void LevelInitPreEntity()
+	{
+		m_Material.Init( "cable/rope_shadowdepth", TEXTURE_GROUP_OTHER );
+	}
+	virtual void LevelShutdownPostEntity()
+	{
+		m_Material.Shutdown();
+	}
+};
+static CAutoInitRopeShadowDepthMaterial s_RopeShadowDepthMaterial;
 // Active ropes.
 CUtlLinkedList<C_RopeKeyframe*, int> g_Ropes;
 
@@ -133,12 +146,13 @@ static float g_flLockFalloff = 0.3;
 //
 // Rope mananger.
 //
-class CRopeManager : public IRopeManager
+class CRopeManager : public IRopeManager, public CAutoGameSystem
 {
 public:
 
 	CRopeManager();
 	~CRopeManager();
+	virtual void LevelShutdownPostEntity();
 
 	void ResetRenderCache( void );
 	void AddToRenderCache( C_RopeKeyframe *pRope );
@@ -197,6 +211,13 @@ CRopeManager::CRopeManager()
 CRopeManager::~CRopeManager()
 {
 	m_aRenderCache.Purge();
+}
+
+void CRopeManager::LevelShutdownPostEntity()
+{
+	// These batches contain borrowed pointers to the previous level's ropes and materials.
+	m_aRenderCache.Purge();
+	m_pDepthWriteMaterial = NULL;
 }
 
 //-----------------------------------------------------------------------------
@@ -315,7 +336,7 @@ void CRopeManager::DrawRenderCache_NonQueued( bool bShadowDepth, RopeRenderData_
 			if ( nTotalVerts == 0 )
 				continue;		
 
-			IMaterial *pMaterial = bShadowDepth ? g_pSplineCableShadowdepth : pRenderCache[iRenderCache].m_pSolidMaterial;
+			IMaterial *pMaterial = bShadowDepth ? (IMaterial *)s_RopeShadowDepthMaterial.m_Material : pRenderCache[iRenderCache].m_pSolidMaterial;
 
 			// Need to make sure that all rope materials use the splinerope shader since there are a lot of assumptions about how the shader interfaces with this code.
 			AssertOnce( V_stricmp( pMaterial->GetShaderName(), "splinerope" ) == 0 );
@@ -862,7 +883,6 @@ C_RopeKeyframe::C_RopeKeyframe()
 	m_bEndPointAttachmentPositionsDirty = true;
 	m_bEndPointAttachmentAnglesDirty = true;
 	m_PhysicsDelegate.m_pKeyframe = this;
-	m_pMaterial = NULL;
 	m_bPhysicsInitted = false;
 	m_RopeFlags = 0;
 	m_TextureHeight = 1;
@@ -1135,16 +1155,10 @@ void C_RopeKeyframe::OnDataChanged( DataUpdateType_t updateType )
 void C_RopeKeyframe::FinishInit( const char *pMaterialName )
 {
 	// Get the material from the material system.	
-	m_pMaterial = materials->FindMaterial( pMaterialName, TEXTURE_GROUP_OTHER );
+	m_hMaterial.Init( pMaterialName, TEXTURE_GROUP_OTHER );
 
-	if ( !g_pSplineCableShadowdepth )
-	{
-		g_pSplineCableShadowdepth = g_pMaterialSystem->FindMaterial( "cable/rope_shadowdepth", TEXTURE_GROUP_OTHER );
-		g_pSplineCableShadowdepth->IncrementReferenceCount();
-	}
-
-	if( m_pMaterial )
-		m_TextureHeight = m_pMaterial->GetMappingHeight();
+	if ( m_hMaterial.IsValid() )
+		m_TextureHeight = m_hMaterial->GetMappingHeight();
 	else
 		m_TextureHeight = 1;
 

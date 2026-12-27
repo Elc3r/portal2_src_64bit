@@ -650,22 +650,26 @@ void CMatSystemTexture::SetMaterial( IMaterial *pMaterial )
 {
 	if ( !g_pMaterialSystem )
 		return;
-	
-	// Decrement references to old texture
-	CleanUpMaterial();
 
-	m_pMaterial = pMaterial;
-
-	if (!m_pMaterial)
+	if ( !pMaterial )
 	{
+		// Decrement references to old texture
+		CleanUpMaterial();
+		m_pMaterial = NULL;
 		m_iWide = m_iTall = 0;
 		m_s0 = m_t0 = 0.0f;
 		m_s1 = m_t1 = 1.0f;
 		return;
 	}
 
-	// Increment its reference count
-	m_pMaterial->IncrementReferenceCount();
+	// Increment the new material's reference count before releasing the old one
+	// so rebinding the same material cannot drop its refcount to zero and free it.
+	pMaterial->IncrementReferenceCount();
+
+	// Decrement references to old texture
+	CleanUpMaterial();
+
+	m_pMaterial = pMaterial;
 
 	// Compute texture size
 	m_iWide = m_pMaterial->GetMappingWidth();
@@ -718,22 +722,29 @@ void CMatSystemTexture::SetMaterial( IMaterial *pMaterial )
 //-----------------------------------------------------------------------------
 void CMatSystemTexture::ReferenceOtherProcedural( CMatSystemTexture *pTexture, IMaterial *pMaterial )
 {
-	// Decrement references to old texture
-	CleanUpMaterial();
-
 	Assert( pTexture->IsProcedural() );
 
-	m_Flags |= TEXTURE_IS_REFERENCE;
-
-	m_pMaterial = pMaterial;
-
-	if (!m_pMaterial)
+	if ( !pMaterial )
 	{
+		// Decrement references to old texture
+		CleanUpMaterial();
+		m_Flags |= TEXTURE_IS_REFERENCE;
+		m_pMaterial = NULL;
 		m_iWide = m_iTall = 0;
 		m_s0 = m_t0 = 0.0f;
 		m_s1 = m_t1 = 1.0f;
 		return;
 	}
+
+	// Increment its reference count before releasing the old material.
+	pMaterial->IncrementReferenceCount();
+
+	// Decrement references to old texture
+	CleanUpMaterial();
+
+	m_Flags |= TEXTURE_IS_REFERENCE;
+
+	m_pMaterial = pMaterial;
 
 	m_iWide = pTexture->m_iWide;
 	m_iTall = pTexture->m_iTall;
@@ -743,9 +754,6 @@ void CMatSystemTexture::ReferenceOtherProcedural( CMatSystemTexture *pTexture, I
 	m_t1 = pTexture->m_t1;
 
 	Assert( (pMaterial->GetMappingWidth() == m_iWide) && (pMaterial->GetMappingHeight() == m_iTall) );
-
-	// Increment its reference count
-	m_pMaterial->IncrementReferenceCount();
 
 	bool bFound;
 	IMaterialVar *tv = m_pMaterial->FindVar( "$baseTexture", &bFound );

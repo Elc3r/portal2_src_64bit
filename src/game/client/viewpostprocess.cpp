@@ -14,6 +14,7 @@
 #include "tier1/callqueue.h"
 #include "colorcorrectionmgr.h"
 #include "view_scene.h"
+#include "rendertexture.h"
 #include "c_world.h"
 #include "renderparm.h"
 #include "shaderapi/ishaderapi.h"
@@ -1686,8 +1687,8 @@ static void Generate8BitBloomTexture( IMatRenderContext *pRenderContext,
 	{
 		yblur_mat = materials->FindMaterial( "dev/blurfiltery_nohdr", TEXTURE_GROUP_OTHER, true );
 	}
-	ITexture *dest_rt0 = materials->FindTexture( "_rt_SmallFB0", TEXTURE_GROUP_RENDER_TARGET );
-	ITexture *dest_rt1 = materials->FindTexture( "_rt_SmallFB1", TEXTURE_GROUP_RENDER_TARGET );
+	ITexture *dest_rt0 = GetSmallBuffer0();
+	ITexture *dest_rt1 = GetSmallBuffer1();
 
 	// *Everything* in here relies on the small RTs being exactly 1/4 the full FB res
 	Assert( dest_rt0->GetActualWidth()  == pSrc->GetActualWidth()  / 4 );
@@ -1974,7 +1975,7 @@ bool DoEnginePostProcessing( int x, int y, int w, int h, bool bFlashlightIsOn, b
 		int nSrcWidth = pSrc->GetActualWidth();
 		int nSrcHeight = pSrc->GetActualHeight();
 
-		ITexture *dest_rt1 = materials->FindTexture( "_rt_SmallFB1", TEXTURE_GROUP_RENDER_TARGET );
+		ITexture *dest_rt1 = GetSmallBuffer1();
 
 		if ( !s_bScreenEffectTextureIsUpdated && !IsPS3() )
 		{
@@ -2864,7 +2865,7 @@ void DoDepthOfField( const CViewSetup &view )
 
 		// Update downsampled framebuffer. TODO: Don't do this again for the bloom if we already did it here...
 		pRenderContext->PushRenderTargetAndViewport();
-		ITexture *dest_rt0 = materials->FindTexture( "_rt_SmallFB0", TEXTURE_GROUP_RENDER_TARGET );
+		ITexture *dest_rt0 = GetSmallBuffer0();
 
 		// *Everything* in here relies on the small RTs being exactly 1/4 the full FB res
 		Assert( dest_rt0->GetActualWidth()  == pSrc->GetActualWidth()  / 4 );
@@ -2887,7 +2888,7 @@ void DoDepthOfField( const CViewSetup &view )
 		SetMaterialVarFloat( pMat, "$c1_x", -0.5f / (float)dest_rt0->GetActualWidth() );
 		SetMaterialVarFloat( pMat, "$c1_y", 0.5f / (float)dest_rt0->GetActualHeight() );
 
-		ITexture *dest_rt1 = materials->FindTexture( "_rt_SmallFB1", TEXTURE_GROUP_RENDER_TARGET );
+		ITexture *dest_rt1 = GetSmallBuffer1();
 		SetRenderTargetAndViewPort( dest_rt1 );
 
 		pRenderContext->DrawScreenSpaceRectangle(
@@ -3047,8 +3048,8 @@ void BlurEntity( IClientRenderable *pRenderable, bool bPreDraw, int drawFlags, c
 {
 	ITexture *pFullFrameFB = materials->FindTexture( "_rt_FullFrameFB", TEXTURE_GROUP_RENDER_TARGET );
 	ITexture *dest_rt[2];
-	dest_rt[0] = materials->FindTexture( "_rt_SmallFB0", TEXTURE_GROUP_RENDER_TARGET );
-	dest_rt[1] = materials->FindTexture( "_rt_SmallFB1", TEXTURE_GROUP_RENDER_TARGET );
+	dest_rt[0] = GetSmallBuffer0();
+	dest_rt[1] = GetSmallBuffer1();
 
 	IMaterial *pBlurPass[2];
 	pBlurPass[0] = materials->FindMaterial( "dev/blurentity_blurpass0", TEXTURE_GROUP_OTHER );

@@ -233,6 +233,21 @@ void CPortalRender::LevelShutdownPreEntity()
 		delete m_RecordedPortals[i].m_pActivePortal;
 	}
 	m_RecordedPortals.RemoveAll();
+
+	if ( m_pCachedPortalQuadMeshData )
+	{
+		m_pCachedPortalQuadMeshData->Free();
+		m_pCachedPortalQuadMeshData = NULL;
+	}
+}
+
+void CPortalRender::LevelShutdownPostEntity()
+{
+	m_Materials.m_Wireframe.Shutdown();
+	m_Materials.m_WriteZ_Model.Shutdown();
+	m_Materials.m_TranslucentVertexColor.Shutdown();
+	m_Materials.m_PortalDepthDoubler.Shutdown();
+	m_Materials.m_nDepthDoubleViewMatrixVarCache = 0;
 }
 
 

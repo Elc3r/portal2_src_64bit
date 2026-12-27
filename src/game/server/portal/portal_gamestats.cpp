@@ -351,61 +351,14 @@ void CPortalGameStats::AddMapData( void )
 		SubmitStat( m_pCurrentPuzzle );
 	}	
 
-	// Add all the vector based stats
-	if ( ogs_portal_data.GetBool() )
-	{
-		for ( int k=0 ; k < m_PortalData.Count() ; ++k )
-			SubmitStat( m_PortalData[ k ] );
-	}
-
-	if ( ogs_stuck_data.GetBool() )
-	{
-		for ( int k=0 ; k < m_StuckData.Count() ; ++k )
-			SubmitStat( m_StuckData[ k ] );
-	}
-
-	if ( ogs_fizzled_data.GetBool() )
-	{
-		for ( int k=0 ; k < m_FizzledData.Count() ; ++k )
-			SubmitStat( m_FizzledData[ k ] );
-	}
-
-	if ( ogs_catapult_data.GetBool() )
-	{
-		for ( int k=0 ; k < m_CatapultData.Count() ; ++k )
-			SubmitStat( m_CatapultData[ k ] );
-	}
-
-	if ( ogs_tractor_data.GetBool() )
-	{
-		for ( int k=0 ; k < m_TractorBeamData.Count() ; ++k )
-			SubmitStat( m_TractorBeamData[ k ] );
-	}
-
-	if ( ogs_death_data.GetBool() )
-	{
-		for ( int k=0 ; k < m_DeathData.Count() ; ++k )
-			SubmitStat( m_DeathData[ k ] );
-	}
-
-	if ( ogs_taunt_data.GetBool() )
-	{
-		for ( int k=0 ; k < m_TauntData.Count() ; ++k )
-			SubmitStat( m_TauntData[ k ] );
-	}
-
-	// Perform the actual submission
+	SubmitMapStats( m_PortalData, ogs_portal_data.GetBool() );
+	SubmitMapStats( m_StuckData, ogs_stuck_data.GetBool() );
+	SubmitMapStats( m_FizzledData, ogs_fizzled_data.GetBool() );
+	SubmitMapStats( m_CatapultData, ogs_catapult_data.GetBool() );
+	SubmitMapStats( m_TractorBeamData, ogs_tractor_data.GetBool() );
+	SubmitMapStats( m_DeathData, ogs_death_data.GetBool() );
+	SubmitMapStats( m_TauntData, ogs_taunt_data.GetBool() );
 	SubmitGameStats( pKV );
-
-	// Clear out the per map stats
-	// SubmitGameStats deletes the allocated data, we don't need to delete here
-	m_PortalData.Purge();
-	m_StuckData.Purge();
-	m_FizzledData.Purge();
-	m_CatapultData.Purge();
-	m_TractorBeamData.Purge();
-	m_DeathData.Purge();
-	m_TauntData.Purge();
 	m_pCurrentPuzzle = NULL;
 
 	pKV->deleteThis();

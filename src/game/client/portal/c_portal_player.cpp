@@ -43,6 +43,7 @@
 #include "cam_thirdperson.h"
 
 #include "vgui_int.h"
+#include "rendertexture.h"
 #include "dt_utlvector_recv.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -1747,6 +1748,11 @@ public:
 		m_Material.Init( "models/player/chell_silhoutte", TEXTURE_GROUP_CLIENT_EFFECTS );
 		m_pTintVariable = m_Material->FindVar( "$color", NULL, false );
 		Assert( m_pTintVariable != NULL );
+	}
+	void LevelShutdownPostEntity()
+	{
+		m_pTintVariable = NULL;
+		m_Material.Shutdown();
 	}
 };
 static CAutoInitPlayerSilhoutteMaterials s_PlayerSilhoutteMaterials;
@@ -3873,7 +3879,7 @@ bool C_Portal_Player::RenderScreenSpacePaintEffect( IMatRenderContext *pRenderCo
 	if( ScreenSpacePaintEffectIsActive() )
 	{
 		pRenderContext->PushRenderTargetAndViewport();
-		ITexture* pDestRenderTarget = materials->FindTexture( "_rt_SmallFB1", TEXTURE_GROUP_RENDER_TARGET );
+		ITexture* pDestRenderTarget = GetSmallBuffer1();
 		SetRenderTargetAndViewPort( pDestRenderTarget );
 		pRenderContext->ClearColor4ub( 128, 128, 0, 0 );
 		pRenderContext->ClearBuffers( true, false, false );

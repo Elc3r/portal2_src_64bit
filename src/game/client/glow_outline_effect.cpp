@@ -10,6 +10,7 @@
 #include "shaderapi/ishaderapi.h"
 #include "materialsystem/imaterialvar.h"
 #include "view_shared.h"
+#include "rendertexture.h"
 #if defined( PORTAL2_PUZZLEMAKER )
 #include "puzzlemaker/puzzlemaker.h"
 #endif // PORTAL2_PUZZLEMAKER
@@ -62,7 +63,7 @@ void CGlowObjectManager::RenderGlowModels( const CViewSetup *pSetup, int nSplitS
 	render->GetColorModulation( vOrigColor.Base() );
 	float flOrigBlend = render->GetBlend();
 
-	ITexture *pRtFullFrame = materials->FindTexture( FULL_FRAME_TEXTURE, TEXTURE_GROUP_RENDER_TARGET );
+	ITexture *pRtFullFrame = GetFullFrameFrameBufferTexture( 0 );
 
 	if ( IsX360() )
 	{
@@ -215,9 +216,9 @@ void CGlowObjectManager::ApplyEntityGlowEffects( const CViewSetup *pSetup, int n
 	IMaterial *pMatBlurX = materials->FindMaterial( "dev/glow_blur_x", TEXTURE_GROUP_OTHER, true );
 	IMaterial *pMatBlurY = materials->FindMaterial( "dev/glow_blur_y", TEXTURE_GROUP_OTHER, true );
 
-	ITexture *pRtFullFrame = materials->FindTexture( FULL_FRAME_TEXTURE, TEXTURE_GROUP_RENDER_TARGET );
-	ITexture *pRtQuarterSize0 = materials->FindTexture( "_rt_SmallFB0", TEXTURE_GROUP_RENDER_TARGET );
-	ITexture *pRtQuarterSize1 = materials->FindTexture( "_rt_SmallFB1", TEXTURE_GROUP_RENDER_TARGET );
+	ITexture *pRtFullFrame = GetFullFrameFrameBufferTexture( 0 );
+	ITexture *pRtQuarterSize0 = GetSmallBuffer0();
+	ITexture *pRtQuarterSize1 = GetSmallBuffer1();
 
 	//============================================
 	// Downsample _rt_FullFrameFB to _rt_SmallFB0

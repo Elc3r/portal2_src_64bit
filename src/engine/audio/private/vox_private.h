@@ -69,6 +69,6 @@ extern void				VOX_TrimStartEndTimes( channel_t *ch, sfxcache_t *sc );
 extern int				VOX_ParseWordParams( char *psz, voxword_t *pvoxword, int fFirst );
 extern void				VOX_SetChanVol( channel_t *ch );
 extern char				**VOX_ParseString( char *psz );
-extern CAudioMixer		*CreateSentenceMixer( voxword_t *pwords );
+extern CAudioMixer		*CreateSentenceMixer( const voxword_t *pWords, CSfxTable *&pFirstWord );
 
 #endif // VOX_PRIVATE_H

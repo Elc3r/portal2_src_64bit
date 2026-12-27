@@ -452,6 +452,7 @@ void CPortalGameRules::RegisterScriptFunctions( void )
 	ScriptRegisterFunction( g_pScriptVM, UpgradePlayerPortalgun, "Give player the portalgun." );
 	ScriptRegisterFunction( g_pScriptVM, UpgradePlayerPotatogun, "Give player the portalgun." );
 	ScriptRegisterFunction( g_pScriptVM, TryDLC1InstalledOrCatch, "Tests if the DLC1 is installed for Try/Catch blocks." );
-	g_pScriptVM->RegisterInstance( &PlayerVoiceListener(), "PlayerVoiceListener" );
+	// The root table retains the instance. Drop the temporary handle.
+	g_pScriptVM->ReleaseScript( g_pScriptVM->RegisterInstance( &PlayerVoiceListener(), "PlayerVoiceListener" ) );
 }
 #endif // !CLIENT_DLL

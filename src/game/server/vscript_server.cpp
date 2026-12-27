@@ -669,7 +669,8 @@ bool VScriptServerInit()
 					GameRules()->RegisterScriptFunctions();
 				}
 
-				g_pScriptVM->RegisterInstance( &g_ScriptEntityIterator, "Entities" );
+				// The root table retains the instance. Drop the temporary handle.
+				g_pScriptVM->ReleaseScript( g_pScriptVM->RegisterInstance( &g_ScriptEntityIterator, "Entities" ) );
 
 				if ( scriptLanguage == SL_SQUIRREL )
 				{

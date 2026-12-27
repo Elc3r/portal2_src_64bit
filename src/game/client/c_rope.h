@@ -14,6 +14,7 @@
 #include "c_baseentity.h"
 #include "rope_physics.h"
 #include "materialsystem/imaterial.h"
+#include "materialsystem/materialsystemutil.h"
 #include "rope_shared.h"
 #include "bitvec.h"
 
@@ -106,7 +107,7 @@ public:
 	bool			GetEndPointPos( int iPt, Vector &vPos );
 
 	// Get the rope material data.
-	IMaterial		*GetSolidMaterial( void )		{ return m_pMaterial; }
+	IMaterial		*GetSolidMaterial( void )		{ return m_hMaterial; }
 
 	struct BuildRopeQueuedData_t
 	{
@@ -203,7 +204,7 @@ private:
 
 	CPhysicsDelegate	m_PhysicsDelegate;
 
-	IMaterial		*m_pMaterial;
+	CMaterialReference m_hMaterial;
 
 	int				m_TextureHeight;	// Texture height, for texture scale calculations.
 

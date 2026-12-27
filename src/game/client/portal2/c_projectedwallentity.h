@@ -9,6 +9,7 @@
 #include "paintable_entity.h"
 #include "paint_color_manager.h"
 #include "c_baseprojectedentity.h"
+#include "materialsystem/materialsystemutil.h"
 #include "portal_player_shared.h"
 
 
@@ -100,22 +101,22 @@ private:
 	template< ProjectedWallSegmentType type >
 	void PaintWallWithPaintSegment( CMeshBuilder &meshBuilder, const Vector &vecOrigin, const Vector &vecUp, const Vector &vecForward, const Vector &vecRight );
 
-	IMaterial		*m_pBodyMaterial;
+	CMaterialReference m_pBodyMaterial;
 
-	IMaterial *m_pPaintMaterialsMid[PAINT_POWER_TYPE_COUNT];
-	IMaterial *m_pPaintMaterialsEnd1[PAINT_POWER_TYPE_COUNT];
-	IMaterial *m_pPaintMaterialsEnd2[PAINT_POWER_TYPE_COUNT];
-	IMaterial *m_pPaintMaterialsSing[PAINT_POWER_TYPE_COUNT];
-	IMaterial *m_pPaintMaterialBounceLSpeed;
-	IMaterial *m_pPaintMaterialBounceRSpeed;
-	IMaterial *m_pPaintMaterialBounceLRSpeed;
-	IMaterial *m_pPaintMaterialRBounceLSpeed;
-	IMaterial *m_pPaintMaterialLBounceRSpeed;
+	CMaterialReference m_pPaintMaterialsMid[PAINT_POWER_TYPE_COUNT];
+	CMaterialReference m_pPaintMaterialsEnd1[PAINT_POWER_TYPE_COUNT];
+	CMaterialReference m_pPaintMaterialsEnd2[PAINT_POWER_TYPE_COUNT];
+	CMaterialReference m_pPaintMaterialsSing[PAINT_POWER_TYPE_COUNT];
+	CMaterialReference m_pPaintMaterialBounceLSpeed;
+	CMaterialReference m_pPaintMaterialBounceRSpeed;
+	CMaterialReference m_pPaintMaterialBounceLRSpeed;
+	CMaterialReference m_pPaintMaterialRBounceLSpeed;
+	CMaterialReference m_pPaintMaterialLBounceRSpeed;
 	IMaterialVar	*m_pPaintColorMid;
 	IMaterialVar	*m_pPaintColorEnd1;
 	IMaterialVar	*m_pPaintColorEnd2;
 	IMaterialVar	*m_pPaintColorSing;
-	IMaterial		*m_pSideRailMaterial;
+	CMaterialReference m_pSideRailMaterial;
 	// IMaterial		*m_pCapMaterial;
 
 	Vector		m_vWorldSpace_WallMins;

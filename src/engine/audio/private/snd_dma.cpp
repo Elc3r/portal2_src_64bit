@@ -242,17 +242,9 @@ void CActiveChannels::CopyActiveSounds( CUtlVector<activethreadsound_t> &list ) 
 	list.SetCount( m_count );
 	for ( int i = 0; i < m_count; i++ )
 	{
-		list[i].m_nGuid = channels[m_list[i]].guid;
-		list[i].m_flElapsedTime = 0.0f;
-		CAudioMixer *pMixer = channels[m_list[i]].pMixer;
-		if ( pMixer )
-		{
-			float flDivisor = ( pMixer->GetSource()->SampleRate() * channels[m_list[i]].pitch * 0.01f );
-			if( flDivisor > 0.0f )
-			{
-				list[i].m_flElapsedTime = pMixer->GetSamplePosition() / flDivisor;
-			}
-		}
+		const channel_t *pChannel = &channels[m_list[i]];
+		list[i].m_nGuid = pChannel->guid;
+		list[i].m_flElapsedTime = S_GetElapsedTime( pChannel );
 	}
 }
 

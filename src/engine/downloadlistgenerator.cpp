@@ -81,7 +81,7 @@ void CDownloadListGenerator::SetStringTable( INetworkStringTable *pStringTable )
 	OnResourcePrecached(path);
 
 	char resfilename[MAX_OSPATH];
-	KeyValues *resfilekeys = new KeyValues( "resourefiles" );
+	KeyValues::AutoDelete resfilekeys( "resourefiles" );
 
 	Q_snprintf( resfilename, sizeof( resfilename), "maps/%s.res", m_mapName );
 	
@@ -96,7 +96,6 @@ void CDownloadListGenerator::SetStringTable( INetworkStringTable *pStringTable )
 
 		entry = entry->GetNextKey();
 	}
-	resfilekeys->deleteThis();
 }
 
 //-----------------------------------------------------------------------------

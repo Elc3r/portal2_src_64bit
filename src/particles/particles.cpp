@@ -3569,6 +3569,10 @@ bool CParticleSystemMgr::Init( IParticleSystemQuery *pQuery, bool bAllowPrecache
 		// NOTE: This is for the editor only
 		AddParticleOperator( FUNCTION_CHILDREN, &s_ChildOperatorDefinition );
 
+		if ( m_pShadowDepthMaterial )
+		{
+			m_pShadowDepthMaterial->DecrementReferenceCount();
+		}
 		m_pShadowDepthMaterial = NULL;
 
 		if ( g_pMaterialSystem )
@@ -3587,6 +3591,15 @@ bool CParticleSystemMgr::Init( IParticleSystemQuery *pQuery, bool bAllowPrecache
 	m_bAllowPrecache = bAllowPrecache;
 
 	return true;
+}
+
+void CParticleSystemMgr::Shutdown( void )
+{
+	if ( m_pShadowDepthMaterial )
+	{
+		m_pShadowDepthMaterial->DecrementReferenceCount();
+	}
+	m_pShadowDepthMaterial = NULL;
 }
 
 //-----------------------------------------------------------------------------

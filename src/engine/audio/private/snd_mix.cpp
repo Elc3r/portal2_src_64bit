@@ -2561,7 +2561,7 @@ void CChannelCullList::Initialize( CChannelList &list )
 	{
 		channel_t *ch = list.GetChannel(i);
 		m_channelInfo[i].m_channelNum = i; 
-		if ( ch && ch->pMixer->IsReadyToMix() )
+		if ( ch && ch->pMixer && ch->pMixer->IsReadyToMix() )
 		{
 			m_channelInfo[i].m_vol = ChannelLoudestCurVolume(ch);
 			AssertMsg(m_channelInfo[i].m_vol >= 0, "Sound channel has a negative volume?");
@@ -2596,7 +2596,7 @@ void CChannelCullList::Initialize( CChannelList &list )
 		// for each sound, determine where it ranks in loudness
 		int howManyLouder = 0;
 		for ( int j = 0 ;
-			 m_channelInfo[j].m_channelNum != i && m_channelInfo[j].m_vol >= 0 && j < MAX_CHANNELS ;
+			 j < MAX_CHANNELS && m_channelInfo[j].m_channelNum != i && m_channelInfo[j].m_vol >= 0 ;
 			 ++j )
 		{
 			// j steps through the sorted list until we find ourselves:
@@ -2636,18 +2636,25 @@ void MIX_BuildChannelList( CChannelList &list )
 	bool delayStartClient = false;
 	bool bPaused = g_pSoundServices->IsGamePaused();
 
+	// Readiness checks can release failed sentence words, including during culling.
+	AUTO_LOCK( g_SoundMapMutex );
+	const bool bCullDuplicates = snd_cull_duplicates.GetInt() > 0;
 	CChannelCullList cullList;
-	if (snd_cull_duplicates.GetInt() > 0)
+	if ( bCullDuplicates )
 	{
 		cullList.Initialize(list);
 	}
-
-	AUTO_LOCK( g_SoundMapMutex );
 
 	// int numQuashed = 0;
 	for ( int i = list.Count(); --i >= 0; )
 	{
 		channel_t *ch = list.GetChannel(i);
+		// A channel can be active before sound setup has installed its mixer.
+		if ( !ch->pMixer || !ch->sfx )
+		{
+			list.RemoveChannelFromList( i );
+			continue;
+		}
 		bool bRemove = false;
 		// Certain async loaded sounds lazily load into memory in the background, use this to determine
 		//  if the sound is ready for mixing
@@ -2685,7 +2692,8 @@ void MIX_BuildChannelList( CChannelList &list )
 				bRemove = true;
 			}
 			// On lowend, aggressively cull duplicate sounds.
-			if ( !bRemove && snd_cull_duplicates.GetInt() > 0 )
+			// Sentence mixers cannot skip samples. Quashing one would leave it active indefinitely.
+			if ( !bRemove && bCullDuplicates && !ch->flags.isSentence )
 			{
 				// We can't simply remove them, because then sounds will pile up waiting to finish later.
 				// We need to flag them for not mixing.
@@ -2705,7 +2713,8 @@ void MIX_BuildChannelList( CChannelList &list )
 		}
 		else
 		{
-			if ( ch->pMixer->GetSource()->GetCacheStatus() == CAudioSource::AUDIO_ERROR_LOADING )
+			pSource = ch->pMixer->GetSource();
+			if ( !pSource || pSource->GetCacheStatus() == CAudioSource::AUDIO_ERROR_LOADING )
 			{
 				S_FreeChannel( ch );
 			}
@@ -3030,7 +3039,7 @@ bool MIX_ScaleChannelVolume( paintbuffer_t *ppaint, channel_t *pChannel, int vol
 		if( pChannel->pMixer )
 		{
 			CAudioSource *pSource = pChannel->pMixer->GetSource();
-			if( !pSource->IsVoiceSource() )
+			if ( pSource && !pSource->IsVoiceSource() )
 			{
 				// Apply voice overdrive..
 				for (i = 0; i < CCHANVOLUMES; i++)

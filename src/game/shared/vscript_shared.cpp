@@ -145,6 +145,7 @@ bool VScriptRunScript( const char *pszScriptName, HSCRIPT hScope, bool bWarnMiss
 		}
 #endif
 		bSuccess = ( g_pScriptVM->Run( hScript, hScope ) != SCRIPT_ERROR );
+		g_pScriptVM->ReleaseScript( hScript );
 		if ( !bSuccess )
 		{
 			Log_Warning( LOG_VScript, "Error running script named %s\n", pszScriptName );

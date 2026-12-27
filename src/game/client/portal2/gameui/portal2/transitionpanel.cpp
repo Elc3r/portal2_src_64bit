@@ -68,6 +68,8 @@ CBaseModTransitionPanel::CBaseModTransitionPanel( const char *pPanelName ) :
 
 CBaseModTransitionPanel::~CBaseModTransitionPanel()
 {
+	m_pFromScreenMaterial->DecrementReferenceCount();
+	m_pCurrentScreenMaterial->DecrementReferenceCount();
 }
 
 void CBaseModTransitionPanel::ApplySchemeSettings( vgui::IScheme *pScheme )

@@ -440,14 +440,17 @@ HRESULT IDirect3DTexture9::UnlockRect(UINT Level)
 
 HRESULT IDirect3DTexture9::GetSurfaceLevel(UINT Level,IDirect3DSurface9** ppSurfaceLevel)
 {
-	// we create and pass back a surface, and the client is on the hook to release it.  tidy.
+	// The texture owns the level-zero view. Additional mip views are created
+	// with one reference, which is transferred directly to the caller.
+	if ( Level == 0 )
+	{
+		m_surfZero->AddRef();
+		*ppSurfaceLevel = m_surfZero;
+		return S_OK;
+	}
 
 	IDirect3DSurface9 *surf = new IDirect3DSurface9;
-	surf->m_restype = (D3DRESOURCETYPE)0;	// 0 is special and means this 'surface' does not own its m_tex
-
-	// Dicey...higher level code seems to want this and not want this.  Are we missing some AddRef/Release behavior elsewhere?
-	surf->AddRef();
-	
+	surf->m_restype = (D3DRESOURCETYPE)0;	// The texture owns m_tex.
 	surf->m_device = this->m_device;
 	
 	GLMTexLayoutSlice *slice = &m_tex->m_layout->m_slices[ m_tex->CalcSliceIndex( 0, Level ) ];

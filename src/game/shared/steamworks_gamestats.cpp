@@ -955,8 +955,7 @@ int CSteamWorksGameStatsUploader::GetFriendCountInGame()
 
 void CSteamWorksGameStatsUploader::ServerAddressToInt()
 {
-	CUtlVector<char*> IPs;
-	V_SplitString( m_pzServerIP, ".", IPs );
+	CSplitString IPs( m_pzServerIP, "." );
 
 	if ( IPs.Count() < 4 )
 	{
