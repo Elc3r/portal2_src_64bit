@@ -121,6 +121,22 @@ For local play, copy the Steam data into `../game`, including `platform`,
 files and all bin directories. The game uses the original search paths and
 Steam account, and local runs can sync settings with Steam Cloud.
 
+The build script copies `portal2/bin/client.dll` from the default Steam
+installation to `../game/portal2/bin/client.dll` during setup. The macOS
+client reads this file for the co-op CRC check and loads `client.dylib` for
+gameplay. Steam supplies the DLL separately from the macOS package.
+
+If you use another Steam library, pass `--game-dir` to the build script
+before `--run`. To refresh the development copy after a Steam update without
+recompiling, run the following command.
+
+```sh
+python3 devtools/build_portal2_macos.py --generate-only --game-dir "/path/to/steamapps/common/Portal 2"
+```
+
+Setup keeps an existing copy if the default installation is unavailable.
+You can still build without the DLL, but joining a co-op host requires it.
+
 ```sh
 python3 devtools/build_portal2_macos.py --run
 devtools/launch_portal2_dev.command +map sp_a1_intro1

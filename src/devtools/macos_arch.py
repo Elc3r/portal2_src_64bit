@@ -4,6 +4,7 @@ import platform
 import subprocess
 
 BUILD = Path(__file__).resolve().parents[1] / "build"
+DEFAULT_GAME = Path.home() / "Library/Application Support/Steam/steamapps/common/Portal 2"
 
 
 def default_arch():

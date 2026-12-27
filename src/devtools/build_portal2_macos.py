@@ -29,7 +29,8 @@ def run(*command):
 
 def prepare(args, project):
     target = ("--arch", args.arch)
-    run(sys.executable, TOOLS / "setup_macos_runtime.py", *target, "--steam-api", args.steam_api)
+    game_dir = ("--game-dir", args.game_dir.expanduser().resolve()) if args.game_dir else ()
+    run(sys.executable, TOOLS / "setup_macos_runtime.py", *target, "--steam-api", args.steam_api, *game_dir)
     run(sys.executable, TOOLS / "setup_protobuf_macos.py", *target, "--configuration", args.configuration)
     ffmpeg = ffmpeg_dir(args.arch) / "install"
     setup = TOOLS / "setup_ffmpeg_macos.py"
@@ -82,6 +83,7 @@ def main():
     add_arch(parser)
     parser.add_argument("--configuration", choices=("Release", "Debug"), default="Release")
     parser.add_argument("--steam-api", type=Path, help="Steamworks SDK 1.53a libsteam_api.dylib (default: ../game/bin)")
+    parser.add_argument("--game-dir", type=Path, help="Steam Portal 2 directory for the development client.dll")
     parser.add_argument("-j", "--jobs", type=int, default=min(8, os.cpu_count() or 1))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--generate-only", action="store_true", help="Prepare dependencies and the Xcode project")
