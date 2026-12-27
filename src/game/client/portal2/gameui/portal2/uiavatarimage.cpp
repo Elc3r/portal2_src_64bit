@@ -23,7 +23,7 @@ CGameUiAvatarImage::CGameUiAvatarImage( void )
 	m_flPaintedTime = 0.0f;
 	m_iTextureID = ( -1 );
 	m_nRefcount = 0;
-	m_nAvatarSize = MEDIUM;
+	m_nAvatarSize = LARGE;
 
 #ifdef _X360
 	m_eAsyncState = STATE_DEFAULT;
@@ -50,7 +50,7 @@ void CGameUiAvatarImage::ClearAvatarXUID( void )
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
-bool CGameUiAvatarImage::SetAvatarXUID( XUID xuid, AvatarSize_t nSize /*= MEDIUM*/ )
+bool CGameUiAvatarImage::SetAvatarXUID( XUID xuid, AvatarSize_t nSize /*= LARGE*/ )
 {
 	ClearAvatarXUID();
 

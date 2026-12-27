@@ -110,21 +110,7 @@ void XboxLiveOptions::OnCommand( const char *pCommand )
 	}
 	else if ( !V_stricmp( pCommand, "BtnQuickMatch" ) )
 	{
-		GenericConfirmation::Data_t data;
-		data.pWindowTitle = "#Portal2UI_PlayOnline";
-		data.pMessageText = "#Portal2UI_pvp_QuickMatch_Confirm";
-
-		data.bOkButtonEnabled = true;
-		data.bCancelButtonEnabled = true;
-		data.pfnOkCallback = QuickMatchImpl;
-
-		GenericConfirmation* confirmation = 
-			static_cast< GenericConfirmation* >( CBaseModPanel::GetSingleton().OpenWindow( WT_GENERICCONFIRMATION, this, false ) );
-
-		if ( confirmation )
-		{
-			m_nMsgBoxId = confirmation->SetUsageData(data);
-		}
+		// Public "Find a Partner Online" matchmaking disabled (2026-12-07 parity).
 	}
 	else if ( !V_stricmp( pCommand, "RedeemSteamCode" ) )
 	{

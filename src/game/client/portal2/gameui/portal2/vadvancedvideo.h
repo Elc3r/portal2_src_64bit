@@ -56,6 +56,7 @@ protected:
 	virtual void	OnKeyCodePressed( vgui::KeyCode code );
 	virtual void	OnCommand( const char *pCommand );
 	virtual void	OnThink();
+	MESSAGE_FUNC_HANDLE( OnHybridButtonNavigatedTo, "OnHybridButtonNavigatedTo", button );
 
 private:
 	void	GetCurrentSettings( void );
@@ -87,6 +88,8 @@ private:
 	BaseModHybridButton		*m_drpQueuedMode;
 	BaseModHybridButton		*m_drpShaderDetail;
 	BaseModHybridButton		*m_drpCPUDetail;
+	vgui::Label				*m_lblDescriptionTitle;
+	vgui::Label				*m_lblDescription;
 
 	bool	m_bDirtyValues;
 	bool	m_bEnableApply;

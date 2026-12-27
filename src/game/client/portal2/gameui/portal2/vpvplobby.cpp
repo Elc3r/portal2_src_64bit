@@ -332,8 +332,7 @@ public:
 		case PVP_INVITEJOIN_XKEY: SendInvite(); return;
 		case PVP_VIEWGAMERCARD_XKEY: ViewGamercard(); return;
 		case PVP_QUICKMATCH_XKEY:
-			if ( PvpLobby *pLobby = ( PvpLobby * ) CBaseModPanel::GetSingleton().GetWindow( WT_PVP_LOBBY ) )
-				pLobby->QuickMatch();
+			// Public "Find a Partner Online" matchmaking disabled (2026-12-07 parity).
 			return;
 
 		case KEY_XBUTTON_LEFT:
@@ -1013,7 +1012,7 @@ CEG_NOINLINE void PvpLobby::OnCommand(const  char *command )
 	}
 	else if ( !Q_strcmp( command, "BtnQuickMatch" ) )
 	{
-		QuickMatch();
+		// Public "Find a Partner Online" matchmaking disabled (2026-12-07 parity).
 	}
 	else if ( char const *szInviteType = StringAfterPrefix( command, "InviteUI_" ) )
 	{
@@ -1130,7 +1129,7 @@ void PvpLobby::OnKeyCodePressed( vgui::KeyCode code )
 		return;
 
 	case PVP_QUICKMATCH_XKEY:
-		QuickMatch();
+		// Public "Find a Partner Online" matchmaking disabled (2026-12-07 parity).
 		return;
 
 	case PVP_INVITEJOIN_XKEY:
@@ -1275,6 +1274,11 @@ CEG_NOINLINE void PvpLobby::ApplySchemeSettings( vgui::IScheme* pScheme )
 
 	if ( !IsGameConsole() )
 	{
+		if ( vgui::Panel *pBtnQuickMatch = FindChildByName( "BtnQuickMatch" ) )
+		{
+			pBtnQuickMatch->SetVisible( false );
+			pBtnQuickMatch->SetEnabled( false );
+		}
 		OnItemSelected( "" );
 		RequestFocus();
 		m_pListFriends->NavigateTo();
@@ -1380,6 +1384,7 @@ void PvpLobby::UpdateFooterButtons()
 	{
 		iAButton = FB_NONE;
 		iXButton = FB_NONE;
+		iYButton = FB_NONE;
 	}
 
 	int iExtraButtons = FB_NONE;
@@ -1465,6 +1470,12 @@ void PvpLobby::LeaveLobby()
 
 void PvpLobby::QuickMatch()
 {
+	if ( !IsGameConsole() )
+	{
+		// Public "Find a Partner Online" matchmaking disabled (2026-12-07 parity).
+		return;
+	}
+
 	char const *szNetwork = m_pSettings->GetString( "system/network", "LIVE" );
 	if ( Q_stricmp( szNetwork, "LIVE" ) )
 		return;

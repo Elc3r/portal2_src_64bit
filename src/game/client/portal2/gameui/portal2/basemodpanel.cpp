@@ -4542,7 +4542,8 @@ void CBaseModPanel::SetupCommunityMapLoad()
 	const PublishedFileInfo_t *pInfo = GetCurrentCommunityMap();
 	if ( pInfo )
 	{
-		m_pAvatarImage = CUIGameData::Get()->AccessAvatarImage( pInfo->m_ulSteamIDOwner, CUIGameData::kAvatarImageRequest );
+		m_pAvatarImage = CUIGameData::Get()->AccessAvatarImage( pInfo->m_ulSteamIDOwner, CUIGameData::kAvatarImageRequest, CGameUiAvatarImage::LARGE );
+		m_xuidAvatarImage = m_pAvatarImage ? pInfo->m_ulSteamIDOwner : 0ull;
 	}
 }
 #endif // PORTAL2_WORKSHOP

@@ -212,7 +212,7 @@ public:
 		kAvatarImageRequest,
 		kAvatarImageRelease
 	};
-	vgui::IImage * AccessAvatarImage( XUID playerID, UiAvatarImageAccessType_t eAccess, CGameUiAvatarImage::AvatarSize_t nAvatarSize = CGameUiAvatarImage::MEDIUM );
+	vgui::IImage * AccessAvatarImage( XUID playerID, UiAvatarImageAccessType_t eAccess, CGameUiAvatarImage::AvatarSize_t nAvatarSize = CGameUiAvatarImage::LARGE );
 	char const * GetPlayerName( XUID playerID, char const *szPlayerNameSpeculative );
 
 #if !defined( NO_STEAM )

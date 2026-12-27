@@ -984,6 +984,7 @@ CommunityMapDialog::~CommunityMapDialog()
 	// Kill the author avatar
 	if ( m_pAuthorAvatarImage )
 	{
+		m_pAuthorAvatarImage->SetImage( (vgui::IImage *)NULL );
 		if ( m_ulCurrentAvatarPlayerID != 0 )
 		{
 			BaseModUI::CUIGameData::Get()->AccessAvatarImage( m_ulCurrentAvatarPlayerID, BaseModUI::CUIGameData::kAvatarImageRelease );
@@ -2967,6 +2968,7 @@ void CommunityMapDialog::UpdateAvatarImage( uint64 ulSteamID )
 	}
 	else
 	{
+		m_pAuthorAvatarImage->SetImage( (vgui::IImage *)NULL );
 		m_flAvatarRetryTime = gpGlobals->curtime + 1.0f;
 		m_pAvatarSpinner->SetVisible( true );
 	}

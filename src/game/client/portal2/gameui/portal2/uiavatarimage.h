@@ -30,7 +30,7 @@ public:
 	};
 
 	// Call this to set the steam ID associated with the avatar
-	bool SetAvatarXUID( XUID xuid, AvatarSize_t nSize = MEDIUM );
+	bool SetAvatarXUID( XUID xuid, AvatarSize_t nSize = LARGE );
 	void ClearAvatarXUID( void );
 	AvatarSize_t GetAvatarSize( void ) const { return m_nAvatarSize; }
 

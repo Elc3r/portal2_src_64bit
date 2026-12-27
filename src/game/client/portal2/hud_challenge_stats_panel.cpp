@@ -278,6 +278,22 @@ void CHUDChallengeStats::ApplySchemeSettings( IScheme *pScheme )
 void CHUDChallengeStats::PerformLayout()
 {
 	BaseClass::PerformLayout();
+
+	// Prevent the Challenge Mode timer from being clipped on the right (2021-03-01 parity).
+	if ( m_pTimeCountLabel )
+	{
+		int labelX = 0, labelY = 0, labelW = 0, labelH = 0;
+		m_pTimeCountLabel->GetBounds( labelX, labelY, labelW, labelH );
+		int panelX = 0, panelY = 0, panelW = 0, panelH = 0;
+		GetBounds( panelX, panelY, panelW, panelH );
+
+		int minPanelW = labelX + labelW + vgui::scheme()->GetProportionalScaledValueEx( GetScheme(), 5 );
+		if ( minPanelW > panelW )
+		{
+			int delta = minPanelW - panelW;
+			SetBounds( MAX( 0, panelX - delta ), panelY, minPanelW, panelH );
+		}
+	}
 }
 
 

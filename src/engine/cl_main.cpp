@@ -2892,6 +2892,7 @@ bool CL_ShouldLoadBackgroundLevel( const CCommand &args )
 		CommandLine()->CheckParm("+playdemo") ||
 		CommandLine()->CheckParm("+timedemo") ||
 		CommandLine()->CheckParm("+timedemoquit") ||
+		CommandLine()->CheckParm("+bench_demo") ||
 		CommandLine()->CheckParm("+load") )
 		return false;
 

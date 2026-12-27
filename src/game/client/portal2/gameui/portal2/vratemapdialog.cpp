@@ -217,6 +217,7 @@ RateMapDialog::~RateMapDialog()
 
 	if ( m_pAuthorAvatarImage )
 	{
+		m_pAuthorAvatarImage->SetImage( (vgui::IImage *)NULL );
 		uint64 nSteamID = m_AuthorSteamID.ConvertToUint64();
 		BaseModUI::CUIGameData::Get()->AccessAvatarImage( nSteamID, BaseModUI::CUIGameData::kAvatarImageRelease );
 		m_pAuthorAvatarImage = NULL;

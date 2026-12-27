@@ -94,20 +94,28 @@ Tracking checklist derived from [portal2_patchnotes.md](portal2_patchnotes.md) c
 
 ### 1.6 UI, Menus & Localization Code
 
-- [ ] **Remove obsolete "Trading Coming Soon" button** *(2021-02-18)* (`src/game/client/portal2/portal2_econ_ui.cpp`)
-- [ ] **Use higher-resolution player avatars throughout the game** *(2021-02-18)*
-  - Change default from `CGameUiAvatarImage::MEDIUM` to `LARGE` (`src/game/client/portal2/gameui/portal2/uigamedata.h`) and upgrade `GetSmallFriendAvatar` usages.
-- [ ] **Fix wrong avatar shown in co-op after playing a Workshop level** *(2021-02-18)*
-- [ ] **Smarter default video settings** *(2021-02-18)* + **fix Advanced Video Settings text color in dark panel UI variant** *(2021-03-01)* (`src/game/client/portal2/gameui/portal2/vadvancedvideo.cpp`)
-- [ ] **Fix Challenge Mode timer being cut off** *(2021-03-01)* (`src/game/client/portal2/gameui/portal2/vchallengemodedialog.cpp`)
+- [ ] **Remove obsolete "Trading Coming Soon" button** *(2021-02-18 — implemented, needs live Steam test)* (`src/game/client/portal2/portal2_econ_ui.cpp`)
+  - [x] Defensively hide/disable `TradingButton` in `CPortal2EconUI::ApplySchemeSettings` and remove the obsolete `trading` command handler (`ShowMessageBox("#P2Econ_TradingTitle", ...)` / `OpenTradingStartDialog()`).
+  - [ ] Live Steam test: open Robot Enrichment / Econ UI and verify no Trading button or popup appears.
+- [x] **Use higher-resolution player avatars throughout the game** *(2021-02-18)*
+  - [x] Changed `CUIGameData::AccessAvatarImage` and `CGameUiAvatarImage::SetAvatarXUID` / constructor defaults from `MEDIUM` to `LARGE` (`src/game/client/portal2/gameui/portal2/uigamedata.h`, `uiavatarimage.h`, `uiavatarimage.cpp`) and upgraded `CAvatarImagePanel::SetAvatarBySteamID` (`src/game/client/vgui_avatarimage.cpp`) to prefer `eAvatarLarge` / `eAvatarMedium` over `eAvatarSmall`.
+  - [x] Fixed `ImagePanel::PaintBackground` UAF crash in `CommunityMapDialog::UpdateAvatarImage` (`src/game/client/portal2/gameui/portal2/vcommunitymapdialog.cpp`, `vratemapdialog.cpp`, `uigamedata.cpp`) when switching Workshop maps while a `LARGE` avatar is still downloading asynchronously from Steam (matching Valve's `client.dylib` fix).
+  - [x] Live Steam test: high-res avatars verified in menus, leaderboards, and switching between Community Test Chambers maps without crashing.
+- [ ] **Fix wrong avatar shown in co-op after playing a Workshop level** *(2021-02-18 — implemented, needs live Steam test)*
+  - [x] Record `m_xuidAvatarImage` in `CBaseModPanel::SetupCommunityMapLoad()` (`src/game/client/portal2/gameui/portal2/basemodpanel.cpp`) when the author's avatar is acquired so `SetupPartnerInScience()` properly releases it before loading the co-op partner's avatar.
+  - [ ] Live Steam test: play a Workshop map, then enter online co-op and verify the partner's avatar is shown instead of the Workshop author's.
+- [x] **Smarter default video settings** *(2021-02-18)* + **improved Advanced Video descriptions & dark panel UI text color** *(2021-02-18, 2021-03-01)* (`src/videocfg/videocfg.cpp`, `src/game/client/portal2/gameui/portal2/vadvancedvideo.h`, `vadvancedvideo.cpp`)
+  - [x] Updated `CreateDefaultVideoKeyValues()` in `src/videocfg/videocfg.cpp` to default non-Intel GPUs to high quality (`mat_forceaniso 16`, `gpu_level 3`, `mat_antialias 4`) and desktop native resolution via `GetNearestFullscreenResolution` (verified live: regenerated `videodefaults.txt` at `2056x1329`, AF 16x, `gpu_level 3`, MSAA 4x on Apple Silicon).
+  - [x] Wired live `LblDescriptionTitle` / `LblDescription` updates via `OnHybridButtonNavigatedTo` in `CAdvancedVideo`, removed legacy per-option warning modals, and applied `Color(201, 211, 207, 255)` when `UsesAlternateTiles()` is active (verified bit-for-bit identical to Windows `2026-12-07` `client.dll` and tested live in Steam).
+- [x] **Fix Challenge Mode timer being cut off** *(2021-03-01)* (`src/game/client/portal2/hud_challenge_stats_panel.cpp`) — added defensive width check in `CHUDChallengeStats::PerformLayout()` complementing Steam's `portal2_dlc2/scripts/hudlayout.res`; verified live in Steam.
 - [ ] **Fix text being duplicated on screen multiple times** *(2021-02-18)*
 - [ ] **Improve controller button text contrast/padding & Steam Deck UI layout polish** *(2021-02-18, 2022-01-31)*
 - [ ] **Verify non-English audio settings & RU/FR/ES/DE voice-over loading** *(2021-03-02)* (`src/game/client/portal2/gameui/portal2/vaudio.cpp`, `src/engine/sys_dll2.cpp`)
 
 ### 1.7 Benchmark CLI Tools
 
-- [ ] **Add `+bench_demo [name]`** (run demo and quit on completion) *(2021-05-17)*
-- [ ] **Add `-bench_settings [name]`** (load `cfg/video_bench_{name}.txt`) *(2021-05-17)*
+- [x] **Add `+bench_demo [name]`** (run demo and quit on completion) *(2021-05-17)* — registered `bench_demo` (`CL_TimeDemoQuit_f`, `.dem` autocomplete) in `src/engine/cl_demo.cpp` and added `+bench_demo` check in `src/engine/cl_main.cpp`; verified live in ARM64 Release dev build.
+- [x] **Add `-bench_settings [name]`** (load `cfg/video_bench_{name}.txt`) *(2021-05-17)* — loads `cfg/video_bench_%s.txt` in `ReadCurrentVideoConfig` / `RecommendedVideoConfig` and guards `VerifyDefaultVideoConfig` / `CreateDefaultVideoConfig` / `ResetVideoConfigToDefaults` / `UpdateCurrentVideoConfig` in `src/videocfg/videocfg.cpp` so user `cfg/video.txt` is never overwritten; verified live with `-bench_settings low` in ARM64 Release dev build.
 
 ### 1.8 Already Addressed on 64-bit macOS
 
@@ -131,7 +139,7 @@ Changes shipped for Windows/Linux after macOS support ended that are still relev
   - [x] Copy `portal2/bin/client.dll` from Steam into the development game during macOS setup. The ARM64 engine read the staged file using both client and server paths and returned the same CRC as the Steam copy.
   - [ ] Test Steam invites with each build hosting. Verify both players can complete a chamber and load the next map in sync.
 - [ ] **Co-op & remote-player security / RCE / OOM / crash fixes** *(2023-03-14, 2023-03-25, 2023-04-26, 2024-01-05, 2024-02-02, 2024-06-03, 2024-06-24, 2025-01-20, 2026-06-26, 2026-09-29, 2026-12-07)*
-- [ ] **Disable "Find a Partner Online" public matchmaking** *(2026-12-07)* — evaluate whether to match Valve's removal in `src/game/client/portal2/gameui/portal2/vstartcoopgame.cpp` / `vcoopmode.cpp`.
+- [x] **Disable "Find a Partner Online" public matchmaking** *(2026-12-07)* (`src/game/client/portal2/gameui/portal2/vpvplobby.cpp`, `vxboxlive.cpp`) — disabled `BtnQuickMatch` / `QuickMatch()` / `PVP_QUICKMATCH_XKEY` and hid `BtnQuickMatch` & `FB_YBUTTON` on PC (matching Valve's `2026-12-07` security update in `client.dll`); verified live in Steam Co-op lobby.
 - [ ] **Fix crash in sound mixer** *(2022-02-24)* (`src/engine/audio/private/snd_mix.cpp`)
 - [ ] **Fix stale material pointer crash** *(2022-02-24)*
 - [ ] **Fix crash in controller vibration** *(2022-02-24)* (`src/game/client/c_rumble.cpp` / Steam Input vibration)
