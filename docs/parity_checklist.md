@@ -57,10 +57,11 @@ Tracking checklist derived from [portal2_patchnotes.md](portal2_patchnotes.md) c
   - Tracked auto-forced fullbright (`s_bForcedFullbright`) in `src/engine/gl_rmisc.cpp` and reset `mat_fullbright` to `0` on subsequent lit maps (`R_LevelInit`) and level shutdown (`R_LevelShutdown`).
 - [x] **Fix `OnFiredPortal2` entity output never firing** *(2021-02-18)*
   - Fired `m_OnFiredPortal2.FireOutput( pPlayer, this )` in `CWeaponPortalgun::SecondaryAttack` (`src/game/shared/portal/weapon_portalgun_shared.cpp`).
-- [ ] **Make portalgun viewmodel receive dynamic lights (projected textures)** *(2021-02-18)*
-  - Enable projected texture / flashlight rendering on the viewmodel (`src/game/client/c_baseviewmodel.cpp`, `viewrender.cpp`, `clientshadowmgr.cpp`).
+- [x] **Make portalgun viewmodel receive dynamic lights (projected textures)** *(2021-02-18)*
+  - The first-person portal gun receives projected lights from the BSP leaves it overlaps. Each light contributes once across those leaves. Verified on ARM64 Release in `sp_a2_triple_laser` with red and green projected light, `r_flashlightmodels 0` and the light switched off.
 - [ ] **Improve client-side prediction for co-op play** *(2021-02-18)*
 - [ ] **Investigate & fix macOS/Linux material rendering issue + misc. rendering/in-game optimizations** *(2019-09-30, 2021-02-18, 2021-05-17, 2022-01-31)*
+  - Fixed overexposed FFmpeg video panels darkening the rest of the scene on macOS. In the arrival elevator of `sp_a2_triple_laser`, set `mat_disable_bloom 1` and switch `mat_force_tonemap_scale` from `1` to `4`. The room should brighten while the blue video background keeps its color. Restore automatic exposure with `mat_force_tonemap_scale 0` and bloom with `mat_disable_bloom 0`.
 
 ### 1.5 Controllers, Steam Input & Split-Screen
 
