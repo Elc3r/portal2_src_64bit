@@ -15,7 +15,6 @@
 #include "usermessages.h"
 #include "prediction.h"
 #include "portal2/vgui/portalclientscoreboard.h"
-#include "portal2/vgui/surveypanel.h"
 #include "hud_macros.h"
 #include "radialmenu.h"
 #include "glow_outline_effect.h"
@@ -130,11 +129,6 @@ IViewPortPanel* CHudViewport::CreatePanelByName( const char *szPanelName )
 	if ( Q_strcmp( PANEL_SCOREBOARD, szPanelName) == 0 )
 	{
 		newpanel = new CPortalClientScoreBoardDialog( this );
-		return newpanel;
-	}
-	else if ( Q_strcmp( PANEL_SURVEY, szPanelName) == 0 )
-	{
-		newpanel = new CSurveyPanel( this );
 		return newpanel;
 	}
 	/*else if ( Q_strcmp(PANEL_INFO, szPanelName) == 0 )

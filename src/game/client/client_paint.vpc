@@ -220,8 +220,6 @@ $Project "Client (Paint)"
 				{
 					$File	"portal2\vgui\portalclientscoreboard.cpp"
 					$File	"portal2\vgui\portalclientscoreboard.h"
-					$File	"portal2\vgui\surveypanel.cpp"
-					$File	"portal2\vgui\surveypanel.h"
 					$File	"portal2\vgui\vgui_indicator_panel.cpp"
 				}
 			}

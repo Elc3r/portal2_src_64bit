@@ -42,7 +42,6 @@
 #include "mp_shareddefs.h"
 #include "prop_portal_shared.h"
 #include "world.h"
-#include "pointsurvey.h"
 #include "weapon_paintgun.h"
 #include "paint_swap_guns.h"
 #include "info_camera_link.h"
@@ -264,8 +263,8 @@ extern void SendProxy_Origin( const SendProp *pProp, const void *pStruct, const 
 // specific to the local player
 BEGIN_SEND_TABLE_NOBASE( CPortal_Player, DT_PortalLocalPlayerExclusive )
 	// send a hi-res origin and view offset to the local player for use in prediction
-	SendPropVectorXY(SENDINFO(m_vecOrigin),               -1, SPROP_NOSCALE, 0.0f, HIGH_DEFAULT, SendProxy_OriginXY, SENDPROP_LOCALPLAYER_ORIGINXY_PRIORITY ),
-	SendPropFloat   (SENDINFO_VECTORELEM(m_vecOrigin, 2), -1, SPROP_NOSCALE, 0.0f, HIGH_DEFAULT, SendProxy_OriginZ, SENDPROP_LOCALPLAYER_ORIGINZ_PRIORITY ),
+	SendPropVectorXY(SENDINFO(m_vecOrigin),               -1, SPROP_NOSCALE | SPROP_CHANGES_OFTEN, 0.0f, HIGH_DEFAULT, SendProxy_OriginXY, SENDPROP_LOCALPLAYER_ORIGINXY_PRIORITY ),
+	SendPropFloat   (SENDINFO_VECTORELEM(m_vecOrigin, 2), -1, SPROP_NOSCALE | SPROP_CHANGES_OFTEN, 0.0f, HIGH_DEFAULT, SendProxy_OriginZ, SENDPROP_LOCALPLAYER_ORIGINZ_PRIORITY ),
 	SendPropVector	(SENDINFO(m_vecViewOffset), -1, SPROP_NOSCALE, 0.0f, HIGH_DEFAULT ),
 
 	SendPropQAngles( SENDINFO( m_vecCarriedObjectAngles ) ),
@@ -278,10 +277,9 @@ END_SEND_TABLE()
 
 // all players except the local player
 BEGIN_SEND_TABLE_NOBASE( CPortal_Player, DT_PortalNonLocalPlayerExclusive )
-	// send a lo-res origin and view offset to other players
-	// send a lo-res origin to other players
-	SendPropVectorXY( SENDINFO( m_vecOrigin ), 				 CELL_BASEENTITY_ORIGIN_CELL_BITS, SPROP_CELL_COORD_LOWPRECISION, 0.0f, HIGH_DEFAULT, CBaseEntity::SendProxy_CellOriginXY, SENDPROP_NONLOCALPLAYER_ORIGINXY_PRIORITY ),
-	SendPropFloat   ( SENDINFO_VECTORELEM( m_vecOrigin, 2 ), CELL_BASEENTITY_ORIGIN_CELL_BITS, SPROP_CELL_COORD_LOWPRECISION, 0.0f, HIGH_DEFAULT, CBaseEntity::SendProxy_CellOriginZ, SENDPROP_NONLOCALPLAYER_ORIGINZ_PRIORITY ),
+	// Portal 2 sends full coordinates to both players. The base entity cell fields are excluded.
+	SendPropVectorXY(SENDINFO(m_vecOrigin),               -1, SPROP_NOSCALE | SPROP_CHANGES_OFTEN, 0.0f, HIGH_DEFAULT, SendProxy_OriginXY, SENDPROP_NONLOCALPLAYER_ORIGINXY_PRIORITY ),
+	SendPropFloat   (SENDINFO_VECTORELEM(m_vecOrigin, 2), -1, SPROP_NOSCALE | SPROP_CHANGES_OFTEN, 0.0f, HIGH_DEFAULT, SendProxy_OriginZ, SENDPROP_NONLOCALPLAYER_ORIGINZ_PRIORITY ),
 	SendPropFloat	(SENDINFO_VECTORELEM(m_vecViewOffset, 0), 10, SPROP_CHANGES_OFTEN, -128.0, 128.0f),
 	SendPropFloat	(SENDINFO_VECTORELEM(m_vecViewOffset, 1), 10, SPROP_CHANGES_OFTEN, -128.0, 128.0f),
 	SendPropFloat	(SENDINFO_VECTORELEM(m_vecViewOffset, 2), 10, SPROP_CHANGES_OFTEN, -128.0, 128.0f),
@@ -296,6 +294,10 @@ LINK_ENTITY_TO_CLASS( player, CPortal_Player );
 IMPLEMENT_SERVERCLASS_ST(CPortal_Player, DT_Portal_Player)
 
 	SendPropExclude( "DT_BaseEntity", "m_vecOrigin" ),
+	SendPropExclude( "DT_BaseEntity", "m_cellbits" ),
+	SendPropExclude( "DT_BaseEntity", "m_cellX" ),
+	SendPropExclude( "DT_BaseEntity", "m_cellY" ),
+	SendPropExclude( "DT_BaseEntity", "m_cellZ" ),
 	SendPropExclude( "DT_LocalPlayerExclusive", "m_vecViewOffset[0]" ),
 	SendPropExclude( "DT_LocalPlayerExclusive", "m_vecViewOffset[1]" ),
 	SendPropExclude( "DT_LocalPlayerExclusive", "m_vecViewOffset[2]" ),
@@ -3005,16 +3007,6 @@ bool CPortal_Player::ClientCommand( const CCommand &args )
 		if ( pEntity )
 		{
 			pEntity->RunScript( args.GetCommandString(), "PingToolCommand" );
-		}
-		return true;
-	}
-	else if ( FStrEq( pcmd, "survey_done" ) )
-	{
-		int nIndex = V_atoi( args[1] );
-		CPointSurvey *pPointSurveyEnt = ( nIndex != -1 ) ? (CPointSurvey*)UTIL_EntityByIndex( nIndex ) : NULL;
-		if ( pPointSurveyEnt )
-		{
-			pPointSurveyEnt->OnSurveyCompleted();				
 		}
 		return true;
 	}

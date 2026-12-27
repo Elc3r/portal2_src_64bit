@@ -114,7 +114,10 @@ Changes shipped for Windows/Linux after macOS support ended that are still relev
 
 - [ ] **Fix online co-op between 64-bit macOS and the official Windows build**
   - Steam P2P connected, but the game disconnected with `Server uses different class tables` regardless of which player hosted (macOS build `10272`, Windows build `10256`).
-  - [ ] Compare the network class tables and resolve the SendTable CRC mismatch while keeping validation enabled (`src/engine/dt_send_eng.cpp`, `src/engine/sv_client.cpp`).
+  - [x] Remove `CPointSurvey` and `DT_PointSurvey` from the client and server. Keep `StartSurvey` registered at ID 56 with a four-byte payload for compatibility with the official builds.
+  - [x] Match the Windows handle and FOV flags and exclude the four base entity cell fields from `DT_Portal_Player`. With validation enabled, the ARM64 Release and Windows engines (Steam build `27196539` for Windows) both returned SendTable CRC `0x104B5C92` in an isolated test. All 235 tables and 1,468 properties produced identical CRC input.
+  - [x] Match the nested player origin tables. Both players use full XY and Z coordinates with `SPROP_CHANGES_OFTEN`. All 2,920 properties checked across the send tables and their subtables matched Windows. The SendTable CRC alone did not catch the four origin differences.
+  - [x] Test direct LAN connections in both directions with ARM64 Release and Windows under CrossOver Preview. Both players were active on `mp_coop_doors` and after a scripted `changelevel mp_coop_catapult_1`.
   - [ ] Test Steam invites with each build hosting. Verify both players can complete a chamber and load the next map in sync.
 - [ ] **Co-op & remote-player security / RCE / OOM / crash fixes** *(2023-03-14, 2023-03-25, 2023-04-26, 2024-01-05, 2024-02-02, 2024-06-03, 2024-06-24, 2025-01-20, 2026-06-26, 2026-09-29, 2026-12-07)*
 - [ ] **Disable "Find a Partner Online" public matchmaking** *(2026-12-07)* — evaluate whether to match Valve's removal in `src/game/client/portal2/gameui/portal2/vstartcoopgame.cpp` / `vcoopmode.cpp`.
