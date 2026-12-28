@@ -178,6 +178,14 @@ bool CShaderDeviceMgrDx8::Connect( CreateInterfaceFn factory )
 		return false;
 	}
 
+#if defined( _WIN64 ) && !defined( DX_TO_GL_ABSTRACTION )
+	// AMD driver workers can finish D3D9 callbacks after shaderapidx9 unloads.
+	// Keep the runtime mapped until process exit. Disconnect still releases the device.
+	HMODULE runtime;
+	if ( !GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_PIN, "d3d9.dll", &runtime ) )
+		Warning( "Failed to retain D3D9 during shutdown.\n" );
+#endif
+
 #if defined( PIX_INSTRUMENTATION ) && defined ( DX_TO_GL_ABSTRACTION ) && defined( _WIN32 )
 	// This is a little odd, but AMD PerfStudio hooks D3D9.DLL and intercepts all of the D3DPERF API's (even for OpenGL apps).
 	// So dynamically load d3d9.dll and get the address of these exported functions.
