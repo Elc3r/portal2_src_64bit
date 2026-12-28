@@ -20,6 +20,7 @@
 class Vector;
 class QAngle;
 class IMaterial;
+class CMeshBuilder;
 struct matrix3x4_t;
 
 
@@ -54,7 +55,11 @@ void RenderTriangle( const Vector& p1, const Vector& p2, const Vector& p3, Color
 // Draws a axis-aligned quad
 void RenderQuad( IMaterial *pMaterial, float x, float y, float w, float h, float z, float s0, float t0, float s1, float t1, const Color& clr );
 
-// Renders a screen space quad
+// Appends one viewport-covering triangle to a MATERIAL_TRIANGLES mesh.
+void EmitScreenSpaceTriangle( CMeshBuilder &meshBuilder, float left, float top, float depth,
+	float u0, float v0, float u1, float v1 );
+
+// Renders a screen space rectangle
 void DrawScreenSpaceRectangle( IMaterial *pMaterial, 
 	int nDestX, int nDestY, int nWidth, int nHeight,	// Rect to draw into in screen space
 	float flSrcTextureX0, float flSrcTextureY0,			// which texel you want to appear at destx/y

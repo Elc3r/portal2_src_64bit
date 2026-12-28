@@ -92,7 +92,7 @@ inline void GetStackCrawl( CStackCrawlParams *params )
 
 bool D3DMATRIX::operator == ( CONST D3DMATRIX& src) const 
 {
-	return V_memcmp( (void*)this, (void*)&src, sizeof(this) ) == 0;
+	return V_memcmp( m, src.m, sizeof( m ) ) == 0;
 }
 
 D3DMATRIX::operator void* ()
@@ -101,43 +101,6 @@ D3DMATRIX::operator void* ()
 }
 
 #endif
-
-// ------------------------------------------------------------------------------------------------------------------------------ //
-
-#ifdef OSX
-
-#pragma mark ----- D3DXMATRIX operators
-
-#endif
-
-D3DXMATRIX D3DXMATRIX::operator*( const D3DXMATRIX &o ) const
-{
-	D3DXMATRIX result;
-	
-	D3DXMatrixMultiply( &result, this, &o );	// this = lhs    o = rhs    result = this * o
-
-	return result;
-}
-
-D3DXMATRIX::operator FLOAT* ()
-{
-	return (float*)this;
-}
-
-float& D3DXMATRIX::operator()( int row, int column )
-{
-	return m[row][column];
-}
-
-const float& D3DXMATRIX::operator()( int row, int column ) const
-{
-	return m[row][column];
-}
-
-bool D3DXMATRIX::operator != ( CONST D3DXMATRIX& src ) const 
-{
-	return V_memcmp( (void*)this, (void*)&src, sizeof(this) ) != 0;
-}
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
@@ -3746,7 +3709,8 @@ static int ShadowDepthSamplerMaskFromName( const char *pName )
 	}
 	else if ( V_stristr( pName, "phong_ps" ) )
 	{
-		return (1<<4) | (1<<15);
+		// Phong uses s4 for flashlight depth and s15 for ambient occlusion.
+		return (1<<4);
 	}
 	else if ( V_stristr( pName, "vertexlit_and_unlit_generic_bump_ps" ) )
 	{
@@ -6366,31 +6330,6 @@ const char* D3DXGetPixelShaderProfile( IDirect3DDevice9 *pDevice )
 	DXABSTRACT_BREAK_ON_ERROR();
 	return "";
 }
-
-#ifdef _MSC_VER
-#pragma warning (push)
-#pragma warning (disable:4701) // potentially uninitialized local variable 'temp' used
-#endif
-D3DXMATRIX* D3DXMatrixMultiply( D3DXMATRIX *pOut, CONST D3DXMATRIX *pM1, CONST D3DXMATRIX *pM2 )
-{
-	D3DXMATRIX temp;
-	
-	for( int i=0; i<4; i++)
-	{
-		for( int j=0; j<4; j++)
-		{
-			temp.m[i][j]	=	(pM1->m[ i ][ 0 ] * pM2->m[ 0 ][ j ])
-							+	(pM1->m[ i ][ 1 ] * pM2->m[ 1 ][ j ])
-							+	(pM1->m[ i ][ 2 ] * pM2->m[ 2 ][ j ])
-							+	(pM1->m[ i ][ 3 ] * pM2->m[ 3 ][ j ]);
-		}
-	}
-	*pOut = temp;
-	return pOut;
-}
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
 
 // Transform a 3D vector by a given matrix, projecting the result back into w = 1
 // http://msdn.microsoft.com/en-us/library/ee417622(VS.85).aspx

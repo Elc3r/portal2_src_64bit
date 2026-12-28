@@ -1060,6 +1060,8 @@ public:
 	const float& operator()( int row, int column ) const;
 };
 
+#include "togl/dxabstract_matrix.inl"
+
 typedef DWORD D3DCOLOR;
 
 typedef enum _D3DSAMPLERSTATETYPE

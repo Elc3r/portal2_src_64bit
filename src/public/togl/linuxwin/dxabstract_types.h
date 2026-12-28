@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <string.h>
+
 #if GL_BATCH_PERF_ANALYSIS
 	class simple_bitmap;
 #endif
@@ -1062,8 +1064,13 @@ public:
 	operator FLOAT* ();
 	float& operator()( int row, int column );
 	const float& operator()( int row, int column ) const;
-	bool operator != ( CONST D3DXMATRIX& src ) const;
+	bool operator != ( const D3DXMATRIX &src ) const
+	{
+		return memcmp( m, src.m, sizeof( m ) ) != 0;
+	}
 };
+
+#include "togl/dxabstract_matrix.inl"
 
 typedef DWORD D3DCOLOR;
 

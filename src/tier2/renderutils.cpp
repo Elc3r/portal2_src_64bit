@@ -882,8 +882,26 @@ void RenderQuad( IMaterial *pMaterial, float x, float y, float w, float h,
 }
 
 //-----------------------------------------------------------------------------
-// Renders a screen space quad
+// Extend the right and bottom vertices past the viewport. Clipping then
+// covers the screen without a shared diagonal between two triangles.
 //-----------------------------------------------------------------------------
+void EmitScreenSpaceTriangle( CMeshBuilder &meshBuilder, float left, float top, float depth,
+	float u0, float v0, float u1, float v1 )
+{
+	for ( int i = 0; i < 3; ++i )
+	{
+		const float x = ( i == 1 ) ? left + 4.0f : left;
+		const float y = ( i == 2 ) ? top - 4.0f : top;
+		const float u = ( i == 1 ) ? u1 + ( u1 - u0 ) : u0;
+		const float v = ( i == 2 ) ? v1 + ( v1 - v0 ) : v0;
+		meshBuilder.Position3f( x, y, depth );
+		meshBuilder.Normal3f( 0.0f, 0.0f, 1.0f );
+		meshBuilder.TexCoord2f( 0, u, v );
+		meshBuilder.TangentS3f( 0.0f, 1.0f, 0.0f );
+		meshBuilder.TangentT3f( 1.0f, 0.0f, 0.0f );
+		meshBuilder.AdvanceVertex();
+	}
+}
 
 void DrawScreenSpaceRectangle( IMaterial *pMaterial, 
 								  int nDestX, int nDestY, int nWidth, int nHeight,	// Rect to draw into in screen space
@@ -914,13 +932,14 @@ void DrawScreenSpaceRectangle( IMaterial *pMaterial,
 	int xSegments = MAX( nXDice, 1);
 	int ySegments = MAX( nYDice, 1);
 
-	CMeshBuilder meshBuilder;
-	
-	IMesh* pMesh = pRenderContext->GetDynamicMesh( true );
-	meshBuilder.Begin( pMesh, MATERIAL_QUADS, xSegments * ySegments );
+	int vx, vy, vw, vh;
+	pRenderContext->GetViewport( vx, vy, vw, vh );
+	const bool bFullScreen = nDestX == 0 && nDestY == 0 && nWidth == vw && nHeight == vh
+		&& xSegments == 1 && ySegments == 1;
 
-	int nScreenWidth, nScreenHeight;
-	pRenderContext->GetRenderTargetDimensions( nScreenWidth, nScreenHeight );
+	CMeshBuilder meshBuilder;
+	IMesh* pMesh = pRenderContext->GetDynamicMesh( true );
+	meshBuilder.Begin( pMesh, bFullScreen ? MATERIAL_TRIANGLES : MATERIAL_QUADS, xSegments * ySegments );
 
 	// TOGL Linux/Win now automatically accounts for the half pixel offset between D3D9 vs. GL, but OSX's version of togl doesn't
 	float flOffset = IsOSX() ? 0.0f : .5f;
@@ -949,18 +968,17 @@ void DrawScreenSpaceRectangle( IMaterial *pMaterial,
 	flTopV *= flOOTexHeight;
 	flBottomV *= flOOTexHeight;
 
-	// Get the current viewport size
-	int vx, vy, vw, vh;
-	pRenderContext->GetViewport( vx, vy, vw, vh );
-
 	// map from screen pixel coords to -1..1
 	flRightX = FLerp( -1, 1, 0, vw, flRightX );
 	flLeftX = FLerp( -1, 1, 0, vw, flLeftX );
 	flTopY = FLerp( 1, -1, 0, vh ,flTopY );
 	flBottomY = FLerp( 1, -1, 0, vh, flBottomY );
 
-	// Dice the quad up...
-	if ( ( xSegments > 1 ) || ( ySegments > 1 ) )
+	if ( bFullScreen )
+	{
+		EmitScreenSpaceTriangle( meshBuilder, flLeftX, flTopY, fDepth, flLeftU, flTopV, flRightU, flBottomV );
+	}
+	else if ( ( xSegments > 1 ) || ( ySegments > 1 ) )
 	{
 		// Screen height and width of a subrect
 		float flWidth  = (flRightX - flLeftX) / (float) xSegments;

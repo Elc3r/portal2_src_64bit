@@ -120,34 +120,6 @@ bool GUID::operator==( const struct _GUID &other ) const
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
-#pragma mark ----- D3DXMATRIX operators
-
-D3DXMATRIX D3DXMATRIX::operator*( const D3DXMATRIX &o ) const
-{
-	D3DXMATRIX result;
-	
-	D3DXMatrixMultiply( &result, this, &o );	// this = lhs    o = rhs    result = this * o
-
-	return result;
-}
-
-D3DXMATRIX::operator FLOAT* ()
-{
-	return (float*)this;
-}
-
-float& D3DXMATRIX::operator()( int row, int column )
-{
-	return m[row][column];
-}
-
-const float& D3DXMATRIX::operator()( int row, int column ) const
-{
-	return m[row][column];
-}
-
-// ------------------------------------------------------------------------------------------------------------------------------ //
-
 #pragma mark ----- D3DXPLANE operators
 
 float& D3DXPLANE::operator[]( int i )
@@ -5603,24 +5575,6 @@ const char* D3DXGetPixelShaderProfile( IDirect3DDevice9 *pDevice )
 	return "";
 }
 
-
-D3DXMATRIX* D3DXMatrixMultiply( D3DXMATRIX *pOut, CONST D3DXMATRIX *pM1, CONST D3DXMATRIX *pM2 )
-{
-	D3DXMATRIX temp;
-	
-	for( int i=0; i<4; i++)
-	{
-		for( int j=0; j<4; j++)
-		{
-			temp.m[i][j]	=	(pM1->m[ i ][ 0 ] * pM2->m[ 0 ][ j ])
-							+	(pM1->m[ i ][ 1 ] * pM2->m[ 1 ][ j ])
-							+	(pM1->m[ i ][ 2 ] * pM2->m[ 2 ][ j ])
-							+	(pM1->m[ i ][ 3 ] * pM2->m[ 3 ][ j ]);
-		}
-	}
-	*pOut = temp;
-	return pOut;
-}
 
 // Transform a 3D vector by a given matrix, projecting the result back into w = 1
 // http://msdn.microsoft.com/en-us/library/ee417622(VS.85).aspx
