@@ -1062,6 +1062,7 @@ bool GrabSourceMutex()
 
 		// couldn't get the mutex, we must be running another instance
 		::CloseHandle(g_hMutex);
+		g_hMutex = NULL; // -allowmultiple can continue to ReleaseSourceMutex without ownership.
 
 		// If there is a VPROJECT defined, we assume you are a developer and know the risks
 		// of running multiple copies of the engine

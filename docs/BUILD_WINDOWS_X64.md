@@ -660,3 +660,26 @@ pause, resume, seek and the end of the audio stream. The Direct3D 9 test
 read back distinct frames of `animalking.bik` and checked looping after cache
 eviction. During shutdown an AMD driver thread sometimes returned into an
 unloaded `d3d9.dll`. Win64 keeps that runtime mapped until process exit.
+
+## Local co-op on Windows x64
+
+Two Release clients ran from separate staged game directories on one PC.
+Set `VPROJECT` to each copy's `portal2` directory in its own process.
+Use `-allowmultiple -ip 127.0.0.1 +sv_lan 1 +net_usesocketsforloopback 1`
+on both clients for this test. The loopback option routes local multiplayer
+packets through UDP between processes. Omit it for normal single-player use.
+
+Start the host with `-port 27185 +map mp_coop_doors` and the guest with
+`-port 27186 +connect 127.0.0.1:27185` as the host loads the map. Both
+consoles reported two active human players in `status` before and after
+`changelevel mp_coop_catapult_1`. Both robot loading videos opened in FFmpeg.
+This covers direct LAN play between two Win64 builds. Steam invitations,
+retail interoperability and completing a chamber still need separate tests.
+
+## Single-player save and restore
+
+On `sp_a1_intro3`, a Release client moved and turned before saving with
+`save <slot> wait notmostrecent`. A fresh process started with `+load <slot>`
+restored the same map and all three position coordinates reported by `getpos`.
+The restored yaw differed by less than 0.004 degrees. Both runs used a
+temporary game copy with cloud settings disabled.
