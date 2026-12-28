@@ -7,9 +7,9 @@
 
 | Milestone | Date / Build | Details |
 |---|---|---|
-| **Current Steam release (Win / Linux)** | **2026-12-07** (Steam Build `27196539`) | **+44 updates** ahead of our source baseline (**+22** after macOS support ended) |
-| **Last 32-bit macOS update (`Depot 623`)** | **2022-01-31** (Steam Build [`8114571`](https://steamdb.info/patchnotes/8114571/)) | Manifest `2276453204441793614` (`2022-01-21 03:02:08 UTC`), `engine.dylib`: `Exe build: 08:33:35 Nov 14 2021 (8408) (620)`, `Exe version 2.0.0.1`, `Protocol version 2001` (**+22 updates** ahead of our source baseline) |
-| **Source code baseline (`portal2_src`)** | **2015-10-10** (commit `8f052273` from `2015-10-12 19:03:25 UTC`) | October 2015 snapshot (approx. engine build `6181–6183`, Steamworks SDK 1.35 / `SteamController003`, **30 updates** from 2011–2015) |
+| **Current Steam release (Win / Linux)** | **2026-12-07** (Steam Build `27196539`) | Linux `Depot 661`: `6767451192724244061`, Win `Depot 622`: `1653702792831570892`, `Depot 624`: `5711559442486424985` (**+44 updates** ahead of our source baseline; **+22** after macOS support ended) |
+| **Last 32-bit macOS update (`Depot 623`)** | **2022-01-31** (Steam Build [`8114571`](https://steamdb.info/patchnotes/8114571/)) | macOS `Depot 623`: `2276453204441793614` (`2022-01-21 03:02:08 UTC`), Linux `Depot 661`: `5960252674756221864`, `engine.dylib`: `Exe build: 08:33:35 Nov 14 2021 (8408) (620)`, `Exe version 2.0.0.1`, `Protocol version 2001` (**+22 updates** ahead of our source baseline) |
+| **Source code baseline (`portal2_src`)** | **2015-10-10** (commit `8f052273` from `2015-10-12 19:03:25 UTC`) | Linux `Depot 661`: `3637254780241399972` (`2015-10-10`), October 2015 snapshot (approx. engine build `6181–6183`, Steamworks SDK 1.35 / `SteamController003`, **30 updates** from 2011–2015) |
 
 ### Breakdown of All 74 Updates
 
@@ -25,7 +25,7 @@
 
 ### 2026-12-07 — Portal 2 - Update
 
-*Date: 2026-12-07 06:52 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1851095567586325)*
+*Date: 2026-12-07 06:52 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1851095567586325) · Depot 661: `6767451192724244061` · Depot 622: `1653702792831570892` · Depot 624: `5711559442486424985`*
 
 An update has been released for Portal 2:
 
@@ -34,7 +34,7 @@ An update has been released for Portal 2:
 
 ### 2026-09-29 — Portal 2 - Update
 
-*Date: 2026-09-29 18:49 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1844751498235199)*
+*Date: 2026-09-29 18:49 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1844751498235199) · Depot 661: `8940703274703023246`*
 
 An update has been released for Portal 2:
 
@@ -43,7 +43,7 @@ An update has been released for Portal 2:
 
 ### 2026-06-29 — Portal 2 - Update
 
-*Date: 2026-06-29 22:26 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1836506165561121)*
+*Date: 2026-06-29 22:26 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1836506165561121) · Depot 661: `8164832528872470690`*
 
 An update has been released for Portal 2.
 
@@ -51,7 +51,7 @@ An update has been released for Portal 2.
 
 ### 2026-06-26 — Portal 2 - Update
 
-*Date: 2026-06-26 15:57 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1836506165554425)*
+*Date: 2026-06-26 15:57 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1836506165554425) · Depot 661: `6818759656116173551` (beta: `909759026051773467`)*
 
 An update has been released for Portal 2.
 
@@ -61,7 +61,7 @@ An update has been released for Portal 2.
 
 ### 2025-02-05 — Portal 2 - Update
 
-*Date: 2025-02-05 22:19 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1790848102598476)*
+*Date: 2025-02-05 22:19 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1790848102598476) · Depot 661: `8787172582039049173`*
 
 An update has been released for Portal 2.
 
@@ -69,7 +69,7 @@ An update has been released for Portal 2.
 
 ### 2025-01-20 — Portal 2 - Update
 
-*Date: 2025-01-20 21:57 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1789039014477150)*
+*Date: 2025-01-20 21:57 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1789039014477150) · Depot 661: `2587997434211616415`*
 
 An update has been released for Portal 2.
 
@@ -77,7 +77,7 @@ An update has been released for Portal 2.
 
 ### 2024-06-24 — Portal 2 - Update
 
-*Date: 2024-06-24 21:37 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5759622039992054452)*
+*Date: 2024-06-24 21:37 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5759622039992054452) · Depot 661: `7876291365334208268`*
 
 An update has been released for Portal 2:
 
@@ -85,7 +85,7 @@ An update has been released for Portal 2:
 
 ### 2024-06-03 — Portal 2 - Update
 
-*Date: 2024-06-03 19:03 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5742731639345538540)*
+*Date: 2024-06-03 19:03 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5742731639345538540) · Depot 661: `5991644827711310037`*
 
 An update has been released for Portal 2:
 
@@ -93,7 +93,7 @@ An update has been released for Portal 2:
 
 ### 2024-02-05 — Portal 2 - Update
 
-*Date: 2024-02-05 20:07 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5582843074956416935)*
+*Date: 2024-02-05 20:07 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5582843074956416935) · Depot 661: `4614472264815430546`*
 
 An update has been released for Portal 2.
 
@@ -101,7 +101,7 @@ An update has been released for Portal 2.
 
 ### 2024-02-02 — Portal 2 - Update
 
-*Date: 2024-02-02 21:46 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5582843074945732618)*
+*Date: 2024-02-02 21:46 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5582843074945732618) · Depot 661: `8379183454437860863` (beta: `2606593972575332890`)*
 
 An update has been released for Portal 2.
 
@@ -109,7 +109,7 @@ An update has been released for Portal 2.
 
 ### 2024-02-02 — Portal 2 - Update
 
-*Date: 2024-02-02 19:14 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5582843074945347629)*
+*Date: 2024-02-02 19:14 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5582843074945347629) · Depot 661: `6833164607184689608` (beta 2024-02-01: `6477044488387063308`)*
 
 An update has been released for Portal 2.
 
@@ -117,14 +117,14 @@ An update has been released for Portal 2.
 
 ### 2024-01-05 — Portal 2 - Update
 
-*Date: 2024-01-05 18:02 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5410576585185367162)*
+*Date: 2024-01-05 18:02 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5410576585185367162) · Depot 661: `8554424519977647929` (seen 2024-01-04 19:11 UTC)*
 
 - Fixed several remote code execution and crash exploits against co-op partners. All reported via HackerOne.
 - Fixed a regression in targeting some entities with the ping tool.
 
 ### 2023-04-26 — Portal 2 - Update
 
-*Date: 2023-04-26 18:10 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5133583642648220232)*
+*Date: 2023-04-26 18:10 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5133583642648220232) · Depot 661: `5328988903387195448` (beta 2023-04-24: `7170460720659572814`)*
 
 An update has been released for Portal 2 and Portal 2 Authoring Tools.
 
@@ -132,7 +132,7 @@ An update has been released for Portal 2 and Portal 2 Authoring Tools.
 
 ### 2023-03-25 — Portal 2 - Update
 
-*Date: 2023-03-25 19:48 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5143713753736935241)*
+*Date: 2023-03-25 19:48 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5143713753736935241) · Depot 661: `2854055004190207766`*
 
 An update has been released for Portal 2.
 
@@ -141,7 +141,7 @@ An update has been released for Portal 2.
 
 ### 2023-03-14 — Portal 2 - Update
 
-*Date: 2023-03-14 16:09 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5070528810310797916)*
+*Date: 2023-03-14 16:09 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5070528810310797916) · Depot 661: `8419653726139107474` (seen 2023-03-13 17:47 UTC)*
 
 An update has been released for Portal 2.
 
@@ -165,7 +165,7 @@ An update has been released for Portal 2.
 
 ### 2022-11-19 — Portal 2 - Update
 
-*Date: 2022-11-19 00:03 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4789043687479299920)*
+*Date: 2022-11-19 00:03 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4789043687479299920) · Depot 661: `2309004568561377134` (seen 2022-11-18 20:36 UTC)*
 
 An update has been released for Portal 2.
 
@@ -174,7 +174,7 @@ An update has been released for Portal 2.
 
 ### 2022-07-21 — Portal 2 - Update
 
-*Date: 2022-07-21 22:32 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4598755821866580399)*
+*Date: 2022-07-21 22:32 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4598755821866580399) · Depot 661: `9071760397578819452`*
 
 An update has been released for Portal 2.
 
@@ -191,7 +191,7 @@ An update has been released for Portal 2.
 
 ### 2022-02-24 — Portal 2 - Update
 
-*Date: 2022-02-24 20:41 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4246335832509258493)*
+*Date: 2022-02-24 20:41 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4246335832509258493) · Depot 661: `7964490413002623167`*
 
 An update has been released for Portal 2.
 
@@ -202,7 +202,7 @@ An update has been released for Portal 2.
 
 ### 2022-02-01 — Portal 2 - Update
 
-*Date: 2022-02-01 21:41 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4237326104338989933)*
+*Date: 2022-02-01 21:41 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4237326104338989933) · Depot 661: `7437943143215325558`*
 
 An update has been released for Portal 2.
 
@@ -218,7 +218,7 @@ An update has been released for Portal 2.
 
 > **Last 32-bit macOS update:** `Depot 623`, manifest `2276453204441793614` (created `2022-01-21 03:02:08 UTC`), Steam Build [`8114571`](https://steamdb.info/patchnotes/8114571/).
 
-*Date: 2022-01-31 18:10 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4237326104334813156)*
+*Date: 2022-01-31 18:10 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4237326104334813156) · Depot 661: `5960252674756221864` · Depot 623: `2276453204441793614`*
 
 An update has been released for Portal 2 game and Authoring Tools.
 
@@ -234,7 +234,7 @@ An update has been released for Portal 2 game and Authoring Tools.
 
 ### 2021-06-02 — Portal 2 - Update
 
-*Date: 2021-06-02 19:04 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4093189347040187105)*
+*Date: 2021-06-02 19:04 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4093189347040187105) · Depot 661: `1379718481839503052`*
 
 An update has been released for Portal 2
 
@@ -243,7 +243,7 @@ An update has been released for Portal 2
 
 ### 2021-05-19 — Portal 2 Update
 
-*Date: 2021-05-19 23:05 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4069544181425972701)*
+*Date: 2021-05-19 23:05 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4069544181425972701) · Depot 661: `7200087169182043599`*
 
 An update has been released for Portal 2
 
@@ -251,7 +251,7 @@ An update has been released for Portal 2
 
 ### 2021-05-17 — Portal 2 Update
 
-*Date: 2021-05-17 23:05 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4767601588126633328)*
+*Date: 2021-05-17 23:05 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4767601588126633328) · Depot 661: `3564357265347082804`*
 
 An update has been released for Portal 2 game and Authoring Tools
 
@@ -267,7 +267,7 @@ An update has been released for Portal 2 game and Authoring Tools
 
 ### 2021-03-02 — Portal 2 - Update
 
-*Date: 2021-03-02 19:18 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4060529371721216836)*
+*Date: 2021-03-02 19:18 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4060529371721216836) · Depot 661: `8541471664737811305` · Depot 623: `1536335892727569094` · Depot 624: `1859571951629532671` · Depot 622: `1545801587814888938` (`previous_release`)*
 
 An update has been released for Portal 2 game and authoring tools:
 
@@ -280,7 +280,7 @@ Bug Fixes:
 
 ### 2021-03-01 — Portal 2 - Update
 
-*Date: 2021-03-01 22:03 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4060529371717997411)*
+*Date: 2021-03-01 22:03 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/4060529371717997411) · Depot 661: `1232422279661221612`*
 
 An update has been released for Portal 2.
 
@@ -309,7 +309,7 @@ An update has been released for Portal 2 Authoring Tools. This update includes a
 
 ### 2021-02-18 — Portal 2 - Update
 
-*Date: 2021-02-18 23:33 UTC · [Steam link](https://store.steampowered.com/news/81067/)*
+*Date: 2021-02-18 23:33 UTC · [Steam link](https://store.steampowered.com/news/81067/) · Depot 661: `123750221137126242`*
 
 An update has been released for Portal 2.
 
@@ -360,7 +360,7 @@ An update has been released for Portal 2 Authoring Tools.
 
 ### 2020-07-09 — Portal 2 - Update
 
-*Date: 2020-07-09 22:24 UTC · [Steam link](https://store.steampowered.com/news/63177/)*
+*Date: 2020-07-09 22:24 UTC · [Steam link](https://store.steampowered.com/news/63177/) · Depot 661: `7885214689180019651` · Depot 623: `3687515746568547273` · Depot 624: `3146312825669329686` · Depot 622: `4326758814197520854` (`demo_viewer`)*
 
 An update has been released for Portal 2.
 
@@ -370,7 +370,7 @@ An update has been released for Portal 2.
 
 ### 2020-05-01 — Portal 2 - Update
 
-*Date: 2020-05-01 18:17 UTC · [Steam link](https://store.steampowered.com/news/61034/)*
+*Date: 2020-05-01 18:17 UTC · [Steam link](https://store.steampowered.com/news/61034/) · Depot 661: `2475952709955150258`*
 
 An update has been released for Portal 2.
 
@@ -380,7 +380,7 @@ An update has been released for Portal 2.
 
 ### 2019-12-16 — Portal 2 - Update
 
-*Date: 2019-12-16 23:37 UTC · [Steam link](https://store.steampowered.com/news/56997/)*
+*Date: 2019-12-16 23:37 UTC · [Steam link](https://store.steampowered.com/news/56997/) · Depot 661: `5337359043062789213`*
 
 An update has been released for Portal 2.
 
@@ -390,7 +390,7 @@ An update has been released for Portal 2.
 
 ### 2019-11-20 — Portal 2 - Update
 
-*Date: 2019-11-20 19:00 UTC · [Steam link](https://store.steampowered.com/news/56268/)*
+*Date: 2019-11-20 19:00 UTC · [Steam link](https://store.steampowered.com/news/56268/) · Depot 661: `5286975059726452730`*
 
 An update has been released for Portal 2
 
@@ -408,7 +408,7 @@ Controller support
 
 ### 2019-09-30 — Portal 2 - Update
 
-*Date: 2019-09-30 21:07 UTC · [Steam link](https://store.steampowered.com/news/54751/)*
+*Date: 2019-09-30 21:07 UTC · [Steam link](https://store.steampowered.com/news/54751/) · Depot 661: `5585201154185682693` (2019-10-01 follow-up: `5088646882949330820`)*
 
 An update has been released for Portal 2.
 
@@ -421,7 +421,7 @@ An update has been released for Portal 2.
 
 ### 2018-10-31 — Portal 2 - Update
 
-*Date: 2018-10-31 20:31 UTC · [Steam link](https://store.steampowered.com/news/45420/)*
+*Date: 2018-10-31 20:31 UTC · [Steam link](https://store.steampowered.com/news/45420/) · Depot 661: `825572871033348245`*
 
 An update has been released for Portal 2
 
@@ -431,7 +431,7 @@ Reported via HackerOne.
 
 ### 2018-05-21 — Portal 2 - Update
 
-*Date: 2018-05-21 23:33 UTC · [Steam link](https://store.steampowered.com/news/40405/)*
+*Date: 2018-05-21 23:33 UTC · [Steam link](https://store.steampowered.com/news/40405/) · Depot 661: `3606419156788652576`*
 
 An update has been released for Portal 2
 
@@ -439,7 +439,7 @@ An update has been released for Portal 2
 
 ### 2018-03-05 — Portal 2 - Update
 
-*Date: 2018-03-05 20:23 UTC · [Steam link](http://store.steampowered.com/news/37827/)*
+*Date: 2018-03-05 20:23 UTC · [Steam link](http://store.steampowered.com/news/37827/) · Depot 661: `7034988759371500575`*
 
 An update has been released for Portal 2.
 
@@ -447,7 +447,7 @@ An update has been released for Portal 2.
 
 ### 2017-11-30 — Portal 2 - Update
 
-*Date: 2017-11-30 20:11 UTC · [Steam link](http://store.steampowered.com/news/35069/)*
+*Date: 2017-11-30 20:11 UTC · [Steam link](http://store.steampowered.com/news/35069/) · Depot 661: `3090122509122671110`*
 
 An update has been released for Portal 2.
 
@@ -455,7 +455,7 @@ An update has been released for Portal 2.
 
 ### 2017-09-08 — Portal 2 - Update
 
-*Date: 2017-09-08 18:54 UTC · [Steam link](http://store.steampowered.com/news/32430/)*
+*Date: 2017-09-08 18:54 UTC · [Steam link](http://store.steampowered.com/news/32430/) · Depot 661: `7047668351873332345`*
 
 An update has been released for Portal 2 and Portal 2 Authoring Tools.
 
@@ -463,7 +463,7 @@ An update has been released for Portal 2 and Portal 2 Authoring Tools.
 
 ### 2017-07-28 — Portal 2 - Update
 
-*Date: 2017-07-28 18:17 UTC · [Steam link](http://store.steampowered.com/news/31172/)*
+*Date: 2017-07-28 18:17 UTC · [Steam link](http://store.steampowered.com/news/31172/) · Depot 661: `2879480865679080906`*
 
 An update has been released for Portal 2.
 
@@ -471,7 +471,7 @@ An update has been released for Portal 2.
 
 ### 2017-06-30 — Portal 2 - Update
 
-*Date: 2017-06-30 20:30 UTC · [Steam link](http://store.steampowered.com/news/30443/)*
+*Date: 2017-06-30 20:30 UTC · [Steam link](http://store.steampowered.com/news/30443/) · Depot 661: `3763174213834897443`*
 
 An update has been released for Portal 2.
 
@@ -479,7 +479,7 @@ An update has been released for Portal 2.
 
 ### 2017-01-24 — Portal 2 Update
 
-*Date: 2017-01-24 21:24 UTC · [Steam link](http://store.steampowered.com/news/27045/)*
+*Date: 2017-01-24 21:24 UTC · [Steam link](http://store.steampowered.com/news/27045/) · Depot 661: `4472207018543566789`*
 
 An update has been released for Portal 2.
 
@@ -496,13 +496,13 @@ An update has been released for Portal 2.
 
 > **Source code baseline (`portal2_src`):** commit `8f052273` (`2015-10-12 19:03:25 UTC`), approx. engine build `6181–6183`, Steamworks SDK 1.35 / `SteamController003`.
 
-*Date: 2015-10-10 01:58 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/369651273084677120)*
+*Date: 2015-10-10 01:58 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/369651273084677120) · Depot 661: `3637254780241399972`*
 
 We have updated the public release of Portal 2. This update adds native Steam Controller integration to the game. When using a Steam Controller, you can now rebind game actions from the standard controller configuration screen in the Steam Overlay; in-game on-screen button prompts will automatically update accordingly.
 
 ### 2014-06-17 — Portal 2 Update Released
 
-*Date: 2014-06-17 17:53 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/3189986872744363910)*
+*Date: 2014-06-17 17:53 UTC · [Steam link](https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/3189986872744363910) · Depot 661: `930650981038115922`*
 
 We have updated the public release of Portal 2. This update contains all the changes from the recent beta. We would like to thank the community for the testing and suggestions that have been provided.
 
@@ -899,3 +899,101 @@ Updates to Portal 2 have been released. The updates will be applied automaticall
 - Improved detection and handling for various errors and/or crashes
 
 - Activated UI to enable joystick in-game
+
+---
+
+## Complete Linux `Depot 661` Manifest History (SteamDB, 2014–2026)
+
+> Useful for targeted before/after binary diffs via `DepotDownloader -app 620 -depot 661 -manifest <ID>`. Includes silent/unannounced updates and `beta` / `limited_beta` builds not listed in Steam news above.
+
+| Seen Date (UTC) | Manifest ID | Branch / Notes |
+|---|---|---|
+| `2026-12-07 06:16:38` | `6767451192724244061` | `public` (`2026-12-07` update) |
+| `2026-09-29 18:20:31` | `8940703274703023246` | `public` (`2026-09-29` update) |
+| `2026-06-29 22:20:11` | `8164832528872470690` | `public` (`2026-06-29` update) |
+| `2026-06-26 15:35:55` | `6818759656116173551` | `public` (`2026-06-26` update) |
+| `2026-06-26 13:43:43` | `909759026051773467` | `beta` |
+| `2025-02-05 22:19:13` | `8787172582039049173` | `public` (`2025-02-05` update) |
+| `2025-01-20 21:56:56` | `2587997434211616415` | `public` (`2025-01-20` update) |
+| `2024-06-24 21:36:32` | `7876291365334208268` | `public` (`2024-06-24` update) |
+| `2024-06-03 18:37:50` | `5991644827711310037` | `public` (`2024-06-03` update) |
+| `2024-02-05 20:06:52` | `4614472264815430546` | `public` (`2024-02-05` update) |
+| `2024-02-02 21:41:48` | `8379183454437860863` | `public` (`2024-02-02` splitscreen fix) |
+| `2024-02-02 20:41:15` | `2606593972575332890` | `beta` |
+| `2024-02-02 18:42:35` | `6833164607184689608` | `public` (`2024-02-02` co-op exploit fixes) |
+| `2024-02-01 20:05:20` | `6477044488387063308` | `beta` |
+| `2024-01-16 00:33:16` | `8016725792111089044` | `beta` |
+| `2024-01-15 19:53:41` | `2140067025527845714` | `beta` |
+| `2024-01-04 19:11:52` | `8554424519977647929` | `public` (`2024-01-05` update) |
+| `2023-04-26 17:36:41` | `5328988903387195448` | `public` (`2023-04-26` update) |
+| `2023-04-24 17:51:24` | `7170460720659572814` | `beta` |
+| `2023-03-25 19:09:40` | `2854055004190207766` | `public` (`2023-03-25` update) |
+| `2023-03-13 17:47:42` | `8419653726139107474` | `public` (`2023-03-14` update) |
+| `2023-01-02 19:39:14` | `3979764709119813065` | `public` (unannounced / pre-`2023-01-17`) |
+| `2022-12-07 21:15:22` | `905624090721690246` | `public` (unannounced / pre-`2022-12-15`) |
+| `2022-11-18 20:36:24` | `2309004568561377134` | `public` (`2022-11-19` update) |
+| `2022-07-21 22:30:54` | `9071760397578819452` | `public` (`2022-07-21` update) |
+| `2022-02-24 20:40:42` | `7964490413002623167` | `public` (`2022-02-24` update) |
+| `2022-02-01 21:40:59` | `7437943143215325558` | `public` (`2022-02-01` update) |
+| `2022-01-31 18:08:46` | `5960252674756221864` | `public` (`2022-01-31` update; last macOS build) |
+| `2021-06-02 19:01:49` | `1379718481839503052` | `public` (`2021-06-02` update) |
+| `2021-05-19 23:03:21` | `7200087169182043599` | `public` (`2021-05-19` update) |
+| `2021-05-17 22:51:21` | `3564357265347082804` | `public` (`2021-05-17` update) |
+| `2021-05-10 22:56:22` | `2192765021805544841` | `limited_beta` |
+| `2021-04-30 02:05:10` | `7639866094623566148` | `limited_beta` |
+| `2021-03-02 19:16:20` | `8541471664737811305` | `public` / `previous_release` (`2021-03-02` update) |
+| `2021-03-01 22:02:40` | `1232422279661221612` | `public` (`2021-03-01` update) |
+| `2021-02-18 23:32:20` | `123750221137126242` | `public` (`2021-02-18` update) |
+| `2020-07-09 22:23:32` | `7885214689180019651` | `public` / `demo_viewer` (`2020-07-09` update) |
+| `2020-05-01 18:16:32` | `2475952709955150258` | `public` (`2020-05-01` update) |
+| `2019-12-16 23:33:18` | `5337359043062789213` | `public` (`2019-12-16` update) |
+| `2019-11-20 18:58:18` | `5286975059726452730` | `public` (`2019-11-20` update) |
+| `2019-10-01 18:49:58` | `5088646882949330820` | `public` (follow-up to `2019-09-30`) |
+| `2019-09-30 21:07:17` | `5585201154185682693` | `public` (`2019-09-30` update) |
+| `2018-10-31 20:29:44` | `825572871033348245` | `public` (`2018-10-31` update) |
+| `2018-06-20 21:07:22` | `7382772417114499608` | `public` (unannounced) |
+| `2018-06-05 17:41:35` | `6631858726172057714` | `public` (unannounced) |
+| `2018-05-21 23:33:07` | `3606419156788652576` | `public` (`2018-05-21` update) |
+| `2018-03-05 20:23:07` | `7034988759371500575` | `public` (`2018-03-05` update) |
+| `2017-11-30 20:11:13` | `3090122509122671110` | `public` (`2017-11-30` update) |
+| `2017-09-08 18:53:08` | `7047668351873332345` | `public` (`2017-09-08` update) |
+| `2017-07-28 18:17:35` | `2879480865679080906` | `public` (`2017-07-28` update) |
+| `2017-06-30 20:29:36` | `3763174213834897443` | `public` (`2017-06-30` update) |
+| `2017-05-30 19:43:56` | `4438643526397838856` | `public` (unannounced) |
+| `2017-01-24 21:23:00` | `4472207018543566789` | `public` (`2017-01-24` update) |
+| `2016-01-18 19:43:30` | `4840567919735334301` | `public` (unannounced) |
+| `2015-11-03 01:46:18` | `5003381571262634716` | `public` |
+| `2015-10-30 22:55:32` | `4548951920616998082` | `public` |
+| `2015-10-21 02:16:26` | `2972505000463798588` | `public` |
+| `2015-10-14 03:34:39` | `7583201438290759973` | `public` |
+| `2015-10-14 00:52:56` | `6976468548930568355` | `beta` |
+| `2015-10-14 00:06:35` | `7185833674545377991` | `beta` |
+| `2015-10-13 00:19:39` | `392620459554258645` | `public` |
+| `2015-10-12 19:53:18` | `2561421165332131255` | `public` |
+| `2015-10-10 01:54:45` | `3637254780241399972` | `public` (`2015-10-10` source baseline) |
+| `2014-12-04 18:12:42` | `6150036654079808376` | `public` |
+| `2014-08-12 17:48:30` | `6916226199191271493` | `public` |
+| `2014-07-18 19:13:35` | `5252059443108329158` | `public` |
+| `2014-07-10 22:58:47` | `3470239156396740605` | `public` |
+| `2014-07-08 19:46:56` | `5176979953610349434` | `beta` |
+| `2014-07-01 17:16:14` | `371584890576439058` | `public` |
+| `2014-06-19 20:16:01` | `3680072339323707990` | `public` |
+| `2014-06-17 17:42:30` | `930650981038115922` | `public` (`2014-06-17` Linux beta public release) |
+| `2014-06-04 22:26:15` | `4296088315792725671` | `beta` |
+| `2014-05-28 19:42:48` | `1055153460040872221` | `beta` |
+| `2014-05-12 21:04:46` | `7993030033192647958` | `beta` |
+| `2014-05-09 00:29:48` | `2926594346176173085` | `beta` |
+| `2014-03-28 17:07:20` | `2010106204988888256` | `beta` |
+| `2014-03-25 00:15:17` | `1025003659238061723` | `beta` |
+| `2014-03-18 00:49:32` | `2996393333396855687` | `beta` |
+| `2014-03-13 22:44:40` | `5437417681238480482` | `beta` |
+| `2014-03-13 21:30:08` | `8019055319565720579` | `beta` |
+| `2014-03-11 20:18:34` | `2729162443946869287` | `beta` |
+| `2014-03-10 21:57:02` | `5801012674268415914` | `beta` |
+| `2014-03-06 18:26:33` | `4775167682301467290` | `beta` |
+| `2014-03-05 00:41:21` | `8582555650211480731` | `beta` |
+| `2014-02-28 22:43:13` | `8182004762803615621` | `beta` |
+| `2014-02-28 00:53:25` | `7961407615746333074` | `beta` |
+| `2014-02-27 01:39:10` | `6115461674500637127` | `beta` |
+| `2014-02-26 02:03:23` | `6639317190272868922` | `beta` |
+| `2014-02-25 19:31:55` | `615222228240444966` | `beta` |
