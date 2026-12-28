@@ -1,6 +1,13 @@
-# Windows x64 build experiment
+# Windows x64 development log
 
-This branch builds all 58 Release x64 Portal 2 runtime targets and boots
+For current instructions, use the [Windows build and launch guide](../BUILD_WINDOWS.md).
+The checkpoints below record earlier stages of the port. The local
+`test_*_win64.cmd` scripts referenced here are excluded from Git.
+The [FFmpeg](#ffmpeg-playback-on-windows-x64), [co-op](#local-co-op-on-windows-x64)
+and [save/restore](#single-player-save-and-restore) sections supersede the
+earlier notes on those features.
+
+The Windows x64 port builds all 58 Release x64 Portal 2 runtime targets and boots
 `portal2_win64.exe` into the main menu and real maps (e.g., `sp_a1_intro1`)
 against an isolated copy of Steam Portal 2 assets. The current
 checkpoint builds `tier0`, `interfaces`, `tier1`, `mathlib`, `vstdlib`, `tier2`,

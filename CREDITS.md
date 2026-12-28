@@ -64,6 +64,8 @@ third-party build utilities under `src/devtools/bin/` (`IKVM`, `antlr`, `mysql.e
 `gnu/`, `diff`, `grep`, `sed`).
 
 The macOS build downloads **FFmpeg 6.1.6** and links it statically into
-`valve_avi.dylib`. See the [FFmpeg notice](src/thirdparty/ffmpeg/README.md)
+`valve_avi.dylib`; the experimental Windows x64 build loads the same FFmpeg
+version as five shared libraries alongside `valve_avi.dll`.
+See the [FFmpeg notice](src/thirdparty/ffmpeg/README.md)
 for the exact source and build options, and the
 [LGPL 2.1 or later](src/thirdparty/ffmpeg/COPYING.LGPLv2.1) for its terms.

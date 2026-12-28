@@ -80,6 +80,15 @@ disable VAC.
 The [macOS build guide](BUILD_MACOS.md) covers custom Steam libraries,
 running from the checkout, building in Xcode and restoring the original game.
 
+## Windows x64 (experimental)
+
+An experimental 64-bit Windows build is also included as a secondary target. It
+builds all 58 Release x64 targets with MSVC and runs from a separate staged copy
+of your Steam game data without modifying your Steam installation.
+
+See the [Windows build guide](BUILD_WINDOWS.md) for prerequisites, build and
+launch steps, and [known limitations](BUILD_WINDOWS.md#known-limitations).
+
 ## Credits and contact
 
 Thanks to [nillerusr](https://github.com/nillerusr) for the engine and
