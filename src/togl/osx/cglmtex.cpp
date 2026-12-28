@@ -5,13 +5,25 @@
 //===============================================================================
 
 #include "togl/rendermechanism.h"
+
 #include "tier0/icommandline.h"
+#include "glmtexinlines.h"
 
 // memdbgon -must- be the last include file in a .cpp file.
 #include "tier0/memdbgon.h"
 
+
+#if defined(OSX)
+#include "appframework/ilaunchermgr.h"
+extern ILauncherMgr *g_pLauncherMgr;
+#endif
+
+
 //===============================================================================
 
+#if GLMDEBUG
+CGLMTex *g_pFirstCGMLTex;
+#endif
 #define TEXSPACE_LOGGING 0
 
 // encoding layout to an index where the bits read
@@ -103,6 +115,10 @@ const GLMTexFormatDesc g_formatDescTable[] =
 	// WriteTexels needs to do that conversion from rg8 to rgb8 in order to be able to download it correctly
 	{ "_V8U8",			D3DFMT_V8U8,			GL_RGB8,							0,									GL_RG,					GL_BYTE,						1, 2 },
 	
+	{ "_R32F",			D3DFMT_R32F,			GL_R32F,							GL_R32F,							GL_RED,					GL_FLOAT,						1, 4 },
+	{ "_A2R10G10B10",	D3DFMT_A2R10G10B10,		GL_RGB10_A2,						GL_RGB10_A2,						GL_RGBA,				GL_UNSIGNED_INT_10_10_10_2,		1, 4 },
+	{ "_A2B10G10R10",	D3DFMT_A2B10G10R10,		GL_RGB10_A2,						GL_RGB10_A2,						GL_BGRA,				GL_UNSIGNED_INT_10_10_10_2,		1, 4 },
+
 	/*
 		// NV shadow depth tex
 		D3DFMT_NV_INTZ		= 0x5a544e49,	// MAKEFOURCC('I','N','T','Z')
@@ -143,7 +159,7 @@ void	InsertTexelComponentFixed( float value, int width, unsigned long *valuebuf 
 	unsigned long	range = (1<<width);
 	unsigned long	scaled = (value * (float) range) * (range-1) / (range);
 	
-	if (scaled >= range)	Debugger();
+	if (scaled >= range)	DebuggerBreak();
 	
 	*valuebuf = (*valuebuf << width) | scaled;	
 }
@@ -373,18 +389,18 @@ bool	GLMGenTexels( GLMGenTexelParams *params )
 	// once the chunk buffer is filled..
 	
 	// sanity check the reported chunk size.
-	if (chunksize != format->m_bytesPerSquareChunk)
+	if (static_cast<int>(chunksize) != format->m_bytesPerSquareChunk)
 	{
-		Debugger();
+		DebuggerBreak();
 		return FALSE;
 	}
 	
 	// verify that the amount you want to write will not exceed the limit byte count
 	unsigned long destByteCount = chunksize * params->m_chunkCount;
 	
-	if (destByteCount > params->m_byteCountLimit)
+	if (static_cast<int>(destByteCount) > params->m_byteCountLimit)
 	{
-		Debugger();
+		DebuggerBreak();
 		return FALSE;
 	}
 	
@@ -392,7 +408,7 @@ bool	GLMGenTexels( GLMGenTexelParams *params )
 	unsigned char *destP = (unsigned char*)params->m_dest;
 	for( int chunk=0; chunk < params->m_chunkCount; chunk++)
 	{
-		for( int byteindex = 0; byteindex < chunksize; byteindex++)
+		for( uint byteindex = 0; byteindex < chunksize; byteindex++)
 		{
 			*destP++ = chunkbuf[byteindex];
 		}
@@ -411,10 +427,11 @@ bool LessFunc_GLMTexLayoutKey( const GLMTexLayoutKey &a, const GLMTexLayoutKey &
 	DO_LESS(m_texGLTarget);
 	DO_LESS(m_texFormat);
 	DO_LESS(m_texFlags);
+	DO_LESS(m_texSamples);
 	DO_LESS(m_xSize);
 	DO_LESS(m_ySize)
 	DO_LESS(m_zSize);
-
+		
 	#undef DO_LESS
 	
 	return false;	// they are equal
@@ -425,18 +442,34 @@ CGLMTexLayoutTable::CGLMTexLayoutTable()
 	m_layoutMap.SetLessFunc( LessFunc_GLMTexLayoutKey );
 }
 
-GLMTexLayout *CGLMTexLayoutTable::NewLayoutRef( GLMTexLayoutKey *key )
+GLMTexLayout *CGLMTexLayoutTable::NewLayoutRef( GLMTexLayoutKey *pDesiredKey )
 {
+	GLMTexLayoutKey tempKey;
+	GLMTexLayoutKey *key = pDesiredKey;
+
 	// look up 'key' in the map and see if it's a hit, if so, bump the refcount and return
 	// if not, generate a completed layout based on the key, add to map, set refcount to 1, return that
 	
 	const GLMTexFormatDesc	*formatDesc = GetFormatDesc( key->m_texFormat );
-	bool					compression = (formatDesc->m_chunkSize > 1);
+
+	//bool					compression = (formatDesc->m_chunkSize > 1) != 0;
 	if (!formatDesc)
 	{
 		GLMStop();	// bad news
 	}
-	
+
+	if ( gGL->m_bHave_GL_EXT_texture_sRGB_decode )
+	{
+		if ( ( formatDesc->m_glIntFormatSRGB != 0 ) && ( ( key->m_texFlags & kGLMTexSRGB ) == 0 ) )
+		{
+			tempKey = *pDesiredKey;
+			key = &tempKey;
+
+			// Slam on SRGB texture flag, and we'll use GL_EXT_texture_sRGB_decode to selectively turn it off in the samplers
+			key->m_texFlags |= kGLMTexSRGB;
+		}
+	}
+
 	unsigned short index = m_layoutMap.Find( *key );
 	if (index != m_layoutMap.InvalidIndex())
 	{
@@ -530,7 +563,7 @@ GLMTexLayout *CGLMTexLayoutTable::NewLayoutRef( GLMTexLayoutKey *key )
 		GLMTexLayoutSlice	*slicePtr = &layout->m_slices[0];
 		int					storageOffset = 0;
 		
-		bool compressed = (formatDesc->m_chunkSize > 1);	// true if DXT
+		//bool compressed = (formatDesc->m_chunkSize > 1);	// true if DXT
 		
 		for( int mip = 0; mip < mipCount; mip ++ )
 		{
@@ -582,7 +615,7 @@ GLMTexLayout *CGLMTexLayoutTable::NewLayoutRef( GLMTexLayoutKey *key )
 		// "target, format, +/- mips, base size"
 		char scratch[1024];
 
-		char	*targetname;
+		char	*targetname = "?";
 		switch( key->m_texGLTarget )
 		{
 			case GL_TEXTURE_2D:			targetname = "2D  ";		break;
@@ -623,7 +656,7 @@ void CGLMTexLayoutTable::DelLayoutRef( GLMTexLayout *layout )
 		// drop ref count
 		layout->m_refCount --;
 		
-		Assert( layout->m_refCount >= 0 );
+		//assert( layout->m_refCount >= 0 );
 	}
 	else
 	{
@@ -634,7 +667,7 @@ void CGLMTexLayoutTable::DelLayoutRef( GLMTexLayout *layout )
 
 void CGLMTexLayoutTable::DumpStats( )
 {
-	for (int i=0; i<m_layoutMap.Count(); i++ )
+	for (uint i=0; i<m_layoutMap.Count(); i++ )
 	{
 		GLMTexLayout *layout = m_layoutMap[ i ];
 		
@@ -644,8 +677,6 @@ void CGLMTexLayoutTable::DumpStats( )
 }
 
 
-ConVar gl_texclientstorage( "gl_texclientstorage", "1" );		// default 1 for L4D2
-
 ConVar gl_texmsaalog ( "gl_texmsaalog", "0");
 
 ConVar gl_rt_forcergba ( "gl_rt_forcergba", "1" );	// on teximage of a renderable tex, pass GL_RGBA in place of GL_BGRA
@@ -654,24 +685,46 @@ ConVar gl_minimize_rt_tex ( "gl_minimize_rt_tex", "0" );	// if 1, set the GL_TEX
 ConVar gl_minimize_all_tex ( "gl_minimize_all_tex", "1" );	// if 1, set the GL_TEXTURE_MINIMIZE_STORAGE_APPLE texture parameter to cut off mipmaps for textures which are unmipped
 ConVar gl_minimize_tex_log ( "gl_minimize_tex_log", "0" );	// if 1, printf the names of the tex that got minimized
 
-CGLMTex::CGLMTex( GLMContext *ctx, GLMTexLayout *layout, GLMTexSamplingParams *sampling, char *debugLabel )
+CGLMTex::CGLMTex( GLMContext *ctx, GLMTexLayout *layout, uint levels, const char *debugLabel )
 {
+#if GLMDEBUG
+	m_pPrevTex = NULL;
+	m_pNextTex = g_pFirstCGMLTex;
+	if ( m_pNextTex )
+	{
+		Assert( m_pNextTex->m_pPrevTex == NULL );
+		m_pNextTex->m_pPrevTex = this;
+	}
+	g_pFirstCGMLTex = this;
+#endif
 	// caller has responsibility to make 'ctx' current, but we check to be sure.
 	ctx->CheckCurrent();
-
+						
+	m_nLastResolvedBatchCounter = ctx->m_nBatchCounter;
+		
 	// note layout requested
 	m_layout = layout;
+	m_texGLTarget = m_layout->m_key.m_texGLTarget;
+	
+	m_nSamplerType = SAMPLER_TYPE_UNUSED;
+	switch ( m_texGLTarget )
+	{
+		case GL_TEXTURE_CUBE_MAP:	m_nSamplerType = SAMPLER_TYPE_CUBE; break;
+		case GL_TEXTURE_2D:			m_nSamplerType = SAMPLER_TYPE_2D; break;
+		case GL_TEXTURE_3D:			m_nSamplerType = SAMPLER_TYPE_3D; break;
+		default:
+			Assert( 0 );
+			break;
+	}
+
 	m_maxActiveMip = -1;	//index of highest mip that has been written - increase as each mip arrives
 	m_minActiveMip = 999;	//index of lowest mip that has been written - lower it as each mip arrives
-	
-	// note sampling (copy values)
-	m_sampling = *sampling;
 	
 	// note context owner
 	m_ctx = ctx;
 	
 	// clear the bind point flags
-	m_bindPoints.ClearAll();
+	//m_bindPoints.ClearAll();
 	
 	// clear the RT attach count
 	m_rtAttachCount = 0;
@@ -679,9 +732,14 @@ CGLMTex::CGLMTex( GLMContext *ctx, GLMTexLayout *layout, GLMTexSamplingParams *s
 	// come up with a GL name for this texture.
 	// for MTGL friendliness, we should generate our own names at some point..
 	gGL->glGenTextures( 1, &m_texName );
-	
-	//sense whether to try and apply client storage upon teximage/subimage
-	m_texClientStorage = gl_texclientstorage.GetInt() != 0;
+
+	m_pBlitSrcFBO = NULL;
+	m_pBlitDstFBO = NULL;
+
+	// Sense whether to try and apply client storage upon teximage/subimage.
+	//  This should only be true if we're running on OSX 10.6 or it was explicitly
+	//  enabled with -gl_texclientstorage on the command line.
+	m_texClientStorage = ctx->m_bTexClientStorage;
 	
 	// flag that we have not yet been explicitly kicked into VRAM..
 	m_texPreloaded = false;
@@ -693,12 +751,10 @@ CGLMTex::CGLMTex( GLMContext *ctx, GLMTexLayout *layout, GLMTexSamplingParams *s
 	if (layout->m_key.m_texFlags & kGLMTexMultisampled)
 	{
 		gGL->glGenRenderbuffersEXT( 1, &m_rboName );
-		m_rboDirty = false;
-		
+				
 		// so we have enough info to go ahead and bind the RBO and put storage on it?
 		// try it.
 		gGL->glBindRenderbufferEXT( GL_RENDERBUFFER_EXT, m_rboName );
-		GLMCheckError();
 
 		// quietly clamp if sample count exceeds known limit for the device
 		int sampleCount = layout->m_key.m_texSamples;
@@ -714,7 +770,6 @@ CGLMTex::CGLMTex( GLMContext *ctx, GLMTexLayout *layout, GLMTexSamplingParams *s
 												msaaFormat,
 												layout->m_key.m_xSize,
 												layout->m_key.m_ySize );	
-		GLMCheckError();
 
 		if (gl_texmsaalog.GetInt())
 		{
@@ -722,26 +777,24 @@ CGLMTex::CGLMTex( GLMContext *ctx, GLMTexLayout *layout, GLMTexSamplingParams *s
 		}
 
 		gGL->glBindRenderbufferEXT( GL_RENDERBUFFER_EXT, 0 );
-		GLMCheckError();
 	}
 	else
 	{
 		m_rboName = 0;
-		m_rboDirty = false;
 	}
-
-	
+		
 	// at this point we have the complete description of the texture, and a name for it, but no data and no actual GL object.
 	// we know this name has bever seen duty before, so we're going to hard-bind it to TMU 0, displacing any other tex that might have been bound there.
 	// any previously bound tex will be unbound and appropriately marked as a result.
 	// the active TMU will be set as a side effect.
+	CGLMTex *pPrevTex = ctx->m_samplers[0].m_pBoundTex;
 	ctx->BindTexToTMU( this, 0 );
+
+	m_SamplingParams.SetToDefaults();
+	m_SamplingParams.SetToTarget( m_texGLTarget );
 	
 	// OK, our texture now exists and is bound on the active TMU.  Not drawable yet though.
-
-	// impose the sampling params we were given, unconditionally
-	ApplySamplingParams( sampling, true );
-
+		
 	// if not an RT, create backing storage and fill it
 	if ( !(layout->m_key.m_texFlags & kGLMTexRenderable) )
 	{
@@ -811,6 +864,7 @@ CGLMTex::CGLMTex( GLMContext *ctx, GLMTexLayout *layout, GLMTexSamplingParams *s
 		{
 			printf("\n minimizing storage for tex '%s' [%s] ", m_debugLabel?m_debugLabel:"-", m_layout->m_layoutSummary );
 		}
+		
 		if (gGL->m_bHave_GL_APPLE_texture_range)
 			gGL->glTexParameteri( m_layout->m_key.m_texGLTarget, GL_TEXTURE_MINIMIZE_STORAGE_APPLE, 1 );
 	}
@@ -845,7 +899,7 @@ CGLMTex::CGLMTex( GLMContext *ctx, GLMTexLayout *layout, GLMTexSamplingParams *s
 	#endif
 	
 	//if (pushRenderableSlices || pushTexSlices)
-	if (1)
+    	if ( !( ( layout->m_key.m_texFlags & kGLMTexMipped ) && ( levels == m_layout->m_mipCount ) ) )
 	{
 		for( int face=0; face <m_layout->m_faceCount; face++)
 		{
@@ -870,15 +924,35 @@ CGLMTex::CGLMTex( GLMContext *ctx, GLMTexLayout *layout, GLMTexSamplingParams *s
 				desc.m_sliceBaseOffset = slice->m_storageOffset;	// doesn't really matter... we're just pushing zeroes..
 				desc.m_sliceRegionOffset = 0;
 
-				this->WriteTexels( &desc, true, (layout->m_key.m_texFlags & kGLMTexRenderable)!=0 );					// write whole slice - but disable data source if it's an RT, as there's no backing
+				WriteTexels( &desc, true, (layout->m_key.m_texFlags & kGLMTexRenderable)!=0 );					// write whole slice - but disable data source if it's an RT, as there's no backing
 			}
 		}
 	}
 	GLMPRINTF(("-A- -**TEXNEW '%-60s' name=%06d  size=%09d  storage=%08x label=%s ", m_layout->m_layoutSummary, m_texName, m_layout->m_storageTotalSize, m_backing, m_debugLabel ? m_debugLabel : "-" ));
+
+	ctx->BindTexToTMU( pPrevTex, 0 );
 }
 
 CGLMTex::~CGLMTex( )
 {
+#if GLMDEBUG
+	if ( m_pPrevTex )
+	{
+		Assert( m_pPrevTex->m_pNextTex == this );
+		m_pPrevTex->m_pNextTex = m_pNextTex;
+	}
+	else
+	{
+		Assert( g_pFirstCGMLTex == this );
+		g_pFirstCGMLTex = m_pNextTex;
+	}
+	if ( m_pNextTex )
+	{
+		Assert( m_pNextTex->m_pPrevTex == this );
+		m_pNextTex->m_pPrevTex = m_pPrevTex;
+	}
+	m_pNextTex = m_pPrevTex = NULL;
+#endif
 	if ( !(m_layout->m_key.m_texFlags & kGLMTexRenderable) )
 	{
 		int formindex = sEncodeLayoutAsIndex( &m_layout->m_key );
@@ -897,20 +971,31 @@ CGLMTex::~CGLMTex( )
 	GLMPRINTF(("-A- -**TEXDEL '%-60s' name=%06d  size=%09d  storage=%08x label=%s ", m_layout->m_layoutSummary, m_texName, m_layout->m_storageTotalSize, m_backing, m_debugLabel ? m_debugLabel : "-" ));
 	// check first to see if we were still bound anywhere or locked... these should be failures.
 	
-	// if all that is OK, then delete the underlying tex
-	gGL->glDeleteTextures( 1, &m_texName );
-	GLMCheckError();
-	m_texName = 0;
+	if ( m_pBlitSrcFBO )
+	{
+		m_ctx->DelFBO( m_pBlitSrcFBO );
+		m_pBlitSrcFBO = NULL;
+	}
 
-	if(m_rboName)
+	if ( m_pBlitDstFBO )
+	{
+		m_ctx->DelFBO( m_pBlitDstFBO );
+		m_pBlitDstFBO = NULL;
+	}
+
+	if ( m_rboName )
 	{
 		gGL->glDeleteRenderbuffersEXT( 1, &m_rboName );
-		GLMCheckError();
 		m_rboName = 0;
-		m_rboDirty = false;
 	}
-	
-	
+
+	// if all that is OK, then delete the underlying tex
+	if ( m_texName )
+	{
+		gGL->glDeleteTextures( 1, &m_texName );
+		m_texName = 0;
+	}
+		
 	// release our usage of the layout
 	m_ctx->m_texLayoutTable->DelLayoutRef( m_layout );
 	m_layout = NULL;
@@ -960,11 +1045,10 @@ void CGLMTex::CalcTexelDataOffsetAndStrides( int sliceIndex, int x, int y, int z
 		yStride = format->m_bytesPerSquareChunk * (m_layout->m_slices[sliceIndex].m_xSize / format->m_chunkSize);
 		zStride = yStride * (m_layout->m_slices[sliceIndex].m_ySize / format->m_chunkSize);
 		
-		// compressed format.  scale the x,y,z values into chunks.
+		// compressed format.  scale the x,y values into chunks. Z isn't chunked.
 		// assert if any of them are not multiples of a chunk.
 		int chunkx = x / format->m_chunkSize;
 		int chunky = y / format->m_chunkSize;
-		int chunkz = z / format->m_chunkSize;
 		
 		if ( (chunkx * format->m_chunkSize) != x)
 		{
@@ -976,136 +1060,14 @@ void CGLMTex::CalcTexelDataOffsetAndStrides( int sliceIndex, int x, int y, int z
 			GLMStop();
 		}
 		
-		if ( (chunkz * format->m_chunkSize) != z)
-		{
-			GLMStop();
-		}
-		
 		offset = chunkx * format->m_bytesPerSquareChunk;	// lateral offset
 		offset += (chunky * yStride);						// chunk row offset
-		offset += (chunkz * zStride);						// should be zero for 2D tex		
+		offset += (z * zStride);						// should be zero for 2D tex		
 	}
 	
 	*offsetOut	= offset;
 	*yStrideOut	= yStride;
 	*zStrideOut	= zStride;
-}
-
-void CGLMTex::ApplySamplingParams( GLMTexSamplingParams *params, bool noCheck )
-{
-	#define DIFF(fff) (noCheck || (params->fff != m_sampling.fff))
-	
-	GLenum target = m_layout->m_key.m_texGLTarget;
-
-	// if the texture is compressed, and has a maxActiveMip that is >=0 but less than the mip count,
-	// (i.e. they supplied *some* but not *all* mips needed)...
-	// generate them, and fix the max mip count.
-	
-	
-	//if ( /*(m_layout->m_format->m_chunkSize !=1) &&*/ (m_layout->m_mipCount>3) )
-	//{
-	//	m_maxActiveMip = m_layout->m_mipCount-3;	// pull back three levels
-	//	glTexParameteri( target, GL_TEXTURE_MAX_LEVEL, m_maxActiveMip);
-	//	GLMCheckError();		
-	//}
-	
-	if (DIFF(m_addressModes[0]))
-	{
-		m_sampling.m_addressModes[0]	= params->m_addressModes[0];
-
-//		m_sampling.m_addressModes[0] = GL_CLAMP_TO_EDGE;
-		gGL->glTexParameteri( target, GL_TEXTURE_WRAP_S, m_sampling.m_addressModes[0]);
-		GLMCheckError();
-	}
-	
-	if (DIFF(m_addressModes[1]))
-	{
-		m_sampling.m_addressModes[1]	= params->m_addressModes[1];
-		
-//		m_sampling.m_addressModes[1] = GL_CLAMP_TO_EDGE;		
-		gGL->glTexParameteri( target, GL_TEXTURE_WRAP_T, m_sampling.m_addressModes[1]);
-		GLMCheckError();
-	}
-	
-	if (DIFF(m_addressModes[2]))
-	{
-		m_sampling.m_addressModes[2]	= params->m_addressModes[2];
-//		m_sampling.m_addressModes[2] = GL_CLAMP_TO_EDGE;		
-		gGL->glTexParameteri( target, GL_TEXTURE_WRAP_R, m_sampling.m_addressModes[2]);
-		GLMCheckError();
-	}
-
-	if ( noCheck || memcmp( params->m_borderColor, m_sampling.m_borderColor, sizeof(m_sampling.m_borderColor) ) )
-	{
-		memcpy( m_sampling.m_borderColor, params->m_borderColor, sizeof(params->m_borderColor) );
-		gGL->glTexParameterfv( target, GL_TEXTURE_BORDER_COLOR, params->m_borderColor );
-		GLMCheckError();
-	}
-		
-	if (DIFF(m_magFilter))
-	{
-		m_sampling.m_magFilter	=	params->m_magFilter;
-		gGL->glTexParameteri( target, GL_TEXTURE_MAG_FILTER, params->m_magFilter);
-		GLMCheckError();
-	}
-	
-	if (DIFF(m_minFilter))
-	{
-		m_sampling.m_minFilter	=	params->m_minFilter;
-		gGL->glTexParameteri( target, GL_TEXTURE_MIN_FILTER, params->m_minFilter);
-		GLMCheckError();
-	}
-	
-	if (DIFF(m_mipmapBias))
-	{
-		m_sampling.m_mipmapBias	=	params->m_mipmapBias;
-		//glTexParameterf( target, GL_TEXTURE_LOD_BIAS, params->m_mipmapBias );
-		GLMCheckError();
-	}
-	
-	if (DIFF(m_minMipLevel))
-	{
-		// don't let minmiplevel go below min active mip level
-		m_sampling.m_minMipLevel	=	MAX( m_minActiveMip, params->m_minMipLevel );
-		gGL->glTexParameteri( target, GL_TEXTURE_MIN_LOD, m_sampling.m_minMipLevel);
-		GLMCheckError();
-	}
-
-	if (DIFF(m_maxMipLevel))
-	{
-		// do not let max selectable LOD exceed the max submitted mip
-		
-		m_sampling.m_maxMipLevel	=	MIN( m_maxActiveMip, params->m_maxMipLevel);		
-		gGL->glTexParameteri( target, GL_TEXTURE_MAX_LOD, m_sampling.m_maxMipLevel);
-		GLMCheckError();
-	}
-
-	if (DIFF(m_maxAniso))
-	{
-		m_sampling.m_maxAniso	=	params->m_maxAniso;
-		gGL->glTexParameteri( target, GL_TEXTURE_MAX_ANISOTROPY_EXT, params->m_maxAniso );
-		GLMCheckError();
-	}
-	
-	if (DIFF(m_compareMode))
-	{
-		m_sampling.m_compareMode	=	params->m_compareMode;
-		gGL->glTexParameteri( target, GL_TEXTURE_COMPARE_MODE_ARB, params->m_compareMode );
-		GLMCheckError();
-		
-		if (params->m_compareMode == GL_COMPARE_R_TO_TEXTURE_ARB)
-		{
-			gGL->glTexParameteri( target, GL_TEXTURE_COMPARE_FUNC_ARB, GL_LEQUAL );
-			GLMCheckError();
-		}
-	}
-	
-	if (DIFF(m_srgb))
-	{
-		m_sampling.m_srgb	=	params->m_srgb;	// we might have to re-DL the tex if the SRGB read status changes..
-	}
-	
-	#undef DIFF
 }
 
 void CGLMTex::ReadTexels( GLMTexLockDesc *desc, bool readWholeSlice )
@@ -1124,8 +1086,9 @@ void CGLMTex::ReadTexels( GLMTexLockDesc *desc, bool readWholeSlice )
 	{
 		readBox = desc->m_req.m_region;
 	}
-
-	m_ctx->BindTexToTMU( this, 0, false );		// SelectTMU(n) is a side effect
+	
+	CGLMTex *pPrevTex = m_ctx->m_samplers[0].m_pBoundTex;
+	m_ctx->BindTexToTMU( this, 0 );		// SelectTMU(n) is a side effect
 
 	if (readWholeSlice)
 	{
@@ -1137,7 +1100,7 @@ void CGLMTex::ReadTexels( GLMTexLockDesc *desc, bool readWholeSlice )
 		GLenum target = m_layout->m_key.m_texGLTarget;
 		
 		void *sliceAddress = m_backing + m_layout->m_slices[ desc->m_sliceIndex ].m_storageOffset;	// this would change for PBO
-		int sliceSize = m_layout->m_slices[ desc->m_sliceIndex ].m_storageSize;
+		//int sliceSize = m_layout->m_slices[ desc->m_sliceIndex ].m_storageSize;
 		
 		// interestingly enough, we can use the same path for both 2D and 3D fetch
 		
@@ -1160,7 +1123,6 @@ void CGLMTex::ReadTexels( GLMTexLockDesc *desc, bool readWholeSlice )
 					gGL->glGetCompressedTexImage(	target,					// target
 												desc->m_req.m_mip,		// level
 												sliceAddress );			// destination
-					GLMCheckError();
 				}
 				else
 				{
@@ -1172,7 +1134,6 @@ void CGLMTex::ReadTexels( GLMTexLockDesc *desc, bool readWholeSlice )
 											format->m_glDataFormat,		// dataformat
 											format->m_glDataType,		// datatype
 											sliceAddress );				// destination
-					GLMCheckError();
 				}
 			}
 			break;				
@@ -1182,14 +1143,18 @@ void CGLMTex::ReadTexels( GLMTexLockDesc *desc, bool readWholeSlice )
 	{
 		GLMStop();
 	}
+
+	m_ctx->BindTexToTMU( pPrevTex, 0 );
 }
 
-// defaulting the subimage support off, since it's breaking Ep2 at startup on some NV 9400 and friends
-// defaulting it back to "1" for L4D2 and see if it flies
+// TexSubImage should work properly on every driver stack and GPU--enabling by default.
 ConVar	gl_enabletexsubimage( "gl_enabletexsubimage", "1" );
 
 void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDataWrite )
 {
+	//if ( m_nBindlessHashNumEntries )
+	//	return;
+	
 	GLMRegion	writeBox;
 
 	bool needsExpand = false;
@@ -1197,8 +1162,6 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 	
 	switch( m_layout->m_format->m_d3dFormat)
 	{
-	default:
-	  break;
 		case D3DFMT_V8U8:
 		{
 			needsExpand = true;
@@ -1227,7 +1190,8 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 	// to get this running we will just always slam TMU 0 and let the draw time code fix it back
 	// a later optimization would be to hoist the bind call to the caller, do it exactly once
 	
-	m_ctx->BindTexToTMU( this, 0, false );		// SelectTMU(n) is a side effect
+	CGLMTex *pPrevTex = m_ctx->m_samplers[0].m_pBoundTex;
+	m_ctx->BindTexToTMU( this, 0 );		// SelectTMU(n) is a side effect
 
 	GLMTexFormatDesc *format = m_layout->m_format;
 	
@@ -1242,9 +1206,9 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 	bool mayUseSubImage = false;
 	if ( (target==GL_TEXTURE_2D) && (m_sliceFlags[ desc->m_sliceIndex ] & kSliceValid) )
 	{
-		mayUseSubImage = gl_enabletexsubimage.GetInt();
+		mayUseSubImage = gl_enabletexsubimage.GetInt() != 0;
 	}
-	
+			
 	// check flavor, 2D, 3D, or cube map
 	// we also have the choice to use subimage if this is a tex already created. (open question as to benefit)
 	
@@ -1273,18 +1237,16 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 	{
 		m_maxActiveMip = desc->m_req.m_mip;
 
-		gGL->glTexParameteri( target, GL_TEXTURE_MAX_LEVEL, desc->m_req.m_mip);
-		GLMCheckError();
+		//gGL->glTexParameteri( target, GL_TEXTURE_MAX_LEVEL, desc->m_req.m_mip);
 	}
 	
 	if (desc->m_req.m_mip < m_minActiveMip)
 	{
 		m_minActiveMip = desc->m_req.m_mip;
 		
-		gGL->glTexParameteri( target, GL_TEXTURE_BASE_LEVEL, desc->m_req.m_mip);
-		GLMCheckError();
+		//gGL->glTexParameteri( target, GL_TEXTURE_BASE_LEVEL, desc->m_req.m_mip);
 	}
-	
+
 	if (needsExpand)
 	{
 		int expandSize = 0;
@@ -1306,7 +1268,7 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 				{
 					*dst = *src++;	// move first byte
 					*dst = *src++;	// move second byte
-					*dst = 0xBB;	// pad third byte
+					*reinterpret_cast<uint8*>(dst) = 0xBB;	// pad third byte
 					
 					expandSize -= 3;
 				}
@@ -1330,7 +1292,6 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 	if (gGL->m_bHave_GL_APPLE_client_storage)
 	{
 		gGL->glPixelStorei( GL_UNPACK_CLIENT_STORAGE_APPLE, m_texClientStorage );
-		GLMCheckError();
 	}
 
 	switch( target )
@@ -1346,7 +1307,7 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 			if (format->m_chunkSize != 1)
 			{
 				Assert( writeWholeSlice );	//subimage not implemented in this path yet
-				
+												
 				// compressed path
 				// http://www.opengl.org/sdk/docs/man/xhtml/glCompressedTexImage2D.xml
 				gGL->glCompressedTexImage2D( target,						// target
@@ -1357,7 +1318,6 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 										0,							// border
 										slice->m_storageSize,		// imageSize
 										sliceAddress );				// data
-				GLMCheckError();
 				
 				
 			}
@@ -1371,7 +1331,6 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 					gGL->glPixelStorei( GL_UNPACK_ROW_LENGTH, slice->m_xSize );			// in pixels
 					gGL->glPixelStorei( GL_UNPACK_SKIP_PIXELS, writeBox.xmin );		// in pixels
 					gGL->glPixelStorei( GL_UNPACK_SKIP_ROWS, writeBox.ymin );		// in pixels
-					GLMCheckError();
 
 					gGL->glTexSubImage2D(	target,
 										desc->m_req.m_mip,				// level
@@ -1383,12 +1342,10 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 										glDataType,						// type
 										sliceAddress					// data (will be offsetted by the SKIP_PIXELS and SKIP_ROWS - let GL do the math to find the first source texel)
 										);					
-					GLMCheckError();
 
 					gGL->glPixelStorei( GL_UNPACK_ROW_LENGTH, 0 );
 					gGL->glPixelStorei( GL_UNPACK_SKIP_PIXELS, 0 );
 					gGL->glPixelStorei( GL_UNPACK_SKIP_ROWS, 0 );
-					GLMCheckError();
 
 						/*
 							//http://www.opengl.org/sdk/docs/man/xhtml/glTexSubImage2D.xml
@@ -1402,7 +1359,6 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 												glDataType,					// type
 												sliceAddress				// data
 												);					
-							GLMCheckError();
 						*/				
 				}
 				else
@@ -1456,14 +1412,13 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 				
 				gGL->glCompressedTexImage3D(	target,						// target
 										desc->m_req.m_mip,			// level
-										format->m_glIntFormat,		// internalformat
+										intformat,					// internalformat
 										slice->m_xSize,				// width
 										slice->m_ySize,				// height
 										slice->m_zSize,				// depth
 										0,							// border
 										slice->m_storageSize,		// imageSize
 										sliceAddress );				// data
-				GLMCheckError();
 			}
 			else
 			{
@@ -1471,7 +1426,7 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 				// http://www.opengl.org/sdk/docs/man/xhtml/glTexImage3D.xml
 				gGL->glTexImage3D(			target,						// target
 										desc->m_req.m_mip,			// level
-										format->m_glIntFormat,		// internalformat
+										intformat,					// internalformat
 										slice->m_xSize,				// width
 										slice->m_ySize,				// height
 										slice->m_zSize,				// depth
@@ -1479,7 +1434,6 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 										glDataFormat,				// dataformat
 										glDataType,					// datatype
 										noDataWrite ? NULL : sliceAddress );	// data (optionally suppressed in case ResetSRGB desires)
-				GLMCheckError();
 			}
 		}
 		break;
@@ -1488,25 +1442,31 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 	if (gGL->m_bHave_GL_APPLE_client_storage)
 	{
 		gGL->glPixelStorei( GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE );
-		GLMCheckError();
 	}
 
 	if ( expandTemp )
 	{
 		free( expandTemp );
 	}
+
+	m_ctx->BindTexToTMU( pPrevTex, 0 );
 }
 	
 
 void CGLMTex::Lock( GLMTexLockParams *params, char** addressOut, int* yStrideOut, int *zStrideOut )
 {
+#if GL_TELEMETRY_GPU_ZONES
+	CScopedGLMPIXEvent glmPIXEvent( "CGLMTex::Lock" );
+	g_TelemetryGPUStats.m_nTotalTexLocksAndUnlocks++;
+#endif
+
 	// locate appropriate slice in layout record
 	int sliceIndex = CalcSliceIndex( params->m_face, params->m_mip );
 	
 	GLMTexLayoutSlice *slice = &m_layout->m_slices[sliceIndex];
 
 	// obtain offset
-	int sliceBaseOffset = slice->m_storageOffset;
+	//int sliceBaseOffset = slice->m_storageOffset;
 	
 	// cross check region req against slice bounds - figure out if it matches, exceeds, or is less than the whole slice.
 	char exceed =	(params->m_region.xmin < 0) || (params->m_region.xmax > slice->m_xSize) || 
@@ -1646,6 +1606,11 @@ void CGLMTex::Lock( GLMTexLockParams *params, char** addressOut, int* yStrideOut
 
 void CGLMTex::Unlock( GLMTexLockParams *params )
 {
+#if GL_TELEMETRY_GPU_ZONES
+	CScopedGLMPIXEvent glmPIXEvent( "CGLMTex::Unlock" );
+	g_TelemetryGPUStats.m_nTotalTexLocksAndUnlocks++;
+#endif
+
 	// look for an active lock request on this face and mip (doesn't necessarily matter which one, if more than one)
 	// and mark it inactive.
 	// --> if you can't find one, fail. first line of defense against mismatched locks/unlocks..
@@ -1745,16 +1710,134 @@ void CGLMTex::Unlock( GLMTexLockParams *params )
 		{
 			m_sliceFlags[slice] &= ~( kSliceLocked | kSliceFullyDirty );
 		}
+        
+        
+		// The 3D texture upload code seems to rely on the host copy, probably
+		// because it reuploads the whole thing each slice; we only use 3D textures
+		// for the 32x32x32 colorpsace conversion lookups and debugging the problem
+		// would not save any more memory.
+		// Keep m_backing alive like Portal 2 so dynamic textures (movies, lightmaps)
+		// do not trigger synchronous glGetTexImage readbacks on every subsequent Lock().
+		(void)m_texClientStorage;
+	}
+}
+
+#if defined( OSX )
+
+void CGLMTex::HandleSRGBMismatch( bool srgb, int &srgbFlipCount )
+{
+	bool srgbCapableTex = false; // not yet known
+	bool renderableTex = false; // not yet known.
+
+	srgbCapableTex	= m_layout->m_format->m_glIntFormatSRGB != 0;
+	renderableTex	= ( m_layout->m_key.m_texFlags & kGLMTexRenderable ) != 0;
+	// we can fix it if it's not a renderable, and an sRGB enabled format variation is available.
+
+	if ( srgbCapableTex && !renderableTex )
+	{
+		char *texname = m_debugLabel;
+		if (!texname) texname = "-";
+
+		m_srgbFlipCount++;
+
+		//policy: print the ones that have flipped 1 or N times
+		bool print_allflips		= CommandLine()->FindParm("-glmspewallsrgbflips");
+		bool print_firstflips	= CommandLine()->FindParm("-glmspewfirstsrgbflips");
+		bool print_freqflips	= CommandLine()->FindParm("-glmspewfreqsrgbflips");
+		bool print_crawls		= CommandLine()->FindParm("-glmspewsrgbcrawls");
+		bool print_maxcrawls	= CommandLine()->FindParm("-glmspewsrgbmaxcrawls");
+		bool print_it = false;
+
+		if (print_allflips)
+		{
+			print_it = true;
+		}
+		if (print_firstflips)		// report on first flip
+		{
+			print_it |= m_srgbFlipCount==1;
+		}
+		if (print_freqflips)	// report on 50th flip
+		{
+			print_it |= m_srgbFlipCount==50;
+		}
+
+		if ( print_it )
+		{
+			char	*formatStr;
+			formatStr = "srgb change (samp=%d): tex '%-30s' %08x %s (srgb=%d, %d times)";
+
+			if (strlen(texname) >= 30)
+			{
+				formatStr = "srgb change (samp=%d): tex '%s' %08x %s (srgb=%d, %d times)";
+			}
+
+			printf( "\n" );
+			printf( formatStr, index, texname, m_layout->m_layoutSummary, (int)srgb, m_srgbFlipCount );
+
+#ifdef POSIX
+			if (print_crawls)
+			{
+				static char *interesting_crawl_substrs[] = { "CShader::OnDrawElements", NULL };		// add more as needed
+
+				CStackCrawlParams	cp;
+				memset( &cp, 0, sizeof(cp) );
+				cp.m_frameLimit = 20;
+
+				g_pLauncherMgr->GetStackCrawl(&cp);
+
+				for( int i=0; i< cp.m_frameCount; i++)
+				{
+					// for each row of crawl, decide if name is interesting
+					bool hit = print_maxcrawls;
+
+					for( char **match = interesting_crawl_substrs; (!hit) && (*match != NULL); match++)
+					{
+						if (strstr(cp.m_crawlNames[i], *match))
+						{
+							hit = true;
+						}
+					}
+
+					if (hit)
+					{
+						printf( "\n\t%s", cp.m_crawlNames[i] );
+					}
+				}
+				printf( "\n");
+			}
+#endif
+		}
+
+#if GLMDEBUG && 0
+		//"toi" = texture of interest
+		static char s_toi[256] = "colorcorrection";
+		if (strstr( texname, s_toi ))
+		{
+			// breakpoint on this if you like
+			GLMPRINTF(( "srgb change %d for %s", m_srgbFlipCount, texname ));
+		}
+#endif
+
+		// re-submit the tex unless we're stifling it
+		if (!CommandLine()->FindParm( "-glmnosrgbflips" ))
+		{
+			ResetSRGB( srgb, false );
+		}
+	}
+	else
+	{
+		//GLMPRINTF(("-Z- srgb sampling conflict: NOT fixing tex %08x [%s] (srgb req: %d) because (tex-srgb-capable=%d  tex-renderable=%d)", m_textures[index], m_textures[index]->m_tex->m_layout->m_layoutSummary, (int)glsamp->m_srgb, (int)srgbCapableTex, (int)renderableTex ));
+		// we just leave the sampler state where it is, and that's life
 	}
 }
 
 
-void	CGLMTex::ResetSRGB( bool srgb, bool noDataWrite )
+void CGLMTex::ResetSRGB( bool srgb, bool noDataWrite )
 {
 	// see if requested SRGB state differs from the known one
 	bool			wasSRGB = (m_layout->m_key.m_texFlags & kGLMTexSRGB);
 	GLMTexLayout	*oldLayout = m_layout;	// need to m_ctx->m_texLayoutTable->DelLayoutRef on this one if we flip
-	
+
 	if (srgb != wasSRGB)
 	{
 		// we're going to need a new layout (though the storage size should be the same - check it)
@@ -1766,7 +1849,6 @@ void	CGLMTex::ResetSRGB( bool srgb, bool noDataWrite )
 		// get new layout 
 		GLMTexLayout *newLayout = m_ctx->m_texLayoutTable->NewLayoutRef( &newKey );
 
-		
 		// if SRGB requested, verify that the layout we just got can do it.
 		// if it can't, delete the new layout ref and bail.
 		if (srgb && (newLayout->m_format->m_glIntFormatSRGB == 0))
@@ -1786,10 +1868,13 @@ void	CGLMTex::ResetSRGB( bool srgb, bool noDataWrite )
 
 		// commit to new layout
 		m_layout = newLayout;
+		m_texGLTarget = m_layout->m_key.m_texGLTarget;
 	
 		// check same size
 		Assert( m_layout->m_storageTotalSize == oldLayout->m_storageTotalSize );
 			
+		Assert( newLayout != oldLayout );
+
 		// release old
 		m_ctx->m_texLayoutTable->DelLayoutRef( oldLayout );
 		oldLayout = NULL;
@@ -1801,7 +1886,7 @@ void	CGLMTex::ResetSRGB( bool srgb, bool noDataWrite )
 		
 		// since we're likely to be called in dxabstract when it is syncing sampler state, we can't go trampling the bindings.
 		// a refinement would be to have each texture make a note of which TMU they're bound on, and just use that active TMU for DL instead of 0.
-		CGLMTex *tmu0save = m_ctx->m_samplers[0].m_drawTex;
+		CGLMTex *tmu0save = m_ctx->m_samplers[0].m_pBoundTex;
 		
 		for( int face=0; face <m_layout->m_faceCount; face++)
 		{
@@ -1826,11 +1911,27 @@ void	CGLMTex::ResetSRGB( bool srgb, bool noDataWrite )
 				desc.m_sliceBaseOffset = slice->m_storageOffset;	// doesn't really matter... we're just pushing zeroes..
 				desc.m_sliceRegionOffset = 0;
 
-				this->WriteTexels( &desc, true, noDataWrite );	// write whole slice. and avoid pushing real bits if the caller requests (RT's)
+				WriteTexels( &desc, true, noDataWrite );	// write whole slice. and avoid pushing real bits if the caller requests (RT's)
 			}
 		}
 		
 		// put it back
-		m_ctx->BindTexToTMU( tmu0save, 0, true );
+		m_ctx->BindTexToTMU( tmu0save, 0 );
 	}
+}
+#endif
+
+bool CGLMTex::IsRBODirty() const 
+{ 
+	return m_nLastResolvedBatchCounter != m_ctx->m_nBatchCounter; 
+}
+
+void CGLMTex::ForceRBONonDirty() 
+{ 
+	m_nLastResolvedBatchCounter = m_ctx->m_nBatchCounter; 
+}
+
+void CGLMTex::ForceRBODirty() 
+{ 
+	m_nLastResolvedBatchCounter = m_ctx->m_nBatchCounter - 1; 
 }

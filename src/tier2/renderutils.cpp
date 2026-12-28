@@ -941,8 +941,8 @@ void DrawScreenSpaceRectangle( IMaterial *pMaterial,
 	IMesh* pMesh = pRenderContext->GetDynamicMesh( true );
 	meshBuilder.Begin( pMesh, bFullScreen ? MATERIAL_TRIANGLES : MATERIAL_QUADS, xSegments * ySegments );
 
-	// TOGL Linux/Win now automatically accounts for the half pixel offset between D3D9 vs. GL, but OSX's version of togl doesn't
-	float flOffset = IsOSX() ? 0.0f : .5f;
+	// TOGL (including macOS) now automatically accounts for the half pixel offset between D3D9 vs. GL
+	float flOffset = .5f;
 			
 	float flLeftX = nDestX - flOffset;
 	float flRightX = nDestX + nWidth - flOffset;

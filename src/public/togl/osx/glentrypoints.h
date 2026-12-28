@@ -15,7 +15,6 @@
 #include "tier0/dynfunction.h"
 #include "tier0/vprof_telemetry.h"
 #include "interface.h"
-
 #include "togl/rendermechanism.h"
 
 #ifndef APIENTRY
@@ -26,10 +25,9 @@
 #define CALLBACK
 #endif
 
+void *VoidFnPtrLookup_GlMgr( const char *libname, const char *fn, bool &okay, const bool bRequired, void *fallback=NULL );
 
-void *VoidFnPtrLookup_GlMgr(const char *libname, const char *fn, bool &okay, const bool bRequired, void *fallback=NULL);
-
-#if GL_TELEMETRY_ZONES || GL_TRACK_API_TIME
+#if GL_USE_EXECUTE_HELPER_FOR_ALL_API_CALLS
 class CGLExecuteHelperBase
 {
 public:
@@ -93,17 +91,17 @@ public:
 	CDynamicFunctionOpenGLBase() : m_pFn(NULL) {}
 
 	// Construct and do a lookup right away. You will need to make sure that
-	//  the lookup actually succeeded, as (libname) might have failed to load
+	//  the lookup actually succeeded, as the gl library might have failed to load
 	//  or (fn) might not exist in it.
-	CDynamicFunctionOpenGLBase(const char *libname, const char *fn, FunctionType fallback=NULL) : m_pFn(NULL)
+	CDynamicFunctionOpenGLBase(const char *fn, FunctionType fallback=NULL) : m_pFn(NULL)
 	{
-		Lookup(libname, fn, fallback);
+		Lookup(fn, fallback);
 	}
 
 	// Construct and do a lookup right away. See comments in Lookup() about what (okay) does.
-	CDynamicFunctionOpenGLBase(const char *libname, const char *fn, bool &okay, FunctionType fallback=NULL) : m_pFn(NULL)
+	CDynamicFunctionOpenGLBase(const char *fn, bool &okay, FunctionType fallback=NULL) : m_pFn(NULL)
 	{
-		Lookup(libname, fn, okay, fallback);
+		Lookup(fn, okay, fallback);
 	}
 
 	// Load library if necessary, look up symbol. Returns true and sets
@@ -123,8 +121,11 @@ public:
 	{
 		if (!okay)
 			return false;
-		else if (m_pFn == NULL)
-			m_pFn = (FunctionType) VoidFnPtrLookup_Tier0(libname, fn, (void *) fallback);
+		else if (this->m_pFn == NULL)
+		{
+			this->m_pFn = (FunctionType) VoidFnPtrLookup_GlMgr(libname, fn, okay, false, (void *) fallback);
+			this->SetFuncName( fn );
+		}
 		okay = m_pFn != NULL;
 		return okay;
 	}
@@ -136,10 +137,10 @@ public:
 	//  This function will return false immediately unless (okay) is true.
 	// If you supply a fallback, it'll be used if the lookup fails (and if
 	//  non-NULL, means this will always return true).
-	bool Lookup(const char *libname, const char *fn, FunctionType fallback=NULL)
+	bool Lookup(const char *fn, FunctionType fallback=NULL)
 	{
 		bool okay = true;
-		return Lookup(libname, fn, okay, fallback);
+		return Lookup(fn, okay, fallback);
 	}
 
 	// Invalidates the current lookup. Makes the function pointer NULL. You
@@ -153,8 +154,8 @@ public:
 	// Retrieve the actual function pointer.
 	FunctionType Pointer() const { return m_pFn; }
 
-#if GL_TELEMETRY_ZONES || GL_TRACK_API_TIME
-	#if GL_TELEMETRY_ZONES
+#if GL_USE_EXECUTE_HELPER_FOR_ALL_API_CALLS
+	#if GL_TELEMETRY_ZONES || GL_DUMP_ALL_API_CALLS
 		#define GL_FUNC_NAME m_szName
 	#else
 		#define GL_FUNC_NAME ""
@@ -203,7 +204,7 @@ public:
 protected:
 	FunctionType m_pFn;
 
-#if GL_TELEMETRY_ZONES
+#if GL_TELEMETRY_ZONES || GL_DUMP_ALL_API_CALLS
 	char m_szName[32];
 	inline void SetFuncName(const char *pFn) { V_strncpy( m_szName, pFn, sizeof( m_szName ) ); }
 #else
@@ -245,6 +246,27 @@ public:
 	}
 };
 
+enum GLDriverStrings_t
+{
+	cGLVendorString,
+	cGLRendererString,
+	cGLVersionString,
+	cGLExtensionsString,
+
+	cGLTotalDriverStrings
+};
+
+enum GLDriverProvider_t
+{
+	cGLDriverProviderUnknown,
+	cGLDriverProviderNVIDIA,
+	cGLDriverProviderAMD,
+	cGLDriverProviderIntel,
+	cGLDriverProviderIntelOpenSource,
+	cGLDriverProviderApple,
+
+	cGLTotalDriverProviders
+};
 
 // This provides all the entry points for a given OpenGL context.
 //  ENTRY POINTS ARE ONLY VALID FOR THE CONTEXT THAT WAS CURRENT WHEN
@@ -253,26 +275,49 @@ public:
 //  through this class!
 class COpenGLEntryPoints
 {
+	COpenGLEntryPoints( const COpenGLEntryPoints & );
+	COpenGLEntryPoints &operator= ( const COpenGLEntryPoints & );
+
 public:
 	// The GL context you are looking up entry points for must be current when you construct this object!
 	COpenGLEntryPoints(const char *libname);
+	~COpenGLEntryPoints();
 
+	void ClearEntryPoints();
 	uint64 m_nTotalGLCycles, m_nTotalGLCalls;
 
-	const char *m_strLibName;  // this is the pointer you passed in the constructor, or a default if you passed NULL.
+    const char *m_strLibName;  // this is the pointer you passed in the constructor, or a default if you passed NULL.
 
 	int m_nOpenGLVersionMajor;  // if GL_VERSION is 2.1.0, this will be set to 2.
 	int m_nOpenGLVersionMinor;  // if GL_VERSION is 2.1.0, this will be set to 1.
 	int m_nOpenGLVersionPatch;  // if GL_VERSION is 2.1.0, this will be set to 0.
 	bool m_bHave_OpenGL;
+	
+	char *m_pGLDriverStrings[cGLTotalDriverStrings];
+	GLDriverProvider_t m_nDriverProvider;		
 
-	#define GL_EXT(x,glmajor,glminor) bool m_bHave_##x;
-	#define GL_FUNC(ext,req,ret,fn,arg,call) CDynamicFunctionOpenGL< req, ret (APIENTRY *) arg, ret > fn;
-	#define GL_FUNC_VOID(ext,req,fn,arg,call) CDynamicFunctionOpenGL< req, void (APIENTRY *) arg, void > fn;
+#ifdef OSX
+#define GL_EXT(x,glmajor,glminor) bool m_bHave_##x;
+#define GL_FUNC(ext,req,ret,fn,arg,call) CDynamicFunctionOpenGL< req, ret (*) arg, ret > fn;
+#define GL_FUNC_VOID(ext,req,fn,arg,call) CDynamicFunctionOpenGL< req, void (*) arg, void > fn;
+#else
+#define GL_EXT(x,glmajor,glminor) bool m_bHave_##x;
+#define GL_FUNC(ext,req,ret,fn,arg,call) CDynamicFunctionOpenGL< req, ret (APIENTRY *) arg, ret > fn;
+#define GL_FUNC_VOID(ext,req,fn,arg,call) CDynamicFunctionOpenGL< req, void (APIENTRY *) arg, void > fn;
+#endif
 	#include "togl/glfuncs.inl"
 	#undef GL_FUNC_VOID
 	#undef GL_FUNC
 	#undef GL_EXT
+
+	bool HasSwapTearExtension() const
+	{
+#ifdef _WIN32
+	return m_bHave_WGL_EXT_swap_control_tear;
+#else
+	return m_bHave_GLX_EXT_swap_control_tear;
+#endif
+	}
 };
 
 // This will be set to the current OpenGL context's entry points.
@@ -283,13 +328,15 @@ typedef void * (*GL_GetProcAddressCallbackFunc_t)(const char *, const char *, bo
 	DLL_EXPORT COpenGLEntryPoints *ToGLConnectLibraries( CreateInterfaceFn factory );
 	DLL_EXPORT void ToGLDisconnectLibraries();
 	DLL_EXPORT COpenGLEntryPoints *GetOpenGLEntryPoints(GL_GetProcAddressCallbackFunc_t callback);
+	DLL_EXPORT void ClearOpenGLEntryPoints();
 #else
 	DLL_IMPORT COpenGLEntryPoints *ToGLConnectLibraries( CreateInterfaceFn factory );
 	DLL_IMPORT void ToGLDisconnectLibraries();
 	DLL_IMPORT COpenGLEntryPoints *GetOpenGLEntryPoints(GL_GetProcAddressCallbackFunc_t callback);
+	DLL_IMPORT void ClearOpenGLEntryPoints();
 #endif
 
-#if GL_TELEMETRY_ZONES || GL_TRACK_API_TIME
+#if GL_USE_EXECUTE_HELPER_FOR_ALL_API_CALLS
 inline void CGLExecuteHelperBase::StartCall(const char *pName) 
 { 
 	(void)pName;
@@ -300,6 +347,22 @@ inline void CGLExecuteHelperBase::StartCall(const char *pName)
 
 #if GL_TRACK_API_TIME
 	m_nStartTime = tmFastTime();
+#endif
+
+#if GL_DUMP_ALL_API_CALLS
+	static bool s_bDumpCalls;
+	if ( s_bDumpCalls )
+	{
+		char buf[128];
+		buf[0] = 'G';
+		buf[1] = 'L';
+		buf[2] = ':';
+		size_t l = strlen( pName );
+		memcpy( buf + 3, pName, l );
+		buf[3 + l] = '\n';
+		buf[4 + l] = '\0';
+		Plat_DebugString( buf );
+	}
 #endif
 }
 

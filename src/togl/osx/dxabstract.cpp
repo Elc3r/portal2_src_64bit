@@ -1,13 +1,11 @@
-//================ Copyright (c) 1996-2009 Valve Corporation. All Rights Reserved. =================
+//================ Copyright (c) Valve Corporation. All Rights Reserved. =================
 //
-//
+// dxabstract.cpp
 //
 //==================================================================================================
-
 #include "togl/rendermechanism.h"
 #include "tier0/dynfunction.h"
 #include "tier0/vprof_telemetry.h"
-#include "tier0/platform.h"
 #include "tier0/dbg.h"
 #include "tier0/threadtools.h"
 #include "tier0/vprof.h"
@@ -15,17 +13,12 @@
 #include "tier1/utlbuffer.h"
 #include "dx9asmtogl2.h"
 #include "mathlib/vmatrix.h"
-#include "materialsystem/ishader.h"
+#include "materialsystem/IShader.h"
 
 #if defined(OSX) || defined(LINUX) || (defined (WIN32) && defined( DX_TO_GL_ABSTRACTION ))
 	#include "appframework/ilaunchermgr.h"
 	extern ILauncherMgr *g_pLauncherMgr;
 #endif
-
-#if defined(OSX)
-	#include <Carbon/Carbon.h>
-#endif
-
 
 #include "tier0/icommandline.h"
 #include "tier0/memdbgon.h"
@@ -41,86 +34,82 @@
 #define strcat_s( a, b, c) V_strcat( a, c, b )
 #endif
 
+#define D3D_DEVICE_VALID_MARKER 0x12EBC845
+#define GL_PUBLIC_ENTRYPOINT_CHECKS( dev ) Assert( dev->GetCurrentOwnerThreadId() == ThreadGetCurrentId() ); Assert( dev->m_nValidMarker == D3D_DEVICE_VALID_MARKER );
 // ------------------------------------------------------------------------------------------------------------------------------ //
-bool				g_useASMTranslations = true;
-//static D3DToGL_ASM	g_D3DToOpenGLTranslatorASM;	// old translator retired
-static D3DToGL		g_D3DToOpenGLTranslatorASM;		// same class as the GLSL one, just invoked with different options
+bool g_bNullD3DDevice;
 
-bool				g_useGLSLTranslations = true;
 static D3DToGL		g_D3DToOpenGLTranslatorGLSL;
+static IDirect3DDevice9 *g_pD3D_Device;
 
-bool g_bUseControlFlow = false;
-	
-// ------------------------------------------------------------------------------------------------------------------------------ //
+#if GL_BATCH_PERF_ANALYSIS
+	#include "../../thirdparty/miniz/simple_bitmap.h"
+	#include "../../thirdparty/miniz/miniz.c"
 
-void GlobalMemoryStatus( MEMORYSTATUS *pOut )
-{
-	//cheese: return 2GB physical
-	pOut->dwTotalPhys = (1<<31);
-}
+	ConVar gl_batch_vis_abs_scale( "gl_batch_vis_abs_scale", ".050" );
+	ConVar gl_present_vis_abs_scale( "gl_present_vis_abs_scale", ".050" );
+	//ConVar gl_batch_vis_y_scale( "gl_batch_vis_y_scale", "0.007" );
+	ConVar gl_batch_vis_y_scale( "gl_batch_vis_y_scale", "0.0" );
+	static double s_rdtsc_to_ms;
 
-void Sleep( unsigned int ms )
-{
-	Debugger();
-	ThreadSleep( ms );
-}
+	uint64 g_nTotalD3DCycles;
+	uint g_nTotalD3DCalls;
 
-bool IsIconic( VD3DHWND hWnd )
-{
-	// FIXME for now just act non-minimized all the time
-	//Debugger();
-	return false;
-}
+	class CGLBatchPerfCallTimer
+	{
+	public:
+		inline CGLBatchPerfCallTimer() { g_nTotalD3DCalls++; g_nTotalD3DCycles -= TM_FAST_TIME(); }
+		inline ~CGLBatchPerfCallTimer() { g_nTotalD3DCycles += TM_FAST_TIME(); }
+	};
 
-void toglGetClientRect( void *hWnd, RECT *destRect )
-{
-	// the only useful answer this call can offer, is the size of the canvas.
-	// actually getting the window bounds is not useful.
-	// so, see if a D3D device is up and running, and if so,
-	// dig in and find out its backbuffer size and use that.
+	#define GL_BATCH_PERF_CALL_TIMER CGLBatchPerfCallTimer scopedCallTimer;
+#else
+	#define GL_BATCH_PERF_CALL_TIMER
+#endif // GL_BATCH_PERF_ANALYSIS
 
-	uint width, height;	
-	g_pLauncherMgr->RenderedSize( width, height, false );	// false = get them, don't set them
-	Assert( width!=0 && height!=0 );
-	
-	destRect->left = 0;
-	destRect->top = 0;
-	destRect->right = width;
-	destRect->bottom = height;		
-	
-	//GLMPRINTF(( "-D- GetClientRect returning rect of (0,0, %d,%d)",width,height ));
-	
-	return;	
-}
-
-BOOL ClientToScreen( VD3DHWND hWnd, LPPOINT pPoint )
-{
-	Debugger();
-	return true;
-}
-
-void* GetCurrentThread()
-{
-	Debugger();
-	return 0;
-}
-
-void SetThreadAffinityMask( void *hThread, int nMask )
-{
-	Debugger();
-}
-
-bool GUID::operator==( const struct _GUID &other ) const
-{
-	Debugger();
-	return memcmp( this, &other, sizeof( GUID ) ) == 0;
-}
-
-
+ConVar gl_batch_vis( "gl_batch_vis", "0" );
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
+// functions that are dependant on g_pLauncherMgr
+
+inline GLMDisplayDB *GetDisplayDB( void )
+{
+	return g_pLauncherMgr->GetDisplayDB();
+}
+
+inline void RenderedSize( uint &width, uint &height, bool set )
+{
+	g_pLauncherMgr->RenderedSize( width, height, set );
+}
+
+inline void GetStackCrawl( CStackCrawlParams *params )
+{
+	g_pLauncherMgr->GetStackCrawl(params);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------ //
+
+#if defined( WIN32 )
+
+bool D3DMATRIX::operator == ( CONST D3DMATRIX& src) const 
+{
+	return V_memcmp( (void*)this, (void*)&src, sizeof(this) ) == 0;
+}
+
+D3DMATRIX::operator void* ()
+{
+	return (void*)this;
+}
+
+#endif
+
+// ------------------------------------------------------------------------------------------------------------------------------ //
+
+#ifdef OSX
 
 #pragma mark ----- D3DXPLANE operators
+
+#endif
 
 float& D3DXPLANE::operator[]( int i )
 {
@@ -149,7 +138,11 @@ D3DXPLANE::operator const float*() const
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
+#ifdef OSX
+
 #pragma mark ----- D3DXVECTOR2 operators
+
+#endif
 
 D3DXVECTOR2::operator FLOAT* ()
 {
@@ -163,7 +156,11 @@ D3DXVECTOR2::operator CONST FLOAT* () const
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
+#ifdef OSX
+
 #pragma mark ----- D3DXVECTOR3 operators
+
+#endif
 
 D3DXVECTOR3::D3DXVECTOR3( float a, float b, float c )
 {
@@ -184,8 +181,11 @@ D3DXVECTOR3::operator CONST FLOAT* () const
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
+#ifdef OSX
 
 #pragma mark ----- D3DXVECTOR4 operators
+
+#endif
 
 D3DXVECTOR4::D3DXVECTOR4( float a, float b, float c, float d )
 {
@@ -199,7 +199,7 @@ D3DXVECTOR4::D3DXVECTOR4( float a, float b, float c, float d )
 
 DWORD IDirect3DResource9::SetPriority(DWORD PriorityNew)
 {
-//	Debugger();
+//	DXABSTRACT_BREAK_ON_ERROR();
 //	GLMPRINTF(( "-X- SetPriority" ));
 	// no-op city
 	return 0;
@@ -207,20 +207,31 @@ DWORD IDirect3DResource9::SetPriority(DWORD PriorityNew)
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
+#ifdef OSX
+
 #pragma mark ----- IDirect3DBaseTexture9
+
+#endif
 
 IDirect3DBaseTexture9::~IDirect3DBaseTexture9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DBaseTexture9" ));
 
 	if (m_device)
 	{
+		Assert( m_device->m_ObjectStats.m_nTotalTextures >= 1 );
+		m_device->m_ObjectStats.m_nTotalTextures--;
+
 		GLMPRINTF(( "-A- ~IDirect3DBaseTexture9 taking normal delete path on %08x, device is %08x ", this, m_device ));
 		m_device->ReleasedTexture( this );
-
+		
 		if (m_tex)
 		{
 			GLMPRINTF(("-A- ~IDirect3DBaseTexture9 deleted '%s' @ %08x (GLM %08x) %s",m_tex->m_layout->m_layoutSummary, this, m_tex, m_tex->m_debugLabel ? m_tex->m_debugLabel : "" ));
+
+			m_device->ReleasedCGLMTex( m_tex );
 
 			m_tex->m_ctx->DelTex( m_tex );
 			m_tex = NULL;
@@ -241,17 +252,26 @@ IDirect3DBaseTexture9::~IDirect3DBaseTexture9()
 
 D3DRESOURCETYPE IDirect3DBaseTexture9::GetType()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+
 	return m_restype;	//D3DRTYPE_TEXTURE;
 }
 
 DWORD IDirect3DBaseTexture9::GetLevelCount()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+
 	return m_tex->m_layout->m_mipCount;
 }
 
 HRESULT IDirect3DBaseTexture9::GetLevelDesc(UINT Level,D3DSURFACE_DESC *pDesc)
 {
-	Assert (Level < m_tex->m_layout->m_mipCount);
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+
+	Assert (Level < static_cast<uint>(m_tex->m_layout->m_mipCount));
 
 	D3DSURFACE_DESC result = m_descZero;
 	// then mutate it for the level of interest
@@ -268,10 +288,19 @@ HRESULT IDirect3DBaseTexture9::GetLevelDesc(UINT Level,D3DSURFACE_DESC *pDesc)
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
+#ifdef OSX
+
 #pragma mark ----- IDirect3DTexture9
 
-HRESULT IDirect3DDevice9::CreateTexture(UINT Width,UINT Height,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DTexture9** ppTexture,VD3DHANDLE* pSharedHandle, char *debugLabel)
+#endif
+
+HRESULT IDirect3DDevice9::CreateTexture(UINT Width,UINT Height,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DTexture9** ppTexture,VD3DHANDLE* pSharedHandle, char *pDebugLabel )
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+
+	m_ObjectStats.m_nTotalTextures++;
+
 	GLMPRINTF((">-A-IDirect3DDevice9::CreateTexture"));
 	IDirect3DTexture9	*dxtex = new IDirect3DTexture9;
 	dxtex->m_restype = D3DRTYPE_TEXTURE;
@@ -305,7 +334,7 @@ HRESULT IDirect3DDevice9::CreateTexture(UINT Width,UINT Height,UINT Levels,DWORD
 	uint knownUsageBits = (D3DUSAGE_AUTOGENMIPMAP | D3DUSAGE_RENDERTARGET | D3DUSAGE_DYNAMIC | D3DUSAGE_TEXTURE_SRGB | D3DUSAGE_DEPTHSTENCIL);
 	if ( (Usage & knownUsageBits) != Usage )
 	{
-		GLMDebugger();
+		DXABSTRACT_BREAK_ON_ERROR();
 	}
 	
 	if (Usage & D3DUSAGE_AUTOGENMIPMAP)
@@ -327,8 +356,15 @@ HRESULT IDirect3DDevice9::CreateTexture(UINT Width,UINT Height,UINT Levels,DWORD
 	{
 		Assert( !(Usage & D3DUSAGE_DEPTHSTENCIL) );
 		
+		m_ObjectStats.m_nTotalRenderTargets++;
+						
 		key.m_texFlags |= kGLMTexRenderable;
-		key.m_texFlags |= kGLMTexSRGB;			// this catches callers of CreateTexture who set the "renderable" option - they get an SRGB tex
+		
+		const GLMTexFormatDesc *pFmtDesc = GetFormatDesc( key.m_texFormat );
+		if ( pFmtDesc->m_glIntFormatSRGB != 0 )
+		{
+			key.m_texFlags |= kGLMTexSRGB;			// this catches callers of CreateTexture who set the "renderable" option - they get an SRGB tex
+		}
 		
 		if (m_ctx->Caps().m_cantAttachSRGB)
 		{
@@ -336,19 +372,30 @@ HRESULT IDirect3DDevice9::CreateTexture(UINT Width,UINT Height,UINT Levels,DWORD
 			key.m_texFlags &= ~kGLMTexSRGB;
 		}
 	}
-	
+
+	if ( ( Format == D3DFMT_D16 ) || ( Format == D3DFMT_D24X8 ) || ( Format == D3DFMT_D24S8 ) )
+	{
+		key.m_texFlags |= kGLMTexIsDepth;
+	}
+	if ( Format == D3DFMT_D24S8 )
+	{
+		key.m_texFlags |= kGLMTexIsStencil;
+	}
+			
 	key.m_xSize = Width;
 	key.m_ySize = Height;
 	key.m_zSize = 1;
 	
-	CGLMTex *tex = m_ctx->NewTex( &key, debugLabel );
+	CGLMTex *tex = m_ctx->NewTex( &key, Levels, pDebugLabel );
 	if (!tex)
 	{
-		GLMDebugger();
+		DXABSTRACT_BREAK_ON_ERROR();
 	}
 	dxtex->m_tex = tex;
 
-	dxtex->m_srgbFlipCount = 0;
+	dxtex->m_tex->m_srgbFlipCount = 0;
+
+	m_ObjectStats.m_nTotalSurfaces++;
 
 	dxtex->m_surfZero = new IDirect3DSurface9;
 	dxtex->m_surfZero->m_restype = (D3DRESOURCETYPE)0;	// this is a ref to a tex, not the owner... 
@@ -362,7 +409,7 @@ HRESULT IDirect3DDevice9::CreateTexture(UINT Width,UINT Height,UINT Levels,DWORD
 	dxtex->m_surfZero->m_face	=	0;
 	dxtex->m_surfZero->m_mip	=	0;
 	
-	GLMPRINTF(("-A- IDirect3DDevice9::CreateTexture created '%s' @ %08x (GLM %08x) %s",tex->m_layout->m_layoutSummary, dxtex, tex, debugLabel ? debugLabel : "" ));
+	GLMPRINTF(("-A- IDirect3DDevice9::CreateTexture created '%s' @ %08x (GLM %08x) %s",tex->m_layout->m_layoutSummary, dxtex, tex, pDebugLabel ? pDebugLabel : "" ));
 	
 	*ppTexture = dxtex;
 	
@@ -373,6 +420,9 @@ HRESULT IDirect3DDevice9::CreateTexture(UINT Width,UINT Height,UINT Levels,DWORD
 
 IDirect3DTexture9::~IDirect3DTexture9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+	
 	GLMPRINTF(( ">-A- IDirect3DTexture9" ));
 
 	// IDirect3DBaseTexture9::~IDirect3DBaseTexture9 frees up m_tex
@@ -384,13 +434,9 @@ IDirect3DTexture9::~IDirect3DTexture9()
 
 		if (m_surfZero)
 		{
-			GLMPRINTF(( ">-A- releasing mSurfZero in ~IDirect3DTexture9" ));
-
-			ULONG refc = m_surfZero->Release();
+			ULONG refc = m_surfZero->Release( 0, "~IDirect3DTexture9 public release (surfZero)" ); (void)refc;
 			Assert( !refc );
 			m_surfZero = NULL;
-
-			GLMPRINTF(( "<-A- releasing mSurfZero done" ));
 		}
 		// leave m_device alone!
 	}
@@ -400,18 +446,24 @@ IDirect3DTexture9::~IDirect3DTexture9()
 
 HRESULT IDirect3DTexture9::LockRect(UINT Level,D3DLOCKED_RECT* pLockedRect,CONST RECT* pRect,DWORD Flags)
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
 
 HRESULT IDirect3DTexture9::UnlockRect(UINT Level)
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
 
 HRESULT IDirect3DTexture9::GetSurfaceLevel(UINT Level,IDirect3DSurface9** ppSurfaceLevel)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	// The texture owns the level-zero view. Additional mip views are created
 	// with one reference, which is transferred directly to the caller.
 	if ( Level == 0 )
@@ -421,8 +473,11 @@ HRESULT IDirect3DTexture9::GetSurfaceLevel(UINT Level,IDirect3DSurface9** ppSurf
 		return S_OK;
 	}
 
+	m_device->m_ObjectStats.m_nTotalSurfaces++;
+
 	IDirect3DSurface9 *surf = new IDirect3DSurface9;
 	surf->m_restype = (D3DRESOURCETYPE)0;	// The texture owns m_tex.
+	
 	surf->m_device = this->m_device;
 	
 	GLMTexLayoutSlice *slice = &m_tex->m_layout->m_slices[ m_tex->CalcSliceIndex( 0, Level ) ];
@@ -442,11 +497,21 @@ HRESULT IDirect3DTexture9::GetSurfaceLevel(UINT Level,IDirect3DSurface9** ppSurf
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
+#ifdef OSX
+
 #pragma mark ----- IDirect3DCubeTexture9
 
-HRESULT IDirect3DDevice9::CreateCubeTexture(UINT EdgeLength,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DCubeTexture9** ppCubeTexture,VD3DHANDLE* pSharedHandle, char *debugLabel)
+#endif
+
+HRESULT IDirect3DDevice9::CreateCubeTexture(UINT EdgeLength,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DCubeTexture9** ppCubeTexture,VD3DHANDLE* pSharedHandle, char *pDebugLabel)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
 	GLMPRINTF((">-A-  IDirect3DDevice9::CreateCubeTexture"));
+
+	Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
+
+	m_ObjectStats.m_nTotalTextures++;
 
 	IDirect3DCubeTexture9	*dxtex = new IDirect3DCubeTexture9;
 	dxtex->m_restype = D3DRTYPE_CUBETEXTURE;
@@ -479,7 +544,7 @@ HRESULT IDirect3DDevice9::CreateCubeTexture(UINT EdgeLength,UINT Levels,DWORD Us
 	uint knownUsageBits = (D3DUSAGE_AUTOGENMIPMAP | D3DUSAGE_RENDERTARGET | D3DUSAGE_DYNAMIC | D3DUSAGE_TEXTURE_SRGB);
 	if ( (Usage & knownUsageBits) != Usage )
 	{
-		GLMDebugger();
+		DXABSTRACT_BREAK_ON_ERROR();
 	}
 	
 	if (Usage & D3DUSAGE_AUTOGENMIPMAP)
@@ -490,8 +555,10 @@ HRESULT IDirect3DDevice9::CreateCubeTexture(UINT EdgeLength,UINT Levels,DWORD Us
 	if (Usage & D3DUSAGE_RENDERTARGET)
 	{
 		key.m_texFlags |= kGLMTexRenderable;
+		
+		m_ObjectStats.m_nTotalRenderTargets++;
 	}
-	
+		
 	if (Usage & D3DUSAGE_DYNAMIC)
 	{
 		//GLMPRINTF(("-X- DYNAMIC tex usage ignored.."));	//FIXME
@@ -506,17 +573,19 @@ HRESULT IDirect3DDevice9::CreateCubeTexture(UINT EdgeLength,UINT Levels,DWORD Us
 	key.m_ySize = EdgeLength;
 	key.m_zSize = 1;
 	
-	CGLMTex *tex = m_ctx->NewTex( &key, debugLabel );
+	CGLMTex *tex = m_ctx->NewTex( &key, Levels, pDebugLabel );
 	if (!tex)
 	{
-		GLMDebugger();
+		DXABSTRACT_BREAK_ON_ERROR();
 	}
 	dxtex->m_tex = tex;
 	
-	dxtex->m_srgbFlipCount = 0;
+	dxtex->m_tex->m_srgbFlipCount = 0;
 
 	for( int face = 0; face < 6; face ++)
 	{
+		m_ObjectStats.m_nTotalSurfaces++;
+
 		dxtex->m_surfZero[face] = new IDirect3DSurface9;
 		dxtex->m_surfZero[face]->m_restype = (D3DRESOURCETYPE)0;	// 0 is special and means this 'surface' does not own its m_tex
 		// do not do an AddRef here.	
@@ -540,6 +609,8 @@ HRESULT IDirect3DDevice9::CreateCubeTexture(UINT EdgeLength,UINT Levels,DWORD Us
 
 IDirect3DCubeTexture9::~IDirect3DCubeTexture9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DCubeTexture9" ));
 
 	if (m_device)
@@ -554,17 +625,13 @@ IDirect3DCubeTexture9::~IDirect3DCubeTexture9()
 		{
 			if (m_surfZero[face])
 			{
-				GLMPRINTF(( ">-A- freeing surfZero #%d", face ));
-
-				Assert( m_surfZero[face]->m_device = m_device );
-				ULONG refc = m_surfZero[face]->Release();
+				Assert( m_surfZero[face]->m_device == m_device );
+				ULONG refc = m_surfZero[face]->Release( 0, "~IDirect3DCubeTexture9 public release (surfZero)");
 				if ( refc!=0 )
 				{
 					GLMPRINTF(( "-A- ~IDirect3DCubeTexture9 seeing non zero refcount on surfzero[%d] => %d ", face, refc ));
 				}
 				m_surfZero[face] = NULL;
-
-				GLMPRINTF(( "<-A- freeing surfZero #%d done", face ));
 			}
 		}
 		// leave m_device alone!
@@ -579,7 +646,11 @@ IDirect3DCubeTexture9::~IDirect3DCubeTexture9()
 
 HRESULT IDirect3DCubeTexture9::GetCubeMapSurface(D3DCUBEMAP_FACES FaceType,UINT Level,IDirect3DSurface9** ppCubeMapSurface)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	// we create and pass back a surface, and the client is on the hook to release it...
+
+	m_device->m_ObjectStats.m_nTotalSurfaces++;
 
 	IDirect3DSurface9 *surf = new IDirect3DSurface9;
 	surf->m_restype = (D3DRESOURCETYPE)0;	// 0 is special and means this 'surface' does not own its m_tex
@@ -603,7 +674,8 @@ HRESULT IDirect3DCubeTexture9::GetCubeMapSurface(D3DCUBEMAP_FACES FaceType,UINT 
 
 HRESULT IDirect3DCubeTexture9::GetLevelDesc(UINT Level,D3DSURFACE_DESC *pDesc)
 {
-	Assert (Level < m_tex->m_layout->m_mipCount);
+	GL_BATCH_PERF_CALL_TIMER;
+	Assert (Level < static_cast<uint>(m_tex->m_layout->m_mipCount));
 
 	D3DSURFACE_DESC result = m_descZero;
 	// then mutate it for the level of interest
@@ -621,12 +693,21 @@ HRESULT IDirect3DCubeTexture9::GetLevelDesc(UINT Level,D3DSURFACE_DESC *pDesc)
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
+#ifdef OSX
+
 #pragma mark ----- IDirect3DVolumeTexture9
 
-HRESULT IDirect3DDevice9::CreateVolumeTexture(UINT Width,UINT Height,UINT Depth,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DVolumeTexture9** ppVolumeTexture,VD3DHANDLE* pSharedHandle, char *debugLabel)
+#endif
+
+HRESULT IDirect3DDevice9::CreateVolumeTexture(UINT Width,UINT Height,UINT Depth,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DVolumeTexture9** ppVolumeTexture,VD3DHANDLE* pSharedHandle, char *pDebugLabel)
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF((">-A-  IDirect3DDevice9::CreateVolumeTexture"));
 	// set dxtex->m_restype to D3DRTYPE_VOLUMETEXTURE...
+
+	Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
+
+	m_ObjectStats.m_nTotalTextures++;
 
 	IDirect3DVolumeTexture9	*dxtex = new IDirect3DVolumeTexture9;
 	dxtex->m_restype = D3DRTYPE_VOLUMETEXTURE;
@@ -669,7 +750,7 @@ HRESULT IDirect3DDevice9::CreateVolumeTexture(UINT Width,UINT Height,UINT Depth,
 	uint knownUsageBits = (D3DUSAGE_AUTOGENMIPMAP | D3DUSAGE_RENDERTARGET | D3DUSAGE_DYNAMIC | D3DUSAGE_TEXTURE_SRGB);
 	if ( (Usage & knownUsageBits) != Usage )
 	{
-		Debugger();
+		DXABSTRACT_BREAK_ON_ERROR();
 	}
 	
 	if (Usage & D3DUSAGE_AUTOGENMIPMAP)
@@ -680,6 +761,8 @@ HRESULT IDirect3DDevice9::CreateVolumeTexture(UINT Width,UINT Height,UINT Depth,
 	if (Usage & D3DUSAGE_RENDERTARGET)
 	{
 		key.m_texFlags |= kGLMTexRenderable;
+		
+		m_ObjectStats.m_nTotalRenderTargets++;
 	}
 	
 	if (Usage & D3DUSAGE_DYNAMIC)
@@ -696,14 +779,16 @@ HRESULT IDirect3DDevice9::CreateVolumeTexture(UINT Width,UINT Height,UINT Depth,
 	key.m_ySize = Height;
 	key.m_zSize = Depth;
 	
-	CGLMTex *tex = m_ctx->NewTex( &key, debugLabel );
+	CGLMTex *tex = m_ctx->NewTex( &key, Levels, pDebugLabel );
 	if (!tex)
 	{
-		Debugger();
+		DXABSTRACT_BREAK_ON_ERROR();
 	}
 	dxtex->m_tex = tex;
 	
-	dxtex->m_srgbFlipCount = 0;
+	dxtex->m_tex->m_srgbFlipCount = 0;
+
+	m_ObjectStats.m_nTotalSurfaces++;
 
 	dxtex->m_surfZero = new IDirect3DSurface9;
 	dxtex->m_surfZero->m_restype = (D3DRESOURCETYPE)0;	// this is a ref to a tex, not the owner... 
@@ -727,6 +812,7 @@ HRESULT IDirect3DDevice9::CreateVolumeTexture(UINT Width,UINT Height,UINT Depth,
 
 IDirect3DVolumeTexture9::~IDirect3DVolumeTexture9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF((">-A-  ~IDirect3DVolumeTexture9"));
 
 	if (m_device)
@@ -738,13 +824,9 @@ IDirect3DVolumeTexture9::~IDirect3DVolumeTexture9()
 		
 		if (m_surfZero)
 		{
-			GLMPRINTF((">-A-  ~IDirect3DVolumeTexture9 freeing m_surfZero"));
-
-			ULONG refc = m_surfZero->Release();
+			ULONG refc = m_surfZero->Release( 0, "~IDirect3DVolumeTexture9 public release (surfZero)" ); (void)refc;
 			Assert( !refc );
 			m_surfZero = NULL;
-
-			GLMPRINTF(("<-A-  ~IDirect3DVolumeTexture9 freeing m_surfZero - done"));
 		}
 		// leave m_device alone!
 	}
@@ -754,6 +836,9 @@ IDirect3DVolumeTexture9::~IDirect3DVolumeTexture9()
 
 HRESULT IDirect3DVolumeTexture9::LockBox(UINT Level,D3DLOCKED_BOX* pLockedVolume,CONST D3DBOX* pBox,DWORD Flags)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+
 	GLMTexLockParams lockreq;
 	memset( &lockreq, 0, sizeof(lockreq) );
 	
@@ -783,6 +868,9 @@ HRESULT IDirect3DVolumeTexture9::LockBox(UINT Level,D3DLOCKED_BOX* pLockedVolume
 
 HRESULT IDirect3DVolumeTexture9::UnlockBox(UINT Level)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+
 	GLMTexLockParams lockreq;
 	memset( &lockreq, 0, sizeof(lockreq) );
 	
@@ -797,9 +885,12 @@ HRESULT IDirect3DVolumeTexture9::UnlockBox(UINT Level)
 
 HRESULT IDirect3DVolumeTexture9::GetLevelDesc( UINT Level, D3DVOLUME_DESC *pDesc )
 {
-	if (Level > m_tex->m_layout->m_mipCount)
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+
+	if (Level > static_cast<uint>(m_tex->m_layout->m_mipCount))
 	{
-		Debugger();
+		DXABSTRACT_BREAK_ON_ERROR();
 	}
 
 	D3DVOLUME_DESC result = m_volDescZero;
@@ -818,10 +909,17 @@ HRESULT IDirect3DVolumeTexture9::GetLevelDesc( UINT Level, D3DVOLUME_DESC *pDesc
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
+#ifdef OSX
+
 #pragma mark ----- IDirect3DSurface9
+
+#endif
 
 IDirect3DSurface9::~IDirect3DSurface9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+
 	// not much to do here, but good to verify that these things are being freed (and they are)
 	//GLMPRINTF(("-A-  ~IDirect3DSurface9 - signpost"));
 
@@ -837,6 +935,8 @@ IDirect3DSurface9::~IDirect3DSurface9()
 			if (m_tex)
 			{
 				GLMPRINTF(("-A- ~IDirect3DSurface9 deleted '%s' @ %08x (GLM %08x) %s",m_tex->m_layout->m_layoutSummary, this, m_tex, m_tex->m_debugLabel ? m_tex->m_debugLabel : "" ));
+
+				m_device->ReleasedCGLMTex( m_tex );
 
 				m_tex->m_ctx->DelTex( m_tex );
 				m_tex = NULL;
@@ -863,6 +963,8 @@ IDirect3DSurface9::~IDirect3DSurface9()
 
 HRESULT IDirect3DSurface9::LockRect(D3DLOCKED_RECT* pLockedRect,CONST RECT* pRect,DWORD Flags)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMTexLockParams lockreq;
 	memset( &lockreq, 0, sizeof(lockreq) );
 	
@@ -897,6 +999,8 @@ HRESULT IDirect3DSurface9::LockRect(D3DLOCKED_RECT* pLockedRect,CONST RECT* pRec
 
 HRESULT IDirect3DSurface9::UnlockRect()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMTexLockParams lockreq;
 	memset( &lockreq, 0, sizeof(lockreq) );
 	
@@ -911,6 +1015,8 @@ HRESULT IDirect3DSurface9::UnlockRect()
 
 HRESULT IDirect3DSurface9::GetDesc(D3DSURFACE_DESC *pDesc)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	*pDesc = m_desc;
 	return S_OK;
 }
@@ -919,59 +1025,51 @@ HRESULT IDirect3DSurface9::GetDesc(D3DSURFACE_DESC *pDesc)
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
 
+#ifdef OSX
+
 #pragma mark ----- IDirect3D9 -------------------------------------------------------
+
+#endif
 
 IDirect3D9::~IDirect3D9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF(("-A-  ~IDirect3D9 - signpost"));
 }
 
 UINT IDirect3D9::GetAdapterCount()
 {	
+	GL_BATCH_PERF_CALL_TIMER;
 	GLMgr::NewGLMgr();				// init GL manager
 
-	GLMDisplayDB *db = g_pLauncherMgr->GetDisplayDB();
+	GLMDisplayDB *db = GetDisplayDB();
 	int dxAdapterCount = db->GetFakeAdapterCount();
 
 	return dxAdapterCount;
 }
 
-HRESULT IDirect3D9::GetDeviceCaps(UINT Adapter,D3DDEVTYPE DeviceType,D3DCAPS9* pCaps)
+static void FillD3DCaps9( const GLMRendererInfoFields &glmRendererInfo, D3DCAPS9* pCaps )
 {
-	// Generally called from "CShaderDeviceMgrDx8::ComputeCapsFromD3D" in ShaderDeviceDX8.cpp
-
-	// "Adapter" is used to index amongst the set of fake-adapters maintained in the display DB
-	GLMDisplayDB *db = g_pLauncherMgr->GetDisplayDB();
-	int glmRendererIndex = -1;
-	int glmDisplayIndex = -1;
-	
-	GLMRendererInfoFields	glmRendererInfo;
-	GLMDisplayInfoFields	glmDisplayInfo;
-	
-	bool result = db->GetFakeAdapterInfo( Adapter, &glmRendererIndex, &glmDisplayIndex, &glmRendererInfo, &glmDisplayInfo );
-	Assert (!result);
-	// just leave glmRendererInfo filled out for subsequent code to look at as needed.
-	
 	// fill in the pCaps record for adapter... we zero most of it and just fill in the fields that we think the caller wants.
 	Q_memset( pCaps, 0, sizeof(*pCaps) );
-	
 
-    /* Device Info */
+
+	/* Device Info */
 	pCaps->DeviceType					=	D3DDEVTYPE_HAL;
 
-    /* Caps from DX7 Draw */
-    pCaps->Caps							=	0;									// does anyone look at this ?
-	
-    pCaps->Caps2						=	D3DCAPS2_DYNAMICTEXTURES;    
-    /* Cursor Caps */
-    pCaps->CursorCaps					=	0;									// nobody looks at this
+	/* Caps from DX7 Draw */
+	pCaps->Caps							=	0;									// does anyone look at this ?
 
-    /* 3D Device Caps */
-    pCaps->DevCaps						=	D3DDEVCAPS_HWTRANSFORMANDLIGHT;
+	pCaps->Caps2						=	D3DCAPS2_DYNAMICTEXTURES;    
+	/* Cursor Caps */
+	pCaps->CursorCaps					=	0;									// nobody looks at this
 
-    pCaps->TextureCaps					=	D3DPTEXTURECAPS_CUBEMAP | D3DPTEXTURECAPS_MIPCUBEMAP | D3DPTEXTURECAPS_NONPOW2CONDITIONAL | D3DPTEXTURECAPS_PROJECTED;
-											// D3DPTEXTURECAPS_NOPROJECTEDBUMPENV ?
-											// D3DPTEXTURECAPS_POW2 ? 
+	/* 3D Device Caps */
+	pCaps->DevCaps						=	D3DDEVCAPS_HWTRANSFORMANDLIGHT;
+
+	pCaps->TextureCaps					=	D3DPTEXTURECAPS_CUBEMAP | D3DPTEXTURECAPS_MIPCUBEMAP | D3DPTEXTURECAPS_NONPOW2CONDITIONAL | D3DPTEXTURECAPS_PROJECTED;
+	// D3DPTEXTURECAPS_NOPROJECTEDBUMPENV ?
+	// D3DPTEXTURECAPS_POW2 ? 
 	// caller looks at POT support like this:
 	//		pCaps->m_SupportsNonPow2Textures = 
 	//			( !( caps.TextureCaps & D3DPTEXTURECAPS_POW2 ) || 
@@ -979,35 +1077,35 @@ HRESULT IDirect3D9::GetDeviceCaps(UINT Adapter,D3DDEVTYPE DeviceType,D3DCAPS9* p
 	// so we should set D3DPTEXTURECAPS_NONPOW2CONDITIONAL bit ?
 
 
-    pCaps->PrimitiveMiscCaps			=	0;									//only the HDR setup looks at this for D3DPMISCCAPS_SEPARATEALPHABLEND.
-		// ? D3DPMISCCAPS_SEPARATEALPHABLEND 
-		// ? D3DPMISCCAPS_BLENDOP
-		// ? D3DPMISCCAPS_CLIPPLANESCALEDPOINTS
-		// ? D3DPMISCCAPS_CLIPTLVERTS D3DPMISCCAPS_COLORWRITEENABLE D3DPMISCCAPS_MASKZ D3DPMISCCAPS_TSSARGTEMP
-		
-		
-    pCaps->RasterCaps					=	D3DPRASTERCAPS_SCISSORTEST
-										|	D3DPRASTERCAPS_SLOPESCALEDEPTHBIAS	// ref'd in CShaderDeviceMgrDx8::ComputeCapsFromD3D
-										|	D3DPRASTERCAPS_DEPTHBIAS			// ref'd in CShaderDeviceMgrDx8::ComputeCapsFromD3D
-										;
-		
-    pCaps->TextureFilterCaps			=	D3DPTFILTERCAPS_MINFANISOTROPIC | D3DPTFILTERCAPS_MAGFANISOTROPIC;
-    
-    pCaps->MaxTextureWidth				=	4096;
+	pCaps->PrimitiveMiscCaps			=	0;									//only the HDR setup looks at this for D3DPMISCCAPS_SEPARATEALPHABLEND.
+	// ? D3DPMISCCAPS_SEPARATEALPHABLEND 
+	// ? D3DPMISCCAPS_BLENDOP
+	// ? D3DPMISCCAPS_CLIPPLANESCALEDPOINTS
+	// ? D3DPMISCCAPS_CLIPTLVERTS D3DPMISCCAPS_COLORWRITEENABLE D3DPMISCCAPS_MASKZ D3DPMISCCAPS_TSSARGTEMP
+
+
+	pCaps->RasterCaps					=	D3DPRASTERCAPS_SCISSORTEST
+		|	D3DPRASTERCAPS_SLOPESCALEDEPTHBIAS	// ref'd in CShaderDeviceMgrDx8::ComputeCapsFromD3D
+		|	D3DPRASTERCAPS_DEPTHBIAS			// ref'd in CShaderDeviceMgrDx8::ComputeCapsFromD3D
+		;
+
+	pCaps->TextureFilterCaps			=	D3DPTFILTERCAPS_MINFANISOTROPIC | D3DPTFILTERCAPS_MAGFANISOTROPIC;
+
+	pCaps->MaxTextureWidth				=	4096;
 	pCaps->MaxTextureHeight				=	4096;
-    pCaps->MaxVolumeExtent				=	1024;	//guesses
+	pCaps->MaxVolumeExtent				=	1024;	//guesses
 
-    pCaps->MaxTextureAspectRatio		=	0;		// imply no limit on AR
+	pCaps->MaxTextureAspectRatio		=	0;		// imply no limit on AR
 
-    pCaps->MaxAnisotropy				=	8;		//guess
-    
-    pCaps->TextureOpCaps				=	D3DTEXOPCAPS_ADD | D3DTEXOPCAPS_MODULATE2X;	//guess
-    DWORD   MaxTextureBlendStages;
-    DWORD   MaxSimultaneousTextures;
+	pCaps->MaxAnisotropy				=	glmRendererInfo.m_maxAniso;
+
+	pCaps->TextureOpCaps				=	D3DTEXOPCAPS_ADD | D3DTEXOPCAPS_MODULATE2X;	//guess
+	//DWORD   MaxTextureBlendStages;
+	//DWORD   MaxSimultaneousTextures;
 
 	pCaps->VertexProcessingCaps			=	D3DVTXPCAPS_TEXGEN_SPHEREMAP;
-	
-    pCaps->MaxActiveLights				=	8;		// guess
+
+	pCaps->MaxActiveLights				=	8;		// guess
 
 
 	// MaxUserClipPlanes.  A bit complicated..
@@ -1015,64 +1113,77 @@ HRESULT IDirect3D9::GetDeviceCaps(UINT Adapter,D3DDEVTYPE DeviceType,D3DCAPS9* p
 
 	// start it out set to '2'.
 	// turn it off, if we're in GLSL mode but do not have native clip plane capability.
-    pCaps->MaxUserClipPlanes			=	2;		// assume good news
-	
+	pCaps->MaxUserClipPlanes			=	2;		// assume good news
+
 	// is user asking for it to be off ?
-	if ( CommandLine()->CheckParm( "-nouserclip" ) )
+	if ( CommandLine()->CheckParm( "-nouserclip" ) ||
+         ( !glmRendererInfo.m_hasNativeClipVertexMode ) )
 	{
 		pCaps->MaxUserClipPlanes		=	0;
 	}
-	
-	g_bUseControlFlow = CommandLine()->CheckParm( "-glslcontrolflow" );
-	
-	// are we ARB mode and not forcing GLSL control flow mode?
-	if ( CommandLine()->CheckParm( "-arbmode" ) && !g_bUseControlFlow )
-	{
-		pCaps->MaxUserClipPlanes		=	0;
-	}
-	
-    
-    pCaps->MaxVertexBlendMatrices		=	0;		// see if anyone cares
-    pCaps->MaxVertexBlendMatrixIndex	=	0;		// see if anyone cares
 
-    pCaps->MaxPrimitiveCount			=	32768;	// guess
-    pCaps->MaxStreams					=	4;		// guess
+	pCaps->MaxVertexBlendMatrices		=	0;		// see if anyone cares
+	pCaps->MaxVertexBlendMatrixIndex	=	0;		// see if anyone cares
 
-    pCaps->VertexShaderVersion			=	0x200;	// model 2.0
-    pCaps->MaxVertexShaderConst			=	DXABSTRACT_VS_PARAM_SLOTS;	// number of vertex shader constant registers
+	pCaps->MaxPrimitiveCount			=	32768;	// guess
+	pCaps->MaxStreams					=	D3D_MAX_STREAMS;		// guess
 
-    pCaps->PixelShaderVersion			=	0x200;	// model 2.0
+	pCaps->VertexShaderVersion			=	0x200;	// Portal 2 ships shader model 2/2b
+	pCaps->MaxVertexShaderConst			=	DXABSTRACT_VS_PARAM_SLOTS;	// number of vertex shader constant registers
 
-    // Here are the DX9 specific ones
-    pCaps->DevCaps2						=	D3DDEVCAPS2_STREAMOFFSET;
-	
-    pCaps->PS20Caps.NumInstructionSlots	=	512;	// guess
+	pCaps->PixelShaderVersion			=	0x200;	// Portal 2 ships shader model 2/2b
+
+	// Here are the DX9 specific ones
+	pCaps->DevCaps2						=	D3DDEVCAPS2_STREAMOFFSET;
+
+	pCaps->PS20Caps.NumInstructionSlots	=	512;	// guess
 	// only examined once:
 	// pCaps->m_SupportsPixelShaders_2_b = ( ( caps.PixelShaderVersion & 0xffff ) >= 0x0200) && (caps.PS20Caps.NumInstructionSlots >= 512);
 	//pCaps->m_SupportsPixelShaders_2_b = 1;
-	
-	pCaps->NumSimultaneousRTs					=	1;         // Will be at least 1
-    pCaps->MaxVertexShader30InstructionSlots	=	0; 
-    pCaps->MaxPixelShader30InstructionSlots		=	0;
 
-	#if POSIX
-		pCaps->FakeSRGBWrite			=	!glmRendererInfo.m_hasGammaWrites;
-		pCaps->CanDoSRGBReadFromRTs		=	!glmRendererInfo.m_cantAttachSRGB;
-		pCaps->MixedSizeTargets			=	glmRendererInfo.m_hasMixedAttachmentSizes;
-	#endif
+	pCaps->NumSimultaneousRTs					=	1;         // Will be at least 1
+	pCaps->MaxVertexShader30InstructionSlots	=	0; 
+	pCaps->MaxPixelShader30InstructionSlots		=	0;
+
+#if DX_TO_GL_ABSTRACTION
+	pCaps->FakeSRGBWrite			=	!glmRendererInfo.m_hasGammaWrites;
+	pCaps->CanDoSRGBReadFromRTs		=	!glmRendererInfo.m_cantAttachSRGB;
+	pCaps->MixedSizeTargets			=	glmRendererInfo.m_hasMixedAttachmentSizes;
+#endif
+}
+
+HRESULT IDirect3D9::GetDeviceCaps(UINT Adapter, D3DDEVTYPE DeviceType, D3DCAPS9* pCaps)
+{
+	GL_BATCH_PERF_CALL_TIMER;
+	// Generally called from "CShaderDeviceMgrDx8::ComputeCapsFromD3D" in ShaderDeviceDX8.cpp
+
+	// "Adapter" is used to index amongst the set of fake-adapters maintained in the display DB
+	GLMDisplayDB *db = GetDisplayDB();
+	int glmRendererIndex = -1;
+	int glmDisplayIndex = -1;
+	
+	GLMRendererInfoFields	glmRendererInfo;
+	GLMDisplayInfoFields	glmDisplayInfo;
+	
+	bool result = db->GetFakeAdapterInfo( Adapter, &glmRendererIndex, &glmDisplayIndex, &glmRendererInfo, &glmDisplayInfo ); (void)result;
+	Assert (!result);
+	// just leave glmRendererInfo filled out for subsequent code to look at as needed.
+
+	FillD3DCaps9( glmRendererInfo, pCaps );
 
 	return S_OK;
 }
 
 HRESULT IDirect3D9::GetAdapterIdentifier( UINT Adapter, DWORD Flags, D3DADAPTER_IDENTIFIER9* pIdentifier )
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	// Generally called from "CShaderDeviceMgrDx8::ComputeCapsFromD3D" in ShaderDeviceDX8.cpp
 
 	Assert( Flags == D3DENUM_WHQL_LEVEL );	// we're not handling any other queries than this yet
 	
 	Q_memset( pIdentifier, 0, sizeof(*pIdentifier) );
 
-	GLMDisplayDB *db = g_pLauncherMgr->GetDisplayDB();
+	GLMDisplayDB *db = GetDisplayDB();
 	int glmRendererIndex = -1;
 	int glmDisplayIndex = -1;
 	
@@ -1080,19 +1191,40 @@ HRESULT IDirect3D9::GetAdapterIdentifier( UINT Adapter, DWORD Flags, D3DADAPTER_
 	GLMDisplayInfoFields	glmDisplayInfo;
 	
 	// the D3D "Adapter" number feeds the fake adapter index
-	bool result = db->GetFakeAdapterInfo( Adapter, &glmRendererIndex, &glmDisplayIndex, &glmRendererInfo, &glmDisplayInfo );
+	bool result = db->GetFakeAdapterInfo( Adapter, &glmRendererIndex, &glmDisplayIndex, &glmRendererInfo, &glmDisplayInfo ); (void)result;
 	Assert (!result);
 
-	Q_snprintf( pIdentifier->Driver, sizeof(pIdentifier->Driver), "OpenGL %s (%08x)",
-		GLMDecode( eGL_RENDERER, glmRendererInfo.m_rendererID & 0x00FFFF00 ),
-		glmRendererInfo.m_rendererID
-	);
-	
-	Q_snprintf( pIdentifier->Description, sizeof(pIdentifier->Description), "%s - %dx%d - %dMB VRAM",
-		GLMDecode( eGL_RENDERER, glmRendererInfo.m_rendererID & 0x00FFFF00 ),
-		glmDisplayInfo.m_displayPixelWidth, glmDisplayInfo.m_displayPixelHeight,
-		glmRendererInfo.m_vidMemory >> 20 );
-		
+#ifndef OSX
+	if( glmRendererInfo.m_rendererID )
+#endif
+    {
+		const char *pRenderer = GLMDecode( eGL_RENDERER, glmRendererInfo.m_rendererID & 0x00FFFF00 );
+
+		Q_snprintf( pIdentifier->Driver, sizeof(pIdentifier->Driver), "OpenGL %s (%08x)",
+			pRenderer, glmRendererInfo.m_rendererID	);
+
+		Q_snprintf( pIdentifier->Description, sizeof(pIdentifier->Description), "%s - %dx%d - %dMB VRAM",
+			pRenderer,
+			glmDisplayInfo.m_displayPixelWidth, glmDisplayInfo.m_displayPixelHeight,
+			glmRendererInfo.m_vidMemory >> 20 );
+	}
+#ifndef OSX
+	else
+	{
+		static CDynamicFunctionOpenGL< true, const GLubyte *( APIENTRY *)(GLenum name), const GLubyte * > glGetString( NULL, "glGetString" );
+
+		const char *pszStringVendor = ( const char * )glGetString( GL_VENDOR );		// NVIDIA Corporation
+		const char *pszStringRenderer = ( const char * )glGetString( GL_RENDERER );   // GeForce GTX 680/PCIe/SSE2
+		const char *pszStringVersion = ( const char * )glGetString( GL_VERSION );     // 4.2.0 NVIDIA 304.22
+
+		Q_snprintf( pIdentifier->Driver, sizeof( pIdentifier->Driver ), "OpenGL %s (%s)",
+			pszStringVendor, pszStringRenderer );
+		Q_snprintf( pIdentifier->Description, sizeof( pIdentifier->Description ), "%s (%s) %s - %dx%d",
+			pszStringVendor, pszStringRenderer, pszStringVersion,
+			glmDisplayInfo.m_displayPixelWidth, glmDisplayInfo.m_displayPixelHeight );
+	}
+#endif
+    
 	pIdentifier->VendorId				= glmRendererInfo.m_pciVendorID;	// 4318;
 	pIdentifier->DeviceId				= glmRendererInfo.m_pciDeviceID;	// 401;
 	pIdentifier->SubSysId				= 0;								// 3358668866;
@@ -1114,6 +1246,7 @@ HRESULT IDirect3D9::GetAdapterIdentifier( UINT Adapter, DWORD Flags, D3DADAPTER_
 
 HRESULT IDirect3D9::CheckDeviceFormat(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT AdapterFormat,DWORD Usage,D3DRESOURCETYPE RType,D3DFORMAT CheckFormat)
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	if (0)	// hush for now, less spew
 	{
 		GLMPRINTF(("-X- ** IDirect3D9::CheckDeviceFormat:  \n -- Adapter=%d || DeviceType=%4x:%s || AdapterFormat=%8x:%s\n -- RType       %8x: %s\n -- CheckFormat %8x: %s\n -- Usage       %8x: %s",
@@ -1130,18 +1263,19 @@ HRESULT IDirect3D9::CheckDeviceFormat(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORM
 	DWORD	knownUsageMask =	D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL | D3DUSAGE_DYNAMIC | D3DUSAGE_AUTOGENMIPMAP
 							|	D3DUSAGE_QUERY_SRGBREAD | D3DUSAGE_QUERY_FILTER | D3DUSAGE_QUERY_SRGBWRITE | D3DUSAGE_QUERY_POSTPIXELSHADER_BLENDING
 							|	D3DUSAGE_QUERY_VERTEXTEXTURE;
-	
+	(void)knownUsageMask;
+
 	//	FramebufferSRGB stuff.
 	//	basically a format is only allowed to have SRGB usage for writing, if you have the framebuffer SRGB extension.
 	//	so, check for that capability with GLM adapter db, and if it's not there, don't mark that bit as usable in any of our formats.
-	GLMDisplayDB *db = g_pLauncherMgr->GetDisplayDB();
+	GLMDisplayDB *db = GetDisplayDB();
 	int glmRendererIndex = -1;
 	int glmDisplayIndex = -1;
 	
 	GLMRendererInfoFields	glmRendererInfo;
 	GLMDisplayInfoFields	glmDisplayInfo;
 	
-	bool dbresult = db->GetFakeAdapterInfo( Adapter, &glmRendererIndex, &glmDisplayIndex, &glmRendererInfo, &glmDisplayInfo );
+	bool dbresult = db->GetFakeAdapterInfo( Adapter, &glmRendererIndex, &glmDisplayIndex, &glmRendererInfo, &glmDisplayInfo ); (void)dbresult;
 	Assert (!dbresult);
 
 	Assert ((Usage & knownUsageMask) == Usage);
@@ -1165,6 +1299,14 @@ HRESULT IDirect3D9::CheckDeviceFormat(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORM
 						break;
 
 						case D3DFMT_A8R8G8B8:		legalUsage	=	D3DUSAGE_DYNAMIC | D3DUSAGE_AUTOGENMIPMAP | D3DUSAGE_QUERY_FILTER;
+													legalUsage |=	D3DUSAGE_RENDERTARGET | D3DUSAGE_QUERY_SRGBREAD | D3DUSAGE_QUERY_SRGBWRITE | D3DUSAGE_QUERY_POSTPIXELSHADER_BLENDING;
+						break;
+
+						case D3DFMT_A2R10G10B10:	legalUsage	=	D3DUSAGE_DYNAMIC | D3DUSAGE_AUTOGENMIPMAP | D3DUSAGE_QUERY_FILTER;
+													legalUsage |=	D3DUSAGE_RENDERTARGET | D3DUSAGE_QUERY_SRGBREAD | D3DUSAGE_QUERY_SRGBWRITE | D3DUSAGE_QUERY_POSTPIXELSHADER_BLENDING;
+						break;
+
+						case D3DFMT_A2B10G10R10:	legalUsage	=	D3DUSAGE_DYNAMIC | D3DUSAGE_AUTOGENMIPMAP | D3DUSAGE_QUERY_FILTER;
 													legalUsage |=	D3DUSAGE_RENDERTARGET | D3DUSAGE_QUERY_SRGBREAD | D3DUSAGE_QUERY_SRGBWRITE | D3DUSAGE_QUERY_POSTPIXELSHADER_BLENDING;
 						break;
 
@@ -1275,13 +1417,14 @@ HRESULT IDirect3D9::CheckDeviceFormat(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORM
 					else
 					{
 						DWORD unsatBits = Usage & (~legalUsage);	// clear the bits of the req that were legal, leaving the illegal ones
+						unsatBits;
 						GLMPRINTF(( "-X- --> NOT OK: flags %8x:%s", unsatBits,GLMDecodeMask( eD3D_USAGE, unsatBits ) ));
 						result = D3DERR_NOTAVAILABLE;
 					}
 				break;				
 				
 				case	D3DRTYPE_SURFACE:
-					switch( CheckFormat )
+					switch( static_cast<uint>(CheckFormat) )
 					{
 						case	0x434f5441:
 						case	0x41415353:
@@ -1296,10 +1439,6 @@ HRESULT IDirect3D9::CheckDeviceFormat(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORM
 							
 						case	D3DFMT_D24S8:
 							result = S_OK;
-						break;
-					        default:
-						  Assert(!"Unknown surface type");
-						  result = D3DERR_NOTAVAILABLE;
 						break;
 						//** IDirect3D9::CheckDeviceFormat  adapter=0, DeviceType=   1:D3DDEVTYPE_HAL, AdapterFormat=       5:D3DFMT_X8R8G8B8, RType=   1:D3DRTYPE_SURFACE, CheckFormat=434f5441:UNKNOWN
 						//** IDirect3D9::CheckDeviceFormat  adapter=0, DeviceType=   1:D3DDEVTYPE_HAL, AdapterFormat=       5:D3DFMT_X8R8G8B8, RType=   1:D3DRTYPE_SURFACE, CheckFormat=41415353:UNKNOWN
@@ -1326,11 +1465,12 @@ HRESULT IDirect3D9::CheckDeviceFormat(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORM
 
 UINT IDirect3D9::GetAdapterModeCount(UINT Adapter,D3DFORMAT Format)
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF(( "-X- IDirect3D9::GetAdapterModeCount: Adapter=%d || Format=%8x:%s", Adapter, Format, GLMDecode(eD3D_FORMAT, Format) ));
 
 	uint modeCount=0;
 	
-	GLMDisplayDB *db = g_pLauncherMgr->GetDisplayDB();
+	GLMDisplayDB *db = GetDisplayDB();
 	int glmRendererIndex = -1;
 	int glmDisplayIndex = -1;
 	
@@ -1338,7 +1478,7 @@ UINT IDirect3D9::GetAdapterModeCount(UINT Adapter,D3DFORMAT Format)
 	GLMDisplayInfoFields	glmDisplayInfo;
 	
 	// the D3D "Adapter" number feeds the fake adapter index
-	bool result = db->GetFakeAdapterInfo( Adapter, &glmRendererIndex, &glmDisplayIndex, &glmRendererInfo, &glmDisplayInfo );
+	bool result = db->GetFakeAdapterInfo( Adapter, &glmRendererIndex, &glmDisplayIndex, &glmRendererInfo, &glmDisplayInfo ); (void)result;
 	Assert (!result);
 
 	modeCount = db->GetModeCount( glmRendererIndex, glmDisplayIndex );
@@ -1349,11 +1489,12 @@ UINT IDirect3D9::GetAdapterModeCount(UINT Adapter,D3DFORMAT Format)
 
 HRESULT IDirect3D9::EnumAdapterModes(UINT Adapter,D3DFORMAT Format,UINT Mode,D3DDISPLAYMODE* pMode)
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF(( "-X- IDirect3D9::EnumAdapterModes:    Adapter=%d || Format=%8x:%s || Mode=%d", Adapter, Format, GLMDecode(eD3D_FORMAT, Format), Mode ));
 
 	Assert(Format==D3DFMT_X8R8G8B8);
 
-	GLMDisplayDB *db = g_pLauncherMgr->GetDisplayDB();
+	GLMDisplayDB *db = GetDisplayDB();
 	
 	int glmRendererIndex = -1;
 	int glmDisplayIndex = -1;
@@ -1382,6 +1523,7 @@ HRESULT IDirect3D9::EnumAdapterModes(UINT Adapter,D3DFORMAT Format,UINT Mode,D3D
 
 HRESULT IDirect3D9::CheckDeviceType(UINT Adapter,D3DDEVTYPE DevType,D3DFORMAT AdapterFormat,D3DFORMAT BackBufferFormat,BOOL bWindowed)
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	//FIXME: we just say "OK" on any query
 
 	GLMPRINTF(( "-X- IDirect3D9::CheckDeviceType:    Adapter=%d || DevType=%d:%s || AdapterFormat=%d:%s || BackBufferFormat=%d:%s || bWindowed=%d",
@@ -1396,10 +1538,11 @@ HRESULT IDirect3D9::CheckDeviceType(UINT Adapter,D3DDEVTYPE DevType,D3DFORMAT Ad
 
 HRESULT IDirect3D9::GetAdapterDisplayMode(UINT Adapter,D3DDISPLAYMODE* pMode)
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	// asking what the current mode is
 	GLMPRINTF(("-X- IDirect3D9::GetAdapterDisplayMode: Adapter=%d", Adapter ));
 
-	GLMDisplayDB *db = g_pLauncherMgr->GetDisplayDB();
+	GLMDisplayDB *db = GetDisplayDB();
 
 	int glmRendererIndex = -1;
 	int glmDisplayIndex = -1;
@@ -1429,6 +1572,7 @@ HRESULT IDirect3D9::GetAdapterDisplayMode(UINT Adapter,D3DDISPLAYMODE* pMode)
 
 HRESULT IDirect3D9::CheckDepthStencilMatch(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT AdapterFormat,D3DFORMAT RenderTargetFormat,D3DFORMAT DepthStencilFormat)
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF(("-X- IDirect3D9::CheckDepthStencilMatch:    Adapter=%d || DevType=%d:%s || AdapterFormat=%d:%s || RenderTargetFormat=%d:%s || DepthStencilFormat=%d:%s",
 		Adapter,
 		DeviceType, GLMDecode(eD3D_DEVTYPE,DeviceType),
@@ -1439,7 +1583,7 @@ HRESULT IDirect3D9::CheckDepthStencilMatch(UINT Adapter,D3DDEVTYPE DeviceType,D3
 	// one known request looks like this:
 	// AdapterFormat=5:D3DFMT_X8R8G8B8 || RenderTargetFormat=3:D3DFMT_A8R8G8B8 || DepthStencilFormat=2:D3DFMT_D24S8
 	
-	// return S_OK for that one combo, Debugger() on anything else
+	// return S_OK for that one combo, DXABSTRACT_BREAK_ON_ERROR() on anything else
 	HRESULT result = D3DERR_NOTAVAILABLE;	// failure
 	
 	switch( AdapterFormat )
@@ -1461,14 +1605,15 @@ HRESULT IDirect3D9::CheckDepthStencilMatch(UINT Adapter,D3DDEVTYPE DeviceType,D3
 
 HRESULT IDirect3D9::CheckDeviceMultiSampleType( UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT SurfaceFormat,BOOL Windowed,D3DMULTISAMPLE_TYPE MultiSampleType,DWORD* pQualityLevels )
 {
-	GLMDisplayDB *db = g_pLauncherMgr->GetDisplayDB();
+	GL_BATCH_PERF_CALL_TIMER;
+	GLMDisplayDB *db = GetDisplayDB();
 
 	int glmRendererIndex = -1;
 	int glmDisplayIndex = -1;
 	
 	GLMRendererInfoFields		glmRendererInfo;
 	GLMDisplayInfoFields		glmDisplayInfo;
-	GLMDisplayModeInfoFields	glmModeInfo;
+	//GLMDisplayModeInfoFields	glmModeInfo;
 	
 	// the D3D "Adapter" number feeds the fake adapter index
 	bool result = db->GetFakeAdapterInfo( Adapter, &glmRendererIndex, &glmDisplayIndex, &glmRendererInfo, &glmDisplayInfo );
@@ -1532,6 +1677,21 @@ HRESULT IDirect3D9::CheckDeviceMultiSampleType( UINT Adapter,D3DDEVTYPE DeviceTy
 
 HRESULT IDirect3D9::CreateDevice(UINT Adapter,D3DDEVTYPE DeviceType,VD3DHWND hFocusWindow,DWORD BehaviorFlags,D3DPRESENT_PARAMETERS* pPresentationParameters,IDirect3DDevice9** ppReturnedDeviceInterface)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+
+#if GLMDEBUG
+	Plat_DebugString( "WARNING: GLMEBUG is 1, perf. is going to be low!");
+	Warning( "WARNING: GLMEBUG is 1, perf. is going to be low!");
+#endif
+#if !TOGL_SUPPORT_NULL_DEVICE	
+	if (DeviceType == D3DDEVTYPE_NULLREF)
+	{
+		Error("Must define TOGL_SUPPORT_NULL_DEVICE	to use the NULL device");
+		DebuggerBreak();
+		return E_FAIL;
+	}
+#endif
+	
 	// constrain these inputs for the time being
 	// BackBufferFormat			-> A8R8G8B8
 	// BackBufferCount			-> 1;
@@ -1547,20 +1707,20 @@ HRESULT IDirect3D9::CreateDevice(UINT Adapter,D3DDEVTYPE DeviceType,VD3DHWND hFo
 	// relax this check for now
 	//if (pPresentationParameters->BackBufferFormat != D3DFMT_A8R8G8B8)
 	//{
-	//	Debugger();
+	//	DXABSTRACT_BREAK_ON_ERROR();
 	//	result = -1;
 	//}
 	
 	//rbarris 24Aug10 - relaxing this check - we don't care if the game asks for two backbuffers, it's moot
 	//if ( pPresentationParameters->BackBufferCount != 1 )
 	//{
-	//	Debugger();
+	//	DXABSTRACT_BREAK_ON_ERROR();
 	//	result = D3DERR_NOTAVAILABLE;
 	//}
 		
 	if ( pPresentationParameters->AutoDepthStencilFormat != D3DFMT_D24S8 )
 	{
-		Debugger();
+		DXABSTRACT_BREAK_ON_ERROR();
 		result = D3DERR_NOTAVAILABLE;
 	}
 
@@ -1586,22 +1746,38 @@ HRESULT IDirect3D9::CreateDevice(UINT Adapter,D3DDEVTYPE DeviceType,VD3DHWND hFo
 		{
 			*ppReturnedDeviceInterface = dev;
 		}
+		
+		g_bNullD3DDevice = ( DeviceType == D3DDEVTYPE_NULLREF );
 	}
 	return result;
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
+#ifdef OSX
+
 #pragma mark ----- IDirect3DQuery9
+
+#endif
 
 HRESULT IDirect3DQuery9::Issue(DWORD dwIssueFlags)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	Assert( m_device->m_nValidMarker == D3D_DEVICE_VALID_MARKER );
 	// Flags field for Issue
 	//	#define D3DISSUE_END (1 << 0) // Tells the runtime to issue the end of a query, changing it's state to "non-signaled".
 	//	#define D3DISSUE_BEGIN (1 << 1) // Tells the runtime to issue the beginng of a query.
-	
+
+	// Make sure calling thread owns the GL context.
+	Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
+		
 	if (dwIssueFlags & D3DISSUE_BEGIN)
 	{
+		m_nIssueStartThreadID = ThreadGetCurrentId();
+		m_nIssueStartDrawCallIndex = g_nTotalDrawsOrClears;
+		m_nIssueStartFrameIndex = m_ctx->m_nCurFrame;
+		m_nIssueStartQueryCreationCounter = CGLMQuery::s_nTotalOcclusionQueryCreatesOrDeletes;
+						
 		switch( m_type )
 		{
 			case	D3DQUERYTYPE_OCCLUSION:
@@ -1616,6 +1792,11 @@ HRESULT IDirect3DQuery9::Issue(DWORD dwIssueFlags)
 	
 	if (dwIssueFlags & D3DISSUE_END)
 	{
+		m_nIssueEndThreadID = ThreadGetCurrentId();
+		m_nIssueEndDrawCallIndex = g_nTotalDrawsOrClears;
+		m_nIssueEndFrameIndex = m_ctx->m_nCurFrame;
+		m_nIssueEndQueryCreationCounter = CGLMQuery::s_nTotalOcclusionQueryCreatesOrDeletes;
+		
 		switch( m_type )
 		{
 			case	D3DQUERYTYPE_OCCLUSION:
@@ -1623,6 +1804,11 @@ HRESULT IDirect3DQuery9::Issue(DWORD dwIssueFlags)
 			break;
 			
 			case	D3DQUERYTYPE_EVENT:
+				m_nIssueStartThreadID = m_nIssueEndThreadID;
+				m_nIssueStartDrawCallIndex = m_nIssueEndDrawCallIndex;
+				m_nIssueStartFrameIndex = m_nIssueEndFrameIndex;
+				m_nIssueStartQueryCreationCounter = m_nIssueEndQueryCreationCounter;
+				
 				// End is very weird with respect to Events (fences).
 				// DX9 docs say to use End to put the fence in the stream.  So we map End to GLM's Start.
 				// http://msdn.microsoft.com/en-us/library/ee422167(VS.85).aspx
@@ -1635,8 +1821,25 @@ HRESULT IDirect3DQuery9::Issue(DWORD dwIssueFlags)
 
 HRESULT IDirect3DQuery9::GetData(void* pData,DWORD dwSize,DWORD dwGetDataFlags)
 {
-	HRESULT	result = -1;
-	
+	GL_BATCH_PERF_CALL_TIMER;
+	Assert( m_device->m_nValidMarker == D3D_DEVICE_VALID_MARKER );
+	HRESULT	result = S_FALSE ;
+	DWORD nCurThreadId = ThreadGetCurrentId();
+
+	// Make sure calling thread owns the GL context.
+	Assert( m_ctx->m_nCurOwnerThreadId == nCurThreadId );
+	if ( pData )
+	{
+		*(uint*)pData = 0;
+	}
+
+	if ( !m_query->IsStarted() || !m_query->IsStopped() ) 
+	{
+		Assert(!"Can't GetData before issue/start/stop");
+		printf("\n** IDirect3DQuery9::GetData: can't GetData before issue/start/stop");
+		return S_FALSE;
+	}
+					
 	// GetData is not always called with the flush bit.
 		
 	// if an answer is not yet available - return S_FALSE.
@@ -1645,74 +1848,109 @@ HRESULT IDirect3DQuery9::GetData(void* pData,DWORD dwSize,DWORD dwGetDataFlags)
 	bool flush = (dwGetDataFlags & D3DGETDATA_FLUSH) != 0;	// aka spin until done
 
 	// hmmm both of these paths are the same, maybe we could fold them up
-	if ( !m_query->IsStarted() )
-	{
-		Assert(!"Can't GetData before issue/start");
-		printf("\n** IDirect3DQuery9::GetData: can't GetData before issue/start");
-		result = -1;
-	}
-	else if ( !m_query->IsStopped() )
-	{
-		Assert(!"Can't GetData before issue-end/stop");
-		printf("\n** IDirect3DQuery9::GetData: can't GetData before issue-end/stop");
-		result = -1;
-	}
-	else
-	{
+		if ( m_type == D3DQUERYTYPE_OCCLUSION )
+		{
+			// Detect cases that are actually just not supported with the way we're using GL queries. (For example, beginning a query, then creating/deleting any query, the ending the same query is not supported.)
+			// Also extra paranoid to detect/work around various NV/AMD driver issues.
+			if ( ( ( m_nIssueStartThreadID != nCurThreadId ) || ( m_nIssueEndThreadID != nCurThreadId ) ) ||
+				 ( m_nIssueStartDrawCallIndex == m_nIssueEndDrawCallIndex ) || ( m_nIssueStartFrameIndex != m_nIssueEndFrameIndex ) ||
+				 ( m_nIssueStartQueryCreationCounter != m_nIssueEndQueryCreationCounter ) )
+			{
+				// The thread Issue() was called on differs from GetData() - NV's driver doesn't like this, not sure about AMD. Just fake the results if a flush is requested.
+				// There are various ways to properly handle this scenario, but in practice it only seems to occur in non-critical times (during shutdown or when mat_queue_mode is changed in L4D2).
+				if ( flush )
+				{
+					gGL->glFlush();
+				}
+
+#if 0
+				if ( ( m_nIssueStartThreadID != nCurThreadId ) || ( m_nIssueEndThreadID != nCurThreadId ) )
+				{
+					GLMDebugPrintf( "IDirect3DQuery9::GetData: GetData() called from different thread verses the issueing thread()!\n" );
+				}
+#endif
+				if ( m_nIssueStartQueryCreationCounter != m_nIssueEndQueryCreationCounter )
+				{
+					GLMDebugPrintf( "IDirect3DQuery9::GetData: One or more queries have been created or released while this query was still issued! This scenario is not supported in GL.\n");
+				}
+
+				// Return with a non-standard error code, so the caller has a chance to do something halfway intelligent.
+				return D3DERR_NOTAVAILABLE;
+			}
+		}
+		
 		switch( m_type )
 		{
 			case	D3DQUERYTYPE_OCCLUSION:
 			{
-				// expectation - caller already did an issue begin (start) and an issue end (stop).
-				// we can probe using IsDone.
-				if (flush && (!m_ctx->Caps().m_hasPerfPackage1) )
+				
+			if ( flush )
 				{
-					gGL->glFlush();
-				}
-				do
-				{
-					done = m_query->IsDone();
-					if (done)
-					{
-						uint oqValue = 0;				// or we could just pass pData directly to Complete...
-						m_query->Complete(&oqValue);
-						if (pData)
+				uint oqValue = 0;
+					CFastTimer tm;
+					tm.Start();
+										
+
+						// Is this flush actually necessary? According to the extension it's not.
+						// It doesn't seem to matter if this is a glFlush() or glFinish() with NVidia's driver (tested in MT mode - not sure if it matters), it still can take several calls to IsDone() before we can stop waiting for the query results.
+						// On AMD, this flush logic fails during shutdown (the query results never become available) - tried a bunch of experiments and checks with no luck.
+																						
+				m_query->Complete(&oqValue);
+
+											
+				double flTotalTime = tm.GetDurationInProgress().GetSeconds() * 1000.0f;
+				if ( flTotalTime > .5f )
 						{
-							*(uint*)pData = oqValue;
-						}					
-						result = S_OK;
-					}
-					else
-					{
-						result = S_FALSE;
-					}
-				}	while( flush && (!done) );
-			}
-			break;
-
-			case	D3DQUERYTYPE_EVENT:
-			{
-				// expectation - caller already did an issue end (for fence => start) but has not done anything that would call Stop.
-				// that's ok because Stop is a no-op for fences.
-				if (flush && (!m_ctx->Caps().m_hasPerfPackage1) )
+							// Give up - something silly has obviously gone wrong in the driver, lying is better than stalling potentially forever.
+							// This occurs on AMD (single threaded driver) during shutdown, not sure why yet. It has nothing to do with threading. It may have to do with releasing queries or other objects.
+							// We must return a result otherwise the app itself could hang, waiting infinitely.
+							//Assert( 0 );
+					GLMPRINTF(( "IDirect3DQuery9::GetData(): Occlusion query flush took %3.3fms!\n", flTotalTime ));
+						}
+				if (pData)
 				{
-					gGL->glFlush();
+					*(uint*)pData = oqValue;
+					}
+				result = S_OK;
 				}
-
+			else
+			{
 				done = m_query->IsDone();
 				if (done)
 				{
-					m_query->Complete(NULL);	// this will block on pre-SLGU
-					*(uint*)pData = 0;
+					uint oqValue = 0;				// or we could just pass pData directly to Complete...
+					m_query->Complete(&oqValue);
+					if (pData)
+					{
+						*(uint*)pData = oqValue;
+					}					
 					result = S_OK;
 				}
 				else
 				{
 					result = S_FALSE;
+					Assert( !flush );
+				}
 				}
 			}
 			break;
-		}
+
+			case	D3DQUERYTYPE_EVENT:
+			{
+				done = m_query->IsDone();
+				if ( ( done ) || ( flush ) )
+				{
+					m_query->Complete(NULL);	// this will block on pre-SLGU
+					
+					result = S_OK;
+				}
+				else
+				{
+					result = S_FALSE;
+					Assert( !flush );
+				}
+			}
+			break;
 	}
 
 	return result;
@@ -1720,12 +1958,20 @@ HRESULT IDirect3DQuery9::GetData(void* pData,DWORD dwSize,DWORD dwGetDataFlags)
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
+#ifdef OSX
+
 #pragma mark ----- IDirect3DVertexBuffer9
+
+#endif
 
 HRESULT IDirect3DDevice9::CreateVertexBuffer(UINT Length,DWORD Usage,DWORD FVF,D3DPOOL Pool,IDirect3DVertexBuffer9** ppVertexBuffer,VD3DHANDLE* pSharedHandle)
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF(( ">-A- IDirect3DDevice9::CreateVertexBuffer" ));
+	Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
 	
+	m_ObjectStats.m_nTotalVertexBuffers++;
+
 	IDirect3DVertexBuffer9 *newbuff = new IDirect3DVertexBuffer9;
 	
 	newbuff->m_device = this;
@@ -1756,6 +2002,8 @@ HRESULT IDirect3DDevice9::CreateVertexBuffer(UINT Length,DWORD Usage,DWORD FVF,D
 
 IDirect3DVertexBuffer9::~IDirect3DVertexBuffer9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DVertexBuffer9" ));
 	
 	if (m_device)
@@ -1777,47 +2025,66 @@ IDirect3DVertexBuffer9::~IDirect3DVertexBuffer9()
 
 HRESULT IDirect3DVertexBuffer9::Lock(UINT OffsetToLock,UINT SizeToLock,void** ppbData,DWORD Flags)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+	tmZoneFiltered( TELEMETRY_LEVEL2, 25, TMZF_NONE, "VB Lock" );
+
 	// FIXME would be good to have "can't lock twice" logic
 
 	Assert( !(Flags & D3DLOCK_READONLY) );	// not impl'd
 //	Assert( !(Flags & D3DLOCK_NOSYSLOCK) );	// not impl'd - it triggers though
 	
 	GLMBuffLockParams lockreq;
-	lockreq.m_offset		= OffsetToLock;
-	lockreq.m_size			= SizeToLock;
-	lockreq.m_nonblocking	= (Flags & D3DLOCK_NOOVERWRITE) != 0;
-	lockreq.m_discard		= (Flags & D3DLOCK_DISCARD) != 0;
-		
+	lockreq.m_nOffset		= OffsetToLock;
+	lockreq.m_nSize			= SizeToLock;
+	lockreq.m_bNoOverwrite	= (Flags & D3DLOCK_NOOVERWRITE) != 0;
+	lockreq.m_bDiscard		= (Flags & D3DLOCK_DISCARD) != 0;
+			
 	m_vtxBuffer->Lock( &lockreq, (char**)ppbData );
 
-	GLMPRINTF(("-X- IDirect3DDevice9::Lock on D3D buf %p (GL name %d) offset %d, size %d => address %p", this, this->m_vtxBuffer->m_name, OffsetToLock, SizeToLock, *ppbData));
+	GLMPRINTF(("-X- IDirect3DDevice9::Lock on D3D buf %p (GL name %d) offset %d, size %d => address %p", this, this->m_vtxBuffer->m_nHandle, OffsetToLock, SizeToLock, *ppbData));
 	return S_OK;
 }
 
 HRESULT IDirect3DVertexBuffer9::Unlock()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+	
+	tmZoneFiltered( TELEMETRY_LEVEL2, 25, TMZF_NONE, "VB Unlock" );
+
 	m_vtxBuffer->Unlock();
 	return S_OK;
 }
 
-HRESULT IDirect3DVertexBuffer9::UnlockActualSize( uint nActualSize, const void *pActualData )
+void IDirect3DVertexBuffer9::UnlockActualSize( uint nActualSize, const void *pActualData )
 {
-	m_vtxBuffer->Unlock();
-	return S_OK;
-}
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+	tmZoneFiltered( TELEMETRY_LEVEL2, 25, TMZF_NONE, "VB UnlockActualSize" );
 
+	m_vtxBuffer->Unlock( nActualSize, pActualData );
+}
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
 
+#ifdef OSX
+
 #pragma mark ----- IDirect3DIndexBuffer9
+
+#endif
 
 HRESULT IDirect3DDevice9::CreateIndexBuffer(UINT Length,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DIndexBuffer9** ppIndexBuffer,VD3DHANDLE* pSharedHandle)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	GLMPRINTF(( ">-A- IDirect3DDevice9::CreateIndexBuffer" ));
 
 	// it is important to save all the create info, since GetDesc could get called later to query it
 	
+	m_ObjectStats.m_nTotalIndexBuffers++;
+
 	IDirect3DIndexBuffer9 *newbuff = new IDirect3DIndexBuffer9;
 
 	newbuff->m_device = this;
@@ -1841,7 +2108,7 @@ HRESULT IDirect3DDevice9::CreateIndexBuffer(UINT Length,DWORD Usage,D3DFORMAT Fo
 	newbuff->m_idxDesc.Usage	= Usage;
 	newbuff->m_idxDesc.Pool		= Pool;
 	newbuff->m_idxDesc.Size		= Length;
-
+		
 	*ppIndexBuffer = newbuff;
 
 	GLMPRINTF(( "<-A- IDirect3DDevice9::CreateIndexBuffer" ));
@@ -1851,6 +2118,8 @@ HRESULT IDirect3DDevice9::CreateIndexBuffer(UINT Length,DWORD Usage,D3DFORMAT Fo
 
 IDirect3DIndexBuffer9::~IDirect3DIndexBuffer9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DIndexBuffer9" ));
 	
 	if (m_device)
@@ -1875,14 +2144,18 @@ IDirect3DIndexBuffer9::~IDirect3DIndexBuffer9()
 
 HRESULT IDirect3DIndexBuffer9::Lock(UINT OffsetToLock,UINT SizeToLock,void** ppbData,DWORD Flags)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	// FIXME would be good to have "can't lock twice" logic
+
+	tmZoneFiltered( TELEMETRY_LEVEL2, 25, TMZF_NONE, "IB Lock" );
 	
 	GLMBuffLockParams lockreq;
-	lockreq.m_offset		= OffsetToLock;
-	lockreq.m_size			= SizeToLock;
-	lockreq.m_nonblocking	= (Flags & D3DLOCK_NOOVERWRITE) != 0;
-	lockreq.m_discard		= (Flags & D3DLOCK_DISCARD) != 0;
-
+	lockreq.m_nOffset		= OffsetToLock;
+	lockreq.m_nSize			= SizeToLock;
+	lockreq.m_bNoOverwrite	= ( Flags & D3DLOCK_NOOVERWRITE ) != 0;
+	lockreq.m_bDiscard		= ( Flags & D3DLOCK_DISCARD ) != 0;
+	
 	m_idxBuffer->Lock( &lockreq, (char**)ppbData );
 
 	return S_OK;
@@ -1890,21 +2163,29 @@ HRESULT IDirect3DIndexBuffer9::Lock(UINT OffsetToLock,UINT SizeToLock,void** ppb
 
 HRESULT IDirect3DIndexBuffer9::Unlock()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+
+	tmZoneFiltered( TELEMETRY_LEVEL2, 25, TMZF_NONE, "IB Unlock" );
+
 	m_idxBuffer->Unlock();
 
 	return S_OK;
 }
 
-HRESULT IDirect3DIndexBuffer9::UnlockActualSize( uint nActualSize, const void *pActualData )
-{
-	m_idxBuffer->Unlock();
+void IDirect3DIndexBuffer9::UnlockActualSize( uint nActualSize, const void *pActualData )
+{ 
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+	tmZoneFiltered( TELEMETRY_LEVEL2, 25, TMZF_NONE, "IB UnlockActualSize" );
 
-	return S_OK;
+	m_idxBuffer->Unlock( nActualSize, pActualData );
 }
-
 
 HRESULT IDirect3DIndexBuffer9::GetDesc(D3DINDEXBUFFER_DESC *pDesc)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	*pDesc = m_idxDesc;
 	return S_OK;
 }
@@ -1912,7 +2193,11 @@ HRESULT IDirect3DIndexBuffer9::GetDesc(D3DINDEXBUFFER_DESC *pDesc)
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
+#ifdef OSX
+
 #pragma mark ----- IDirect3DDevice9 -------------------------------------------------
+
+#endif
 
 void	ConvertPresentationParamsToGLMDisplayParams( D3DPRESENT_PARAMETERS *d3dp, GLMDisplayParams *gldp )
 {
@@ -1942,7 +2227,7 @@ void	ConvertPresentationParamsToGLMDisplayParams( D3DPRESENT_PARAMETERS *d3dp, G
 	gldp->m_backBufferFormat			=	d3dp->BackBufferFormat;
 	gldp->m_multiSampleCount			=	d3dp->MultiSampleType;	// it's a count really
 
-	gldp->m_enableAutoDepthStencil		=	d3dp->EnableAutoDepthStencil;
+	gldp->m_enableAutoDepthStencil		=	d3dp->EnableAutoDepthStencil != 0;
 	gldp->m_autoDepthStencilFormat		=	d3dp->AutoDepthStencilFormat;
 
 	gldp->m_fsRefreshHz					=	d3dp->FullScreen_RefreshRateInHz;
@@ -1955,31 +2240,57 @@ void	ConvertPresentationParamsToGLMDisplayParams( D3DPRESENT_PARAMETERS *d3dp, G
 	//	DWORD               Flags;
 }
 
+void	UnpackD3DRSITable( void );
+
 HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 {
+	g_pD3D_Device = this;
+
+	GLMDebugPrintf( "IDirect3DDevice9::Create: BackBufWidth: %u, BackBufHeight: %u, D3DFMT: %u, BackBufCount: %u, MultisampleType: %u, MultisampleQuality: %u\n",
+		params->m_presentationParameters.BackBufferWidth,
+		params->m_presentationParameters.BackBufferHeight,
+		params->m_presentationParameters.BackBufferFormat,
+		params->m_presentationParameters.BackBufferCount,
+		params->m_presentationParameters.MultiSampleType,
+		params->m_presentationParameters.MultiSampleQuality );
+		
+	UnpackD3DRSITable();
+	
+	m_ObjectStats.clear();
+	m_PrevObjectStats.clear();
+	
+#if GL_BATCH_PERF_ANALYSIS && GL_BATCH_PERF_ANALYSIS_WRITE_PNGS
+	m_pBatch_vis_bitmap = NULL;
+#endif
+
+	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF((">-X-IDirect3DDevice9::Create"));
 	HRESULT result = S_OK;
-	
+				
 	// create an IDirect3DDevice9
 	// make a GLMContext and set up some drawables
-	m_params		=	*params;
-	
-	m_ctx			=	NULL;
-	m_drawableFBO	=	NULL;
+	m_params = *params;
 
-	memset( m_rtSurfaces, 0, sizeof(m_rtSurfaces) );
-	m_dsSurface = NULL;
-	
-	m_defaultColorSurface = NULL;
-	m_defaultDepthStencilSurface = NULL;
+	m_ctx = NULL;
+		
+	V_memset( m_pRenderTargets, 0, sizeof( m_pRenderTargets ) );
+	m_pDepthStencil = NULL;
+		
+	m_pDefaultColorSurface = NULL;
+	m_pDefaultDepthStencilSurface = NULL;
 	
 	memset( m_streams, 0, sizeof(m_streams) );
+	memset( m_vtx_buffers, 0, sizeof( m_vtx_buffers ) );
 	memset( m_textures, 0, sizeof(m_textures) );
-	memset( m_samplers, 0, sizeof(m_samplers) );
+	//memset( m_samplers, 0, sizeof(m_samplers) );
 
 	m_indices.m_idxBuffer = NULL;
 
+	m_vertexShader = NULL;
+	m_pixelShader = NULL;
 
+	m_pVertDecl = NULL;
+			
 	//============================================================================
 	// param block for GLM context create
 	GLMDisplayParams	glmParams;	
@@ -2010,7 +2321,7 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 				// glmParams.m_modeIndex  hmmmmm, client doesn't give us a mode number, just a resolution..
 		#endif
 	
-	m_ctx = GLMgr::aGLMgr()->NewContext( &glmParams );
+	m_ctx = GLMgr::aGLMgr()->NewContext( this, &glmParams );
 	if (!m_ctx)
 	{
 		GLMPRINTF(("<-X- IDirect3DDevice9::Create (error out)"));
@@ -2018,13 +2329,15 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 	}
 	
 	// make an FBO to draw into and activate it.
-	m_drawableFBO = m_ctx->NewFBO();					
-
-	m_ctx->SetDrawingFBO( m_drawableFBO );
-	
+	m_ctx->m_drawingFBO = m_ctx->NewFBO();					
+				
 	// bind it to context.  will receive attachments shortly.
-	m_ctx->BindFBOToCtx( m_drawableFBO, GL_READ_FRAMEBUFFER_EXT );
-	m_ctx->BindFBOToCtx( m_drawableFBO, GL_DRAW_FRAMEBUFFER_EXT );
+	m_ctx->BindFBOToCtx( m_ctx->m_drawingFBO, GL_FRAMEBUFFER_EXT );
+	
+	m_bFBODirty = false;
+
+	m_pFBOs = new CGLMFBOMap();
+	m_pFBOs->SetLessFunc( RenderTargetState_t::LessFunc );
 
 	// we create two IDirect3DSurface9's.  These will be known as the internal render target 0 and the depthstencil.
 	
@@ -2037,8 +2350,9 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 		m_params.m_presentationParameters.MultiSampleType,			// MSAA depth
 		m_params.m_presentationParameters.MultiSampleQuality,		// MSAA quality
 		true,														// lockable
-		&m_defaultColorSurface,										// ppSurface
-		NULL														// shared handle
+		&m_pDefaultColorSurface,										// ppSurface
+		NULL,														// shared handle
+		"InternalRT0"
 		);
 
 	if (result != S_OK)
@@ -2048,10 +2362,10 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 	}
 		// do not do an AddRef..
 
-	GLMPRINTF(("-X- IDirect3DDevice9::Create making color render target complete -> %08x", m_defaultColorSurface ));
+	GLMPRINTF(("-X- IDirect3DDevice9::Create making color render target complete -> %08x", m_pDefaultColorSurface ));
 
 	GLMPRINTF(("-X- IDirect3DDevice9::Create setting color render target..."));
-	result = this->SetRenderTarget(0, m_defaultColorSurface);
+	result = this->SetRenderTarget(0, m_pDefaultColorSurface);
 	if (result != S_OK)
 	{
 		GLMPRINTF(("< IDirect3DDevice9::Create (error out)"));
@@ -2069,7 +2383,7 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 		m_params.m_presentationParameters.MultiSampleType,			// MSAA depth
 		m_params.m_presentationParameters.MultiSampleQuality,		// MSAA quality
 		TRUE,														// enable z-buffer discard ????
-		&m_defaultDepthStencilSurface,								// ppSurface
+		&m_pDefaultDepthStencilSurface,								// ppSurface
 		NULL														// shared handle
 		);
 	if (result != S_OK)
@@ -2079,18 +2393,20 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 	}
 		// do not do an AddRef here..
 
-	GLMPRINTF(("-X- IDirect3DDevice9::Create making depth-stencil complete -> %08x", m_defaultDepthStencilSurface));
+	GLMPRINTF(("-X- IDirect3DDevice9::Create making depth-stencil complete -> %08x", m_pDefaultDepthStencilSurface));
 	GLMPRINTF(("-X- Direct3DDevice9::Create setting depth-stencil render target..."));
-	result = this->SetDepthStencilSurface(m_defaultDepthStencilSurface);
+	result = this->SetDepthStencilSurface(m_pDefaultDepthStencilSurface);
 	if (result != S_OK)
 	{
-		GLMDebugger();
+		DXABSTRACT_BREAK_ON_ERROR();
 		GLMPRINTF(("<-X- IDirect3DDevice9::Create (error out)"));
 		return result;
 	}
 	GLMPRINTF(("-X- IDirect3DDevice9::Create setting depth-stencil render target complete."));
 
-	bool ready = m_drawableFBO->IsReady();
+	UpdateBoundFBO();
+
+	bool ready = m_ctx->m_drawingFBO->IsReady();
 	if (!ready)
 	{
 		GLMPRINTF(("<-X- IDirect3DDevice9::Create (error out)"));
@@ -2103,9 +2419,11 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 	// blast the gl state mirror...
 	memset( &this->gl, 0, sizeof( this->gl ) );
 
+	InitStates();
+
 	GLScissorEnable_t		defScissorEnable		= { true };
-	GLScissorBox_t			defScissorBox			= { 0,0, static_cast<GLsizei>(m_params.m_presentationParameters.BackBufferWidth), static_cast<GLsizei>(m_params.m_presentationParameters.BackBufferHeight) };
-	GLViewportBox_t			defViewportBox			= { 0,0, static_cast<GLsizei>(m_params.m_presentationParameters.BackBufferWidth), static_cast<GLsizei>(m_params.m_presentationParameters.BackBufferHeight) };
+	GLScissorBox_t			defScissorBox			= { 0,0, static_cast<GLsizei>( m_params.m_presentationParameters.BackBufferWidth ), static_cast<GLsizei>( m_params.m_presentationParameters.BackBufferHeight ) };
+	GLViewportBox_t			defViewportBox			= { 0,0, static_cast<GLsizei>( m_params.m_presentationParameters.BackBufferWidth ), static_cast<GLsizei>( m_params.m_presentationParameters.BackBufferHeight ), m_params.m_presentationParameters.BackBufferWidth | ( m_params.m_presentationParameters.BackBufferHeight << 16 ) };
 	GLViewportDepthRange_t	defViewportDepthRange	= { 0.1, 1000.0 };
 	GLCullFaceEnable_t		defCullFaceEnable		= { true };
 	GLCullFrontFace_t		defCullFrontFace		= { GL_CCW };
@@ -2116,28 +2434,99 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 	gl.m_ViewportDepthRange	=	defViewportDepthRange;
 	gl.m_CullFaceEnable		=	defCullFaceEnable;
 	gl.m_CullFrontFace		=	defCullFrontFace;
-
-	gl.m_stateDirtyMask =	(1<<kGLScissorEnable) | (1<<kGLScissorBox) | (1<<kGLViewportBox) | (1<<kGLViewportDepthRange) | (1<<kGLCullFaceEnable) | (1<<kGLCullFrontFace);
+		
+	FullFlushStates();
 	
 	GLMPRINTF(("<-X- IDirect3DDevice9::Create complete"));
 
 	// so GetClientRect can return sane answers
 	//uint width, height;		
-	g_pLauncherMgr->RenderedSize( m_params.m_presentationParameters.BackBufferWidth, m_params.m_presentationParameters.BackBufferHeight, true );	// true = set
+	RenderedSize( m_params.m_presentationParameters.BackBufferWidth, m_params.m_presentationParameters.BackBufferHeight, true );	// true = set
+			
+#if GL_TELEMETRY_GPU_ZONES
+	g_TelemetryGPUStats.Clear();
+#endif
 
+	GL_BATCH_PERF( 
+		g_nTotalD3DCalls = 0, g_nTotalD3DCycles = 0, m_nBatchVisY = 0, m_nBatchVisFrameIndex = 0, m_nBatchVisFileIdx = 0, m_nNumProgramChanges = 0, m_flTotalD3DTime = 0, m_nTotalD3DCalls = 0, 
+		m_flTotalD3DTime = 0, m_nTotalGLCalls = 0, m_flTotalGLTime = 0, m_nOverallDraws = 0, m_nOverallPrims = 0, m_nOverallD3DCalls = 0, m_flOverallD3DTime = 0, m_nOverallGLCalls = 0, m_flOverallGLTime = 0, m_nOverallProgramChanges = 0, 
+		m_flOverallPresentTime = 0, m_flOverallPresentTimeSquared = 0, m_nOverallPresents = 0, m_flOverallSwapWindowTime = 0, m_flOverallSwapWindowTimeSquared = 0, m_nTotalPrims = 0; );
+
+	g_nTotalDrawsOrClears = 0;
+
+	gGL->m_nTotalGLCycles = 0;
+	gGL->m_nTotalGLCalls = 0;
+
+	m_pDummy_vtx_buffer = new CGLMBuffer( m_ctx, kGLMVertexBuffer, 4096, 0 );
+	m_vtx_buffers[0] = m_pDummy_vtx_buffer;
+	m_vtx_buffers[1] = m_pDummy_vtx_buffer;
+	m_vtx_buffers[2] = m_pDummy_vtx_buffer;
+	m_vtx_buffers[3] = m_pDummy_vtx_buffer;
+	
 	return result;
 }
 
+IDirect3DDevice9::IDirect3DDevice9() :
+	m_nValidMarker( D3D_DEVICE_VALID_MARKER )
+{
+}
 IDirect3DDevice9::~IDirect3DDevice9()
 {
+	Assert( m_nValidMarker == D3D_DEVICE_VALID_MARKER );
+#if GL_BATCH_PERF_ANALYSIS && GL_BATCH_PERF_ANALYSIS_WRITE_PNGS
+	delete m_pBatch_vis_bitmap;
+#endif
+	
+	delete m_pDummy_vtx_buffer;
+	for ( int i = 0; i < 4; i++ )
+		SetRenderTarget( i, NULL );
+	SetDepthStencilSurface( NULL );
+	if ( m_pDefaultColorSurface )
+	{
+		m_pDefaultColorSurface->Release( 0, "IDirect3DDevice9::~IDirect3DDevice9 release color surface" ); 
+		m_pDefaultColorSurface = NULL;
+	}
+	if ( m_pDefaultDepthStencilSurface )
+	{
+		m_pDefaultDepthStencilSurface->Release( 0, "IDirect3DDevice9::~IDirect3DDevice9 release depth surface" ); 
+		m_pDefaultDepthStencilSurface = NULL;
+	}
+	
+	if ( m_pFBOs )
+	{
+	ResetFBOMap();
+	}
+
 	GLMPRINTF(( "-D- IDirect3DDevice9::~IDirect3DDevice9 signpost" ));	// want to know when this is called, if ever
+
+	g_pD3D_Device = NULL;
+	if ( m_ObjectStats.m_nTotalFBOs ) GLMDebugPrintf( "Leaking %i FBOs\n", m_ObjectStats.m_nTotalFBOs );
+	if ( m_ObjectStats.m_nTotalVertexShaders ) ConMsg( "Leaking %i vertex shaders\n", m_ObjectStats.m_nTotalVertexShaders );
+	if ( m_ObjectStats.m_nTotalPixelShaders ) ConMsg( "Leaking %i pixel shaders\n", m_ObjectStats.m_nTotalPixelShaders );
+	if ( m_ObjectStats.m_nTotalVertexDecls ) ConMsg( "Leaking %i vertex decls\n", m_ObjectStats.m_nTotalVertexDecls );
+	if ( m_ObjectStats.m_nTotalIndexBuffers ) ConMsg( "Leaking %i index buffers\n", m_ObjectStats.m_nTotalIndexBuffers );
+	if ( m_ObjectStats.m_nTotalVertexBuffers ) ConMsg( "Leaking %i vertex buffers\n", m_ObjectStats.m_nTotalVertexBuffers );
+	if ( m_ObjectStats.m_nTotalTextures ) ConMsg( "Leaking %i textures\n", m_ObjectStats.m_nTotalTextures );
+	if ( m_ObjectStats.m_nTotalSurfaces ) ConMsg( "Leaking %i surfaces\n", m_ObjectStats.m_nTotalSurfaces );
+	if ( m_ObjectStats.m_nTotalQueries ) ConMsg( "Leaking %i queries\n", m_ObjectStats.m_nTotalQueries );
+	if ( m_ObjectStats.m_nTotalRenderTargets ) ConMsg( "Leaking %i render targets\n", m_ObjectStats.m_nTotalRenderTargets );
+	GLMgr::aGLMgr()->DelContext( m_ctx );
+	m_ctx = NULL;
+	m_nValidMarker = 0xDEADBEEF;
 }
 
+#ifdef OSX
+
 #pragma mark ----- Basics - (IDirect3DDevice9)
+
+#endif
 
 
 HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	Assert( m_nValidMarker == D3D_DEVICE_VALID_MARKER );
 	HRESULT result = S_OK;
 
 	// define the task of reset as:
@@ -2149,20 +2538,29 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 	// so some of this looks a lot like Create - we're just a subset of what it does.
 	// with a little work you could refactor this to be common code.
 
+	GLMDebugPrintf( "IDirect3DDevice9::Reset: BackBufWidth: %u, BackBufHeight: %u, D3DFMT: %u, BackBufCount: %u, MultisampleType: %u, MultisampleQuality: %u\n",
+		pPresentationParameters->BackBufferWidth,
+		pPresentationParameters->BackBufferHeight,
+		pPresentationParameters->BackBufferFormat,
+		pPresentationParameters->BackBufferCount,
+		pPresentationParameters->MultiSampleType,
+		pPresentationParameters->MultiSampleQuality );
+
 	//------------------------------------------------------------------------------- absorb new presentation params..
 	
 	m_params.m_presentationParameters = *pPresentationParameters;
 	
 	//------------------------------------------------------------------------------- color buffer..
 	// release old color surface if it's there..
-	if (m_defaultColorSurface)
+	if ( m_pDefaultColorSurface )
 	{
-		ULONG refc = m_defaultColorSurface->Release();
+		ULONG refc = m_pDefaultColorSurface->Release( 0, "IDirect3DDevice9::Reset public release color surface" ); (void)refc;
 		Assert( !refc );
-		m_defaultColorSurface = NULL;
+		m_pDefaultColorSurface = NULL;
 	}
 	
 	GLMPRINTF(("-X- IDirect3DDevice9::Reset making new color render target..."));
+
 	// color surface
 	result = this->CreateRenderTarget( 
 		m_params.m_presentationParameters.BackBufferWidth,			// width
@@ -2171,21 +2569,24 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 		m_params.m_presentationParameters.MultiSampleType,			// MSAA depth
 		m_params.m_presentationParameters.MultiSampleQuality,		// MSAA quality
 		true,														// lockable
-		&m_defaultColorSurface,										// ppSurface
+		&m_pDefaultColorSurface,										// ppSurface
 		NULL														// shared handle
 		);
 
-	if (result != S_OK)
+	if ( result != S_OK )
 	{
 		GLMPRINTF(("<-X- IDirect3DDevice9::Reset (error out)"));
 		return result;
 	}
-		// do not do an AddRef here..
+	// do not do an AddRef here..
 
-	GLMPRINTF(("-X- IDirect3DDevice9::Reset making color render target complete -> %08x", m_defaultColorSurface ));
+	GLMPRINTF(("-X- IDirect3DDevice9::Reset making color render target complete -> %08x", m_pDefaultColorSurface ));
 
 	GLMPRINTF(("-X- IDirect3DDevice9::Reset setting color render target..."));
-	result = this->SetRenderTarget(0, m_defaultColorSurface);
+	
+	result = this->SetDepthStencilSurface( NULL );
+
+	result = this->SetRenderTarget( 0, m_pDefaultColorSurface );
 	if (result != S_OK)
 	{
 		GLMPRINTF(("< IDirect3DDevice9::Reset (error out)"));
@@ -2196,11 +2597,11 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 
 	//-------------------------------------------------------------------------------depth stencil buffer
 	// release old depthstencil surface if it's there..
-	if (m_defaultDepthStencilSurface)
+	if ( m_pDefaultDepthStencilSurface )
 	{
-		ULONG refc = m_defaultDepthStencilSurface->Release();
+		ULONG refc = m_pDefaultDepthStencilSurface->Release( 0, "IDirect3DDevice9::Reset public release depthstencil surface" ); (void)refc;
 		Assert(!refc);
-		m_defaultDepthStencilSurface = NULL;
+		m_pDefaultDepthStencilSurface = NULL;
 	}
 	
 	Assert (m_params.m_presentationParameters.EnableAutoDepthStencil);
@@ -2213,7 +2614,7 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 		m_params.m_presentationParameters.MultiSampleType,			// MSAA depth
 		m_params.m_presentationParameters.MultiSampleQuality,		// MSAA quality
 		TRUE,														// enable z-buffer discard ????
-		&m_defaultDepthStencilSurface,								// ppSurface
+		&m_pDefaultDepthStencilSurface,								// ppSurface
 		NULL														// shared handle
 		);
 	if (result != S_OK)
@@ -2223,10 +2624,10 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 	}
 		// do not do an AddRef here..
 
-	GLMPRINTF(("-X- IDirect3DDevice9::Reset making depth-stencil complete -> %08x", m_defaultDepthStencilSurface));
+	GLMPRINTF(("-X- IDirect3DDevice9::Reset making depth-stencil complete -> %08x", m_pDefaultDepthStencilSurface));
 
 	GLMPRINTF(("-X- IDirect3DDevice9::Reset setting depth-stencil render target..."));
-	result = this->SetDepthStencilSurface(m_defaultDepthStencilSurface);
+	result = this->SetDepthStencilSurface(m_pDefaultDepthStencilSurface);
 	if (result != S_OK)
 	{
 		GLMPRINTF(("<-X- IDirect3DDevice9::Reset (error out)"));
@@ -2234,7 +2635,9 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 	}
 	GLMPRINTF(("-X- IDirect3DDevice9::Reset setting depth-stencil render target complete."));
 
-	bool ready = m_drawableFBO->IsReady();
+	UpdateBoundFBO();
+
+	bool ready = m_ctx->m_drawingFBO->IsReady();
 	if (!ready)
 	{
 		GLMPRINTF(("<-X- IDirect3DDevice9::Reset (error out)"));
@@ -2243,9 +2646,11 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 
 	//-------------------------------------------------------------------------------zap viewport and scissor to new backbuffer size
 
+	InitStates();
+
 	GLScissorEnable_t		defScissorEnable		= { true };
-	GLScissorBox_t			defScissorBox			= { 0,0, static_cast<GLsizei>(m_params.m_presentationParameters.BackBufferWidth), static_cast<GLsizei>(m_params.m_presentationParameters.BackBufferHeight) };
-	GLViewportBox_t			defViewportBox			= { 0,0, static_cast<GLsizei>(m_params.m_presentationParameters.BackBufferWidth), static_cast<GLsizei>(m_params.m_presentationParameters.BackBufferHeight) };
+	GLScissorBox_t			defScissorBox			= { 0,0, static_cast<GLsizei>( m_params.m_presentationParameters.BackBufferWidth ), static_cast<GLsizei>( m_params.m_presentationParameters.BackBufferHeight ) };
+	GLViewportBox_t			defViewportBox			= { 0,0, static_cast<GLsizei>( m_params.m_presentationParameters.BackBufferWidth ), static_cast<GLsizei>( m_params.m_presentationParameters.BackBufferHeight ), m_params.m_presentationParameters.BackBufferWidth | ( m_params.m_presentationParameters.BackBufferHeight << 16 ) };
 	GLViewportDepthRange_t	defViewportDepthRange	= { 0.1, 1000.0 };
 	GLCullFaceEnable_t		defCullFaceEnable		= { true };
 	GLCullFrontFace_t		defCullFrontFace		= { GL_CCW };
@@ -2256,9 +2661,9 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 	gl.m_ViewportDepthRange	=	defViewportDepthRange;
 	gl.m_CullFaceEnable		=	defCullFaceEnable;
 	gl.m_CullFrontFace		=	defCullFrontFace;
-
-	gl.m_stateDirtyMask		|=	(1<<kGLScissorEnable) | (1<<kGLScissorBox) | (1<<kGLViewportBox) | (1<<kGLViewportDepthRange) | (1<<kGLCullFaceEnable) | (1<<kGLCullFrontFace);
-
+			
+	FullFlushStates();
+	
 	//-------------------------------------------------------------------------------finally, propagate new display params to GLM context
 	GLMDisplayParams	glmParams;	
 	ConvertPresentationParamsToGLMDisplayParams( pPresentationParameters, &glmParams );
@@ -2268,8 +2673,10 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 	Assert( glmParams.m_focusWindow != NULL );
 
 	// so GetClientRect can return sane answers
-	uint width, height;		
-	g_pLauncherMgr->RenderedSize( pPresentationParameters->BackBufferWidth, pPresentationParameters->BackBufferHeight, true );	// true = set
+	//uint width, height;		
+	RenderedSize( pPresentationParameters->BackBufferWidth, pPresentationParameters->BackBufferHeight, true );	// true = set
+
+	m_ctx->Reset();
 		
 	m_ctx->SetDisplayParams( &glmParams );
 	
@@ -2278,6 +2685,8 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 
 HRESULT IDirect3DDevice9::SetViewport(CONST D3DVIEWPORT9* pViewport)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	GLMPRINTF(("-X- IDirect3DDevice9::SetViewport : minZ %f, maxZ %f",pViewport->MinZ, pViewport->MaxZ ));
 	
 	gl.m_ViewportBox.x		= pViewport->X;
@@ -2286,18 +2695,41 @@ HRESULT IDirect3DDevice9::SetViewport(CONST D3DVIEWPORT9* pViewport)
 	gl.m_ViewportBox.y		= pViewport->Y;
 	gl.m_ViewportBox.height	= pViewport->Height;	
 
-	gl.m_stateDirtyMask |= (1<<kGLViewportBox);
+	gl.m_ViewportBox.widthheight = pViewport->Width | ( pViewport->Height << 16 );
 
-	gl.m_ViewportDepthRange.near	=	pViewport->MinZ;
-	gl.m_ViewportDepthRange.far		=	pViewport->MaxZ;
+	m_ctx->WriteViewportBox( &gl.m_ViewportBox );
 
-	gl.m_stateDirtyMask |= (1<<kGLViewportDepthRange);
+	gl.m_ViewportDepthRange.flNear	=	pViewport->MinZ;
+	gl.m_ViewportDepthRange.flFar	=	pViewport->MaxZ;
+	m_ctx->WriteViewportDepthRange( &gl.m_ViewportDepthRange );
+
+	return S_OK;
+}
+
+HRESULT IDirect3DDevice9::GetViewport( D3DVIEWPORT9* pViewport )
+{
+	// TODO - GetViewport() only used in scaleformuirenderimpl.cpp where only width and height required - unfinished otherwise.
+
+	GL_BATCH_PERF_CALL_TIMER;
+	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );
+	GLMPRINTF(("-X- IDirect3DDevice9::GetViewport " ));
+
+	pViewport->X = gl.m_ViewportBox.x;
+	pViewport->Width = gl.m_ViewportBox.width;
+
+	pViewport->Y = gl.m_ViewportBox.y;
+	pViewport->Height = gl.m_ViewportBox.height;	
+
+	pViewport->MinZ = gl.m_ViewportDepthRange.flNear;
+	pViewport->MaxZ = gl.m_ViewportDepthRange.flFar;
 
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::BeginScene()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	m_ctx->BeginFrame();
 
 	return S_OK;
@@ -2305,6 +2737,8 @@ HRESULT IDirect3DDevice9::BeginScene()
 
 HRESULT IDirect3DDevice9::EndScene()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	m_ctx->EndFrame();
 	return S_OK;
 }
@@ -2330,68 +2764,305 @@ enum ECarbonModKeyMask
   EcontrolKey                    = 1 << EcontrolKeyBit
 };
 
+void IDirect3DDevice9::PrintObjectStats( const ObjectStats_t &stats )
+{
+	ConMsg( "Total FBOs: %i\n", stats.m_nTotalFBOs );
+	ConMsg( "Total vertex shaders: %i\n", stats.m_nTotalVertexShaders );
+	ConMsg( "Total pixel shaders: %i\n", stats.m_nTotalPixelShaders );
+	ConMsg( "Total vertex decls: %i\n", stats.m_nTotalVertexDecls );
+	ConMsg( "Total index buffers: %i\n", stats.m_nTotalIndexBuffers );
+	ConMsg( "Total vertex buffers: %i\n", stats.m_nTotalVertexBuffers );
+	ConMsg( "Total textures: %i\n", stats.m_nTotalTextures );
+	ConMsg( "Total surfaces: %i\n", stats.m_nTotalSurfaces );
+	ConMsg( "Total queries: %i\n", stats.m_nTotalQueries );
+	ConMsg( "Total render targets: %i\n", stats.m_nTotalRenderTargets );
+}
+
+void IDirect3DDevice9::DumpStatsToConsole( const CCommand *pArgs )
+{
+#if GL_BATCH_PERF_ANALYSIS
+	ConMsg( "Overall: Batches: %u, Prims: %u, Program Changes: %u\n", m_nOverallDraws, m_nOverallPrims, m_nOverallProgramChanges  );
+	ConMsg( "Overall: D3D Calls: %u D3D Time: %4.3fms, Avg D3D Time Per Call: %4.9fms\n", m_nOverallD3DCalls, m_flOverallD3DTime, m_nOverallD3DCalls ? ( m_flOverallD3DTime / m_nOverallD3DCalls ) : 0.0f );
+	ConMsg( "Overall:  GL Calls: %u  GL Time: %4.3fms, Avg GL Time Per Call: %4.9fms\n", m_nOverallGLCalls, m_flOverallGLTime, m_nOverallGLCalls ? ( m_flOverallGLTime / m_nOverallGLCalls ) : 0.0f );
+	
+	ConMsg( "D3DPresent: %u, Overall Time: %4.3fms, Avg: %4.6fms, Std Dev: %4.6fms\n",
+		m_nOverallPresents,
+		m_flOverallPresentTime, m_nOverallPresents ? ( m_flOverallPresentTime / m_nOverallPresents ) : 0.0f,
+		m_nOverallPresents ? ( sqrt( ( m_flOverallPresentTimeSquared / m_nOverallPresents ) - ( m_flOverallPresentTime / m_nOverallPresents ) * ( m_flOverallPresentTime / m_nOverallPresents ) ) ) : 0.0f );
+
+	ConMsg( "GL SwapWindow(): Overall Time: %4.3fms, Avg: %4.6fms, Std Dev: %4.6fms\n",
+		m_flOverallSwapWindowTime, m_nOverallPresents ? ( m_flOverallSwapWindowTime / m_nOverallPresents ) : 0.0f,
+		m_nOverallPresents ? ( sqrt( ( m_flOverallSwapWindowTimeSquared / m_nOverallPresents ) - ( m_flOverallSwapWindowTime / m_nOverallPresents ) * ( m_flOverallSwapWindowTime / m_nOverallPresents ) ) ) : 0.0f );
+		
+	if ( ( pArgs ) && ( pArgs->ArgC() == 2 ) && (pArgs->Arg(1)[0] != '0') )
+	{
+		m_nOverallDraws = 0;
+		m_nOverallPrims = 0;
+		m_nOverallProgramChanges = 0;
+		m_nOverallD3DCalls = 0;
+		m_flOverallD3DTime = 0;
+		m_nOverallGLCalls = 0;
+		m_flOverallGLTime = 0;
+		m_flOverallPresentTime = 0;
+		m_flOverallPresentTimeSquared = 0;
+		m_flOverallSwapWindowTime = 0;
+		m_flOverallSwapWindowTimeSquared = 0;
+		m_nOverallPresents = 0;
+	}
+#endif
+	ConMsg( "Totals:\n" );
+	m_ObjectStats.m_nTotalFBOs = m_pFBOs->Count();
+	PrintObjectStats( m_ObjectStats );
+	ObjectStats_t delta( m_ObjectStats );
+	delta -= m_PrevObjectStats;
+	ConMsg( "Delta:\n" );
+	PrintObjectStats( delta );
+	m_PrevObjectStats = m_ObjectStats;
+}
+
+static void gl_dump_stats_func( const CCommand &args )
+{
+	if ( g_pD3D_Device )
+	{
+		g_pD3D_Device->DumpStatsToConsole( &args );
+	}
+}
+
+static ConCommand gl_dump_stats( "gl_dump_stats", gl_dump_stats_func );
+#if GLMDEBUG
+void IDirect3DDevice9::DumpTextures( const CCommand *pArgs )
+{
+	Assert( m_nValidMarker == D3D_DEVICE_VALID_MARKER );
+	(void)pArgs;
+	CGLMTex *pCurTex = g_pFirstCGMLTex;
+	if ( pCurTex )
+	{
+		Assert( pCurTex->m_pPrevTex == NULL );
+	}
+	ConMsg( "--- Internal CGLMTex's:\n" );
+	uint nNumFound = 0;
+	while ( pCurTex )
+	{
+		nNumFound++;
+		ConMsg( "Tex \"%s\", Layout: \"%s\", Size: %u, RT: %u, Depth: %u, Stencil: %u, MSAA: %u\n", 
+			pCurTex->m_debugLabel ? pCurTex->m_debugLabel : "?", 
+			pCurTex->m_layout->m_layoutSummary,
+			pCurTex->m_layout->m_storageTotalSize,
+			( pCurTex->m_layout->m_key.m_texFlags & kGLMTexRenderable ) ? 1 : 0,
+			( pCurTex->m_layout->m_key.m_texFlags & kGLMTexIsDepth ) ? 1 : 0,
+			( pCurTex->m_layout->m_key.m_texFlags & kGLMTexIsStencil ) ? 1 : 0,
+			( pCurTex->m_layout->m_key.m_texFlags & kGLMTexMultisampled ) ? 1 : 0 );
+		CGLMTex *pNextTex = pCurTex->m_pNextTex;
+		if ( pNextTex )
+		{
+			Assert( pNextTex->m_pPrevTex == pCurTex );
+		}
+		pCurTex = pNextTex;
+	}
+	ConMsg( "--- Found %u total CGLMTex's\n", nNumFound );
+}
+static void gl_dump_textures_func( const CCommand &args )
+{
+	if ( g_pD3D_Device )
+	{
+		g_pD3D_Device->DumpTextures( &args );
+	}
+}
+static ConCommand gl_dump_textures( "gl_dump_textures", gl_dump_textures_func );
+
+#endif
+
 ConVar gl_blitmode( "gl_blitmode", "1" );
 ConVar dxa_nullrefresh_capslock( "dxa_nullrefresh_capslock", "0" );
 
 HRESULT IDirect3DDevice9::Present(CONST RECT* pSourceRect,CONST RECT* pDestRect,VD3DHWND hDestWindowOverride,CONST RGNDATA* pDirtyRegion)
 {
+	GL_BATCH_PERF( g_nTotalD3DCalls++; )
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+			
+	TOGL_NULL_DEVICE_CHECK;
+
+	if ( m_bFBODirty )
+	{
+		UpdateBoundFBO();
+	}
+		
 	// before attempting to present a tex, make sure it's been resolved if it was MSAA.
 		// if we push that responsibility down to m_ctx->Present, it could probably do it without an extra copy.
 		// i.e. anticipate the blit from the resolvedtex to GL_BACK, and just do that instead.
 
-#ifdef OSX
-	if (dxa_nullrefresh_capslock.GetInt())
+	// no explicit ResolveTex call first - that got pushed down into GLMContext::Present
+		
+#if GL_BATCH_PERF_ANALYSIS
+	uint64 nStartGLCycles = gGL->m_nTotalGLCycles;
+	nStartGLCycles;
+	
+	CFastTimer tm;
+	tm.Start();
+#endif
+
+	m_ctx->Present( m_pDefaultColorSurface->m_tex );
+		
+#if GL_BATCH_PERF_ANALYSIS
+	double flPresentTime = tm.GetDurationInProgress().GetMillisecondsF();
+	double flGLSwapWindowTime = g_pLauncherMgr->GetPrevGLSwapWindowTime();
+
+	m_flOverallPresentTime += flPresentTime;
+	m_flOverallPresentTimeSquared += flPresentTime * flPresentTime;
+	m_flOverallSwapWindowTime += flGLSwapWindowTime;
+	m_flOverallSwapWindowTimeSquared += flGLSwapWindowTime * flGLSwapWindowTime;
+	m_nOverallPresents++;
+
+	uint64 nEndGLCycles = gGL->m_nTotalGLCycles;
+	nEndGLCycles;
+
+	m_flTotalD3DTime += flPresentTime + g_nTotalD3DCycles * s_rdtsc_to_ms;
+	m_nTotalD3DCalls += g_nTotalD3DCalls;
+		
+	m_flTotalGLTime += gGL->m_nTotalGLCycles * s_rdtsc_to_ms;
+	m_nTotalGLCalls += gGL->m_nTotalGLCalls;
+
+	m_nOverallProgramChanges += m_nNumProgramChanges;
+	m_nOverallDraws += g_nTotalDrawsOrClears;
+	m_nOverallPrims += m_nTotalPrims;
+	m_nOverallD3DCalls += m_nTotalD3DCalls;
+	m_flOverallD3DTime += m_flTotalD3DTime;
+	m_nOverallGLCalls += m_nTotalGLCalls;
+	m_flOverallGLTime += m_flTotalGLTime;
+					
+	static int nPrevBatchVis = -1;
+
+#if GL_BATCH_PERF_ANALYSIS_WRITE_PNGS
+	if ((nPrevBatchVis == 1) && m_pBatch_vis_bitmap && m_pBatch_vis_bitmap->is_valid())
 	{
-		if (GetCurrentKeyModifiers() & EalphaLock )
+		double flTotalGLPresentTime = ( nEndGLCycles - nStartGLCycles ) * s_rdtsc_to_ms;
+
+		m_pBatch_vis_bitmap->fill_box(0, m_nBatchVisY, (uint)(.5f + flPresentTime / gl_present_vis_abs_scale.GetFloat() * m_pBatch_vis_bitmap->width()), 10, 255, 16, 128);
+		m_pBatch_vis_bitmap->additive_fill_box(0, m_nBatchVisY, (uint)(.5f + flTotalGLPresentTime / gl_present_vis_abs_scale.GetFloat() * m_pBatch_vis_bitmap->width()), 10, 0, 255, 128);
+		m_nBatchVisY += 10;
+
+		uint y = MAX(m_nBatchVisY + 20, 600), l = 0;
+		m_pBatch_vis_bitmap->draw_formatted_text(0, y+8*(l++), 1, 255, 255, 255, "OpenGL Frame: %u, Batches+Clears: %u, Prims: %u, Program Changes: %u", m_nOverallPresents, g_nTotalDrawsOrClears, m_nTotalPrims, m_nNumProgramChanges );
+		m_pBatch_vis_bitmap->draw_formatted_text(0, y+8*(l++), 1, 255, 255, 255, "Frame: D3D Calls: %u, D3D Time: %3.3fms", m_nTotalD3DCalls, m_flTotalD3DTime);
+		m_pBatch_vis_bitmap->draw_formatted_text(0, y+8*(l++), 1, 255, 255, 255, "Frame:  GL Calls: %u,  GL Time: %3.3fms", m_nTotalGLCalls, m_flTotalGLTime);
+		l++;
+		m_pBatch_vis_bitmap->draw_formatted_text(0, y+8*(l++), 1, 255, 255, 255, "Overall: Batches: %u, Prims: %u, Program Changes: %u", m_nOverallDraws, m_nOverallPrims, m_nOverallProgramChanges  );
+		m_pBatch_vis_bitmap->draw_formatted_text(0, y+8*(l++), 1, 255, 255, 255, "Overall: D3D Calls: %u D3D Time: %4.3fms", m_nOverallD3DCalls, m_flOverallD3DTime );
+		m_pBatch_vis_bitmap->draw_formatted_text(0, y+8*(l++), 1, 255, 255, 255, "Overall:  GL Calls: %u  GL Time: %4.3fms", m_nOverallGLCalls, m_flOverallGLTime );
+		
+		size_t png_size = 0;
+		void *pPNG_data = tdefl_write_image_to_png_file_in_memory(m_pBatch_vis_bitmap->get_ptr(), m_pBatch_vis_bitmap->width(), m_pBatch_vis_bitmap->height(), 3, &png_size, true);
+		if (pPNG_data)
 		{
-			return S_OK;
+			char filename[256];
+			V_snprintf(filename, sizeof(filename), "left4dead2/batchvis_%u_%u.png", m_nBatchVisFileIdx, m_nBatchVisFrameIndex);
+			FILE* pFile = fopen(filename, "wb");
+			if (pFile)
+			{
+				fwrite(pPNG_data, png_size, 1, pFile);
+				fclose(pFile);
+			}
+			free(pPNG_data);
 		}
+		m_nBatchVisFrameIndex++;
+		m_nBatchVisY = 0;
+		m_pBatch_vis_bitmap->cls();
 	}
 #endif
-	// no explicit ResolveTex call first - that got pushed down into GLMContext::Present
-	m_ctx->Present( m_defaultColorSurface->m_tex );
+
+	if (nPrevBatchVis != (int)gl_batch_vis.GetBool())
+	{
+		if ( !m_pBatch_vis_bitmap )
+			m_pBatch_vis_bitmap = new simple_bitmap;
+
+		nPrevBatchVis = gl_batch_vis.GetBool();
+		if (!nPrevBatchVis)
+		{
+			DumpStatsToConsole( NULL );
+			m_pBatch_vis_bitmap->clear();
+		}
+		else
+		{
+			m_pBatch_vis_bitmap->init(768, 1024);
+		}
+		m_nBatchVisY = 0;
+		m_nBatchVisFrameIndex = 0;
+		m_nBatchVisFileIdx = (uint)time(NULL); //rand();
+
+		m_nOverallProgramChanges  = 0;
+		m_nOverallDraws = 0;
+		m_nOverallD3DCalls = 0;
+		m_flOverallD3DTime = 0;
+		m_nOverallGLCalls = 0;
+		m_flOverallGLTime  = 0;
+		m_flOverallPresentTime = 0;
+		m_flOverallPresentTimeSquared = 0;
+		m_flOverallSwapWindowTime = 0;
+		m_flOverallSwapWindowTimeSquared = 0;
+		m_nOverallPresents = 0;
+	}
+	
+	g_nTotalD3DCycles = 0;
+	g_nTotalD3DCalls = 0;
+	gGL->m_nTotalGLCycles = 0;
+	gGL->m_nTotalGLCalls = 0;
+		
+	m_nNumProgramChanges = 0;
+	m_flTotalD3DTime = 0;
+	m_nTotalD3DCalls = 0;
+	m_flTotalGLTime = 0;
+	m_nTotalGLCalls = 0;
+	m_nTotalPrims = 0;
+#else
+	if ( gl_batch_vis.GetBool() )
+	{
+		gl_batch_vis.SetValue( false );
+		
+		ConMsg( "Must define GL_BATCH_PERF_ANALYSIS to use this feature" );
+	}
+#endif
+
+	g_nTotalDrawsOrClears = 0;
+				
+#if GL_TELEMETRY_GPU_ZONES
+	g_TelemetryGPUStats.Clear();
+#endif
 
 	return S_OK;
 }
+
+#ifdef OSX
 
 #pragma mark ----- Textures - (IDirect3DDevice9)
 #pragma mark ( create functions for each texture are now adjacent to the rest of the methods for each texture class)
 
-
-HRESULT IDirect3DDevice9::SetTexture(DWORD Stage,IDirect3DBaseTexture9* pTexture)
-{
-	// texture sets are sent through immediately to GLM
-	// but we also latch the value so we know which TMU's are active.
-	// whuch can help FlushSamplers do less work.
-	
-	// place new tex
-	m_textures[Stage] = pTexture;
-	if (!pTexture)
-	{
-		m_ctx->SetSamplerTex( Stage, NULL );
-	}
-	else
-	{
-		m_ctx->SetSamplerTex( Stage, pTexture->m_tex );
-	}
-	
-	return S_OK;
-}
+#endif
 
 HRESULT IDirect3DDevice9::GetTexture(DWORD Stage,IDirect3DBaseTexture9** ppTexture)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// if implemented, should it increase the ref count ??
-	GLMDebugger();
+	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
 
 
+#ifdef OSX
+
 #pragma mark ----- RTs and Surfaces - (IDirect3DDevice9)
 
-HRESULT IDirect3DDevice9::CreateRenderTarget(UINT Width,UINT Height,D3DFORMAT Format,D3DMULTISAMPLE_TYPE MultiSample,DWORD MultisampleQuality,BOOL Lockable,IDirect3DSurface9** ppSurface,VD3DHANDLE* pSharedHandle, char *debugLabel)
+#endif
+
+HRESULT IDirect3DDevice9::CreateRenderTarget(UINT Width,UINT Height,D3DFORMAT Format,D3DMULTISAMPLE_TYPE MultiSample,DWORD MultisampleQuality,BOOL Lockable,IDirect3DSurface9** ppSurface,VD3DHANDLE* pSharedHandle, char *pDebugLabel)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	HRESULT result = S_OK;
 	
+	m_ObjectStats.m_nTotalSurfaces++;
+	m_ObjectStats.m_nTotalRenderTargets++;
+
 	IDirect3DSurface9 *surf = new IDirect3DSurface9;
 	surf->m_restype = D3DRTYPE_SURFACE;
 
@@ -2422,7 +3093,7 @@ HRESULT IDirect3DDevice9::CreateRenderTarget(UINT Width,UINT Height,D3DFORMAT Fo
 		// FIXME no support for "MS quality" yet
 	}
 
-	surf->m_tex			= m_ctx->NewTex( &rtkey, debugLabel );
+	surf->m_tex			= m_ctx->NewTex( &rtkey, 1, pDebugLabel );
 	surf->m_face		= 0;
 	surf->m_mip			= 0;
 	
@@ -2437,12 +3108,156 @@ HRESULT IDirect3DDevice9::CreateRenderTarget(UINT Width,UINT Height,D3DFORMAT Fo
     surf->m_desc.Height				=	Height;
 
 	*ppSurface = (result==S_OK) ? surf : NULL;
+
+	#if IUNKNOWN_ALLOC_SPEW
+		char scratch[1024];
+		sprintf(scratch,"RT %s", surf->m_tex->m_layout->m_layoutSummary );
+		surf->SetMark( true, scratch ); 
+	#endif
+	
 	
 	return result;
 }
 
+void IDirect3DDevice9::UpdateBoundFBO()
+{
+	RenderTargetState_t renderTargetState;
+	for ( uint i = 0; i < 4; i++ )
+	{
+		renderTargetState.m_pRenderTargets[i] = m_pRenderTargets[i] ? m_pRenderTargets[i]->m_tex : NULL;
+	}
+	renderTargetState.m_pDepthStencil = m_pDepthStencil ? m_pDepthStencil->m_tex : NULL;
+	CUtlMap < RenderTargetState_t, CGLMFBO * >::IndexType_t index = m_pFBOs->Find( renderTargetState );
+
+	if ( m_pFBOs->IsValidIndex( index ) )
+	{
+		Assert( (*m_pFBOs)[index] );
+		
+		m_ctx->m_drawingFBO = (*m_pFBOs)[index];
+	} 
+	else 
+	{
+		CGLMFBO *newFBO = m_ctx->NewFBO();
+
+		m_pFBOs->Insert( renderTargetState, newFBO );
+		
+		uint nNumBound = 0;
+
+		for ( uint i = 0; i < 4; i++ )
+		{
+			if ( !m_pRenderTargets[i] )
+				continue;
+
+			GLMFBOTexAttachParams rtParams;
+			memset( &rtParams, 0, sizeof(rtParams) );
+
+			rtParams.m_tex		= m_pRenderTargets[i]->m_tex;
+			rtParams.m_face		= m_pRenderTargets[i]->m_face;
+			rtParams.m_mip		= m_pRenderTargets[i]->m_mip;
+			rtParams.m_zslice	= 0;
+
+			newFBO->TexAttach( &rtParams, (EGLMFBOAttachment)(kAttColor0 + i) );
+			nNumBound++;
+		}
+
+		if ( m_pDepthStencil ) 
+		{
+			GLMFBOTexAttachParams	depthParams;
+			memset( &depthParams, 0, sizeof(depthParams) );
+
+			depthParams.m_tex = m_pDepthStencil->m_tex;
+
+			EGLMFBOAttachment destAttach = (depthParams.m_tex->m_layout->m_format->m_glDataFormat != 34041) ? kAttDepth : kAttDepthStencil;
+
+			newFBO->TexAttach( &depthParams, destAttach );
+			nNumBound++;
+		}
+		
+		(void)nNumBound;
+
+		Assert( nNumBound );
+
+#if GLMDEBUG
+		Assert( newFBO->IsReady() );
+#endif
+
+		m_ctx->m_drawingFBO = newFBO;
+	}
+
+	m_ctx->BindFBOToCtx( m_ctx->m_drawingFBO, GL_FRAMEBUFFER_EXT );
+
+	m_bFBODirty = false;
+}
+
+void IDirect3DDevice9::ResetFBOMap()
+{
+	if ( !m_pFBOs )
+		return;
+
+	FOR_EACH_MAP_FAST( (*m_pFBOs), i )
+	{
+		const RenderTargetState_t &rtState = m_pFBOs->Key( i ); (void)rtState;
+		CGLMFBO *pFBO = (*m_pFBOs)[i];
+				
+		m_ctx->DelFBO( pFBO );
+	}
+
+	m_pFBOs->Purge();
+
+	m_bFBODirty = true;
+}
+
+void IDirect3DDevice9::ScrubFBOMap( CGLMTex *pTex )
+{
+	Assert( pTex );
+
+	if ( !m_pFBOs )
+		return;
+				
+	CUtlVectorFixed< RenderTargetState_t, 128 > fbosToRemove;
+	
+	FOR_EACH_MAP_FAST( (*m_pFBOs), i )
+	{
+		const RenderTargetState_t &rtState = m_pFBOs->Key( i );
+		CGLMFBO *pFBO = (*m_pFBOs)[i]; (void)pFBO;
+
+		if ( rtState.RefersTo( pTex ) )
+		{
+			fbosToRemove.AddToTail( rtState );
+		}
+	}
+
+	for ( int i = 0; i < fbosToRemove.Count(); ++i )
+	{
+		const RenderTargetState_t &rtState = fbosToRemove[i];
+
+		CUtlMap < RenderTargetState_t, CGLMFBO * >::IndexType_t index = m_pFBOs->Find( rtState );
+
+		if ( !m_pFBOs->IsValidIndex( index ) )
+		{
+			Assert( 0 );
+			continue;
+		}
+		
+		CGLMFBO *pFBO = (*m_pFBOs)[index];
+						
+		m_ctx->DelFBO( pFBO );
+
+		m_pFBOs->RemoveAt( index );
+
+		m_bFBODirty = true;
+	}
+
+	//GLMDebugPrintf( "IDirect3DDevice9::ScrubFBOMap: Removed %u entries\n", fbosToRemove.Count() );
+}
 HRESULT IDirect3DDevice9::SetRenderTarget(DWORD RenderTargetIndex,IDirect3DSurface9* pRenderTarget)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	tmZone( TELEMETRY_LEVEL2, TMZF_NONE, "%s", __FUNCTION__ );
+	
+	Assert( RenderTargetIndex < 4 );
+
 	HRESULT result = S_OK;
 
 	GLMPRINTF(("-F- SetRenderTarget index=%d, surface=%8x (tex=%8x %s)",
@@ -2456,29 +3271,46 @@ HRESULT IDirect3DDevice9::SetRenderTarget(DWORD RenderTargetIndex,IDirect3DSurfa
 	
 	// behaviors...
 	// if new surf is same as old surf, no change in refcount, in fact, it's early exit
-	IDirect3DSurface9 *oldTarget = m_rtSurfaces[RenderTargetIndex];
+	IDirect3DSurface9 *oldTarget = m_pRenderTargets[RenderTargetIndex];
 
 	if (pRenderTarget == oldTarget)
 	{
 		GLMPRINTF(("-F-             --> no change",RenderTargetIndex));
 		return S_OK;
 	}
-	
+			
+
+	// Fix this if porting to x86_64
+	if ( m_pRenderTargets[RenderTargetIndex] )
+
+
+	{
+
+
+
+
+
+
+
+
+
+
+
 	// we now know that the new surf is not the same as the old surf.
 	// you can't assume either one is non NULL here though.
 	
-	if (m_rtSurfaces[RenderTargetIndex])
-	{
-		m_rtSurfaces[RenderTargetIndex]->Release();	// out with old
+		m_pRenderTargets[RenderTargetIndex]->Release( 1, "-A  SetRenderTarget private release" );
 	}
 
 	if (pRenderTarget)
 	{
-		pRenderTarget->AddRef();					// in with new
+		pRenderTarget->AddRef( 1, "+A  SetRenderTarget private addref"  );						// again, private refcount being raised
 	}
+	m_pRenderTargets[RenderTargetIndex] = pRenderTarget;	
 	
-	m_rtSurfaces[RenderTargetIndex] = pRenderTarget;	// emplace it whether NULL or not
+	m_bFBODirty = true;
 
+/*
 	if (!pRenderTarget)
 	{		
 		GLMPRINTF(("-F-             --> Setting NULL render target on index=%d ",RenderTargetIndex));
@@ -2497,34 +3329,51 @@ HRESULT IDirect3DDevice9::SetRenderTarget(DWORD RenderTargetIndex,IDirect3DSurfa
 		
 		m_drawableFBO->TexAttach( &rtParams, (EGLMFBOAttachment)(kAttColor0 + RenderTargetIndex) );
 	}
+*/
+
+#if GL_BATCH_PERF_ANALYSIS && GL_BATCH_PERF_ANALYSIS_WRITE_PNGS
+	if ( m_pBatch_vis_bitmap && m_pBatch_vis_bitmap->is_valid() && !RenderTargetIndex )
+	{
+		m_pBatch_vis_bitmap->fill_box(0, m_nBatchVisY, m_pBatch_vis_bitmap->width(), 1, 30, 20, 20);
+		m_nBatchVisY += 1;
+	}
+#endif
 
 	return result;
 }
 
+
 HRESULT IDirect3DDevice9::GetRenderTarget(DWORD RenderTargetIndex,IDirect3DSurface9** ppRenderTarget)
 {
-	if ( !m_rtSurfaces[ RenderTargetIndex ] )
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	if ( !m_pRenderTargets[ RenderTargetIndex ] )
 		return D3DERR_NOTFOUND;
 	
-	if ( ( RenderTargetIndex < 0 ) || ( RenderTargetIndex > 4 ) || !ppRenderTarget )
+	if ( ( RenderTargetIndex > 4 ) || !ppRenderTarget )
 		return D3DERR_INVALIDCALL;
 
 	// safe because of early exit on NULL above
-	m_rtSurfaces[ RenderTargetIndex ]->AddRef();	// per http://msdn.microsoft.com/en-us/library/bb174404(VS.85).aspx
+	m_pRenderTargets[ RenderTargetIndex ]->AddRef(0, "+B GetRenderTarget public addref");	// per http://msdn.microsoft.com/en-us/library/bb174404(VS.85).aspx
 	
-	*ppRenderTarget = m_rtSurfaces[ RenderTargetIndex ];
+	*ppRenderTarget = m_pRenderTargets[ RenderTargetIndex ];
 	
 	return S_OK;
 }
 
-HRESULT IDirect3DDevice9::CreateOffscreenPlainSurface(UINT Width,UINT Height,D3DFORMAT Format,D3DPOOL Pool,IDirect3DSurface9** ppSurface,VD3DHANDLE* pSharedHandle)
+HRESULT IDirect3DDevice9::CreateOffscreenPlainSurface( UINT Width,UINT Height,D3DFORMAT Format,D3DPOOL Pool,IDirect3DSurface9** ppSurface,VD3DHANDLE* pSharedHandle )
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// set surf->m_restype to D3DRTYPE_SURFACE...
 
 	// this is almost identical to CreateRenderTarget..
 	
 	HRESULT result = S_OK;
 	
+	m_ObjectStats.m_nTotalSurfaces++;
+	m_ObjectStats.m_nTotalRenderTargets++;
+
 	IDirect3DSurface9 *surf = new IDirect3DSurface9;
 	surf->m_restype = D3DRTYPE_SURFACE;
 
@@ -2541,7 +3390,7 @@ HRESULT IDirect3DDevice9::CreateOffscreenPlainSurface(UINT Width,UINT Height,D3D
 	rtkey.m_texFormat	=	Format;
 	rtkey.m_texFlags	=	kGLMTexRenderable;
 
-	surf->m_tex			=	m_ctx->NewTex( &rtkey, "offscreen plain surface" );
+	surf->m_tex			=	m_ctx->NewTex( &rtkey, 1, "offscreen plain surface" );
 	surf->m_face		=	0;
 	surf->m_mip			=	0;
 	
@@ -2562,12 +3411,18 @@ HRESULT IDirect3DDevice9::CreateOffscreenPlainSurface(UINT Width,UINT Height,D3D
 
 HRESULT IDirect3DDevice9::CreateDepthStencilSurface(UINT Width,UINT Height,D3DFORMAT Format,D3DMULTISAMPLE_TYPE MultiSample,DWORD MultisampleQuality,BOOL Discard,IDirect3DSurface9** ppSurface,VD3DHANDLE* pSharedHandle)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	Assert( ( Format == D3DFMT_D16 ) || ( Format == D3DFMT_D24X8 ) || ( Format == D3DFMT_D24S8 ) );
 	HRESULT result = S_OK;
 	
+	m_ObjectStats.m_nTotalSurfaces++;
+	m_ObjectStats.m_nTotalRenderTargets++;
+
 	IDirect3DSurface9 *surf = new IDirect3DSurface9;
 	surf->m_restype = D3DRTYPE_SURFACE;
 
-	surf->m_device		= this;				// always set device on creations!
+	surf->m_device = this;				// always set device on creations!
 	
 	GLMTexLayoutKey depthkey;
 	memset( &depthkey, 0, sizeof(depthkey) );
@@ -2578,7 +3433,12 @@ HRESULT IDirect3DDevice9::CreateDepthStencilSurface(UINT Width,UINT Height,D3DFO
 	depthkey.m_zSize		=	1;
 
 	depthkey.m_texFormat	=	Format;
-	depthkey.m_texFlags		=	kGLMTexRenderable | kGLMTexIsDepth | kGLMTexIsStencil;
+	depthkey.m_texFlags		=	kGLMTexRenderable | kGLMTexIsDepth;
+		
+	if ( Format == D3DFMT_D24S8 )
+	{
+		depthkey.m_texFlags |= kGLMTexIsStencil;
+	}
 
 	if ( (MultiSample !=0) && (!m_ctx->Caps().m_nvG7x) )
 	{
@@ -2587,7 +3447,7 @@ HRESULT IDirect3DDevice9::CreateDepthStencilSurface(UINT Width,UINT Height,D3DFO
 		// FIXME no support for "MS quality" yet
 	}
 
-	surf->m_tex				= m_ctx->NewTex( &depthkey, "depth-stencil surface" );
+	surf->m_tex				= m_ctx->NewTex( &depthkey, 1, "depth-stencil surface" );
 	surf->m_face			= 0;
 	surf->m_mip				= 0;
 
@@ -2607,8 +3467,10 @@ HRESULT IDirect3DDevice9::CreateDepthStencilSurface(UINT Width,UINT Height,D3DFO
 	return result;
 }
 
-HRESULT IDirect3DDevice9::SetDepthStencilSurface(IDirect3DSurface9* pNewZStencil)
+HRESULT IDirect3DDevice9::SetDepthStencilSurface( IDirect3DSurface9* pNewZStencil )
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	HRESULT	result = S_OK;
 
 	GLMPRINTF(("-F- SetDepthStencilSurface, surface=%8x (tex=%8x %s)",
@@ -2617,77 +3479,56 @@ HRESULT IDirect3DDevice9::SetDepthStencilSurface(IDirect3DSurface9* pNewZStencil
 		pNewZStencil ? pNewZStencil->m_tex->m_layout->m_layoutSummary : ""
 	));
 
-	if (pNewZStencil)
-	{
-		// do not do an AddRef here..
-	}
-
-	if (m_dsSurface)
-	{
-		// do not do a Release here..
-	}
-
-	if (m_dsSurface != pNewZStencil)
-	{
-		GLMPRINTF(("-F-             --> attaching depthstencil %8x on drawing FBO (%8x)", pNewZStencil, m_drawableFBO));
-
-		m_dsSurface = pNewZStencil;
-		
-		// aka FBO attach
-
-		GLMFBOTexAttachParams	depthParams;
-		memset( &depthParams, 0, sizeof(depthParams) );
-		
-			// NULL is OK - it means unbind the depth buffer
-		depthParams.m_tex	= (pNewZStencil) ? pNewZStencil->m_tex : NULL;
-		depthParams.m_face	= 0;
-		depthParams.m_mip	= 0;
-		depthParams.m_zslice= 0;
-
-		// brute force baby
-		// clear old attachments in all D/S categories
-		m_drawableFBO->TexDetach( kAttStencil );
-		m_drawableFBO->TexDetach( kAttDepth );
-		m_drawableFBO->TexDetach( kAttDepthStencil );
-		
-		// select dest for new attachment
-		
-		if (depthParams.m_tex!=NULL)
-		{
-			EGLMFBOAttachment destAttach = (depthParams.m_tex->m_layout->m_format->m_glDataFormat != 34041) ? kAttDepth : kAttDepthStencil;
-			m_drawableFBO->TexAttach( &depthParams, destAttach );	// attach(NULL) is allowed to mean "detach".
-		}
-	}
-	else
+	if ( pNewZStencil == m_pDepthStencil )
 	{
 		GLMPRINTF(("-F-             --> no change"));
+		return S_OK;
 	}
 
+	if ( pNewZStencil )
+	{
+		pNewZStencil->AddRef(1, "+A  SetDepthStencilSurface private addref");
+	}
+
+	if ( m_pDepthStencil )
+	{
+		// Note this Release() could cause the surface to be deleted!
+		m_pDepthStencil->Release(1, "-A  SetDepthStencilSurface private release");
+	}
+	
+	m_pDepthStencil = pNewZStencil;
+
+	m_bFBODirty = true;
+		
 	return result;
 }
 
 HRESULT IDirect3DDevice9::GetDepthStencilSurface(IDirect3DSurface9** ppZStencilSurface)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	if ( !ppZStencilSurface )
 	{
 		return D3DERR_INVALIDCALL;		
 	}
 	
-	if ( !m_dsSurface )
+	if ( !m_pDepthStencil )
 	{
 		*ppZStencilSurface = NULL;
 		return D3DERR_NOTFOUND;
 	}
 
-	m_dsSurface->AddRef();			// per http://msdn.microsoft.com/en-us/library/bb174384(VS.85).aspx
+	m_pDepthStencil->AddRef(0, "+B  GetDepthStencilSurface public addref");			// per http://msdn.microsoft.com/en-us/library/bb174384(VS.85).aspx
 
-	*ppZStencilSurface = m_dsSurface;
+	*ppZStencilSurface = m_pDepthStencil;
 
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::GetRenderTargetData(IDirect3DSurface9* pRenderTarget,IDirect3DSurface9* pDestSurface)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// is it just a blit ?
 
 	this->StretchRect( pRenderTarget, NULL, pDestSurface, NULL, D3DTEXF_NONE ); // is this good enough ???
@@ -2697,14 +3538,23 @@ HRESULT IDirect3DDevice9::GetRenderTargetData(IDirect3DSurface9* pRenderTarget,I
 
 HRESULT IDirect3DDevice9::GetFrontBufferData(UINT iSwapChain,IDirect3DSurface9* pDestSurface)
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::StretchRect(IDirect3DSurface9* pSourceSurface,CONST RECT* pSourceRect,IDirect3DSurface9* pDestSurface,CONST RECT* pDestRect,D3DTEXTUREFILTERTYPE Filter)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// find relevant slices in GLM tex
 
+	if ( m_bFBODirty )
+	{
+		UpdateBoundFBO();
+	}
+		
 	CGLMTex	*srcTex = pSourceSurface->m_tex;
 	int srcSliceIndex = srcTex->CalcSliceIndex( pSourceSurface->m_face, pSourceSurface->m_mip );
 	GLMTexLayoutSlice *srcSlice = &srcTex->m_layout->m_slices[ srcSliceIndex ];
@@ -2782,30 +3632,36 @@ HRESULT IDirect3DDevice9::StretchRect(IDirect3DSurface9* pSourceSurface,CONST RE
 // other way when translating from D3D to GL at this level
 //
 // This returns a mask, since multiple GLSL "varyings" can be tagged with centroid
+// Use Portal 2's centroid flags and shadow samplers. Slot 15 is not a
+// shadow sampler here (Phong samples ambient occlusion from it).
 static uint32 CentroidMaskFromName( bool bPixelShader, const char *pName )
 {
 	if ( !pName )
 		return 0;
 	
+	// Important: The centroid bitflags must match between all linked vertex/pixel shaders!
 	if ( bPixelShader )
 	{
-		if ( V_stristr( pName, "lightmappedgeneric_ps" ) ||
-			 V_stristr( pName, "worldtwotextureblend_ps" ) ||
+		if ( V_stristr( pName, "lightmappedgeneric_ps" ) || V_stristr( pName, "worldtwotextureblend_ps" ) ||
 			 V_stristr( pName, "lightmappedpaint_ps" ) )
 		{
-				return (0x01 << 2) | (0x01 << 3); // iterators 2 and 3
+			return (0x01 << 2) | (0x01 << 3); // iterators 2 and 3
 		}
-		else if ( V_stristr( pName, "lightmappedreflective_ps" ) || V_stristr( pName, "water_ps" ) )
+		else if ( V_stristr( pName, "lightmappedreflective_ps" ) )
 		{
 			return (0x01 << 6) | (0x01 << 7); // iterators 6 and 7
 		}
+		else if ( V_stristr( pName, "water_ps" ) )
+		{
+			return 0xC0;
+		}
 		else if ( V_stristr( pName, "shadow_ps" ) )
 		{
-			return (0x01 << 0) | (0x01 << 1) | (0x01 << 3) | (0x01 << 3) | (0x01 << 4); // iterators 0 through 4
+			return 0x1B;
 		}
-		else if ( V_stristr( pName, "shatteredglass_ps" ) )
+		else if ( V_stristr( pName, "ShatteredGlass_ps" ) )
 		{
-			return (0x01 << 2); // iterator 2
+			return 0x4;
 		}
 		else if ( V_stristr( pName, "WorldVertexAlpha_ps" ) || V_stristr( pName, "WorldVertexTransition_ps" ) )
 		{
@@ -2821,17 +3677,21 @@ static uint32 CentroidMaskFromName( bool bPixelShader, const char *pName )
 		{
 			return (0x01 << 2) | (0x01 << 3); // iterators 2 and 3
 		}
-		else if ( V_stristr( pName, "lightmappedreflective_vs" ) || V_stristr( pName, "water_vs" ) )
+		else if ( V_stristr( pName, "lightmappedreflective_vs" ) )
 		{
 			return (0x01 << 6) | (0x01 << 7); // iterators 6 and 7
 		}
+		else if ( V_stristr( pName, "water_vs" ) )
+		{
+			return 0xC0;
+		}
 		else if ( V_stristr( pName, "shadow_vs" ) )
 		{
-			return (0x01 << 0) | (0x01 << 1) | (0x01 << 3) | (0x01 << 3) | (0x01 << 4); // iterators 0 through 4
+			return 0x1B;
 		}
-		else if ( V_stristr( pName, "shatteredglass_vs" ) )
+		else if ( V_stristr( pName, "ShatteredGlass_vs" ) )
 		{
-			return (0x01 << 2); // iterator 2
+			return 0x4;
 		}
 	}
 	
@@ -2842,82 +3702,85 @@ static uint32 CentroidMaskFromName( bool bPixelShader, const char *pName )
 
 // This totally sucks, but this information can't be gleaned any
 // other way when translating from D3D to GL at this level
-static int ShadowDepthSamplerFromName( const char *pName )
+static int ShadowDepthSamplerMaskFromName( const char *pName )
 {
 	if ( !pName )
-		return -1;	
+		return 0;	
 	
 	if ( V_stristr( pName, "water_ps" ) )
 	{
-		return 7;
+		return (1<<7);
 	}
 	else if ( V_stristr( pName, "infected_ps" ) )
 	{
-		return 1;
+		return (1<<1);
 	}
 	else if ( V_stristr( pName, "phong_ps" ) )
 	{
-		return 4;
+		return (1<<4);
 	}
 	else if ( V_stristr( pName, "vertexlit_and_unlit_generic_bump_ps" ) )
 	{
-		return 8;
+		return (1<<8);
 	}
 	else if ( V_stristr( pName, "vertexlit_and_unlit_generic_ps" ) )
 	{
-		return 8;
+		return (1<<8);
 	}
 	else if ( V_stristr( pName, "eye_refract_ps" ) )
 	{
-		return 6;
+		return (1<<6);
 	}
 	else if ( V_stristr( pName, "eyes_flashlight_ps" ) )
 	{
-		return 4;
+		return (1<<4);
 	}
 	else if ( V_stristr( pName, "worldtwotextureblend_ps" ) ) 
 	{
-		return 7;
+		return (1<<7);
 	}
 	else if ( V_stristr( pName, "teeth_flashlight_ps" ) ) 
 	{
-		return 2;
+		return (1<<2);
 	}
 	else if ( V_stristr( pName, "flashlight_ps" ) ) // substring of above, make sure this comes last!!
 	{
-		return 7;
+		return (1<<7);
 	}
-	
 	// This shader doesn't have a shadow depth map sampler
-	return -1;
+	return 0;
 }
 
+#ifdef OSX
 
 #pragma mark ----- Pixel Shaders - (IDirect3DDevice9)
 
-HRESULT IDirect3DDevice9::CreatePixelShader(CONST DWORD* pFunction,IDirect3DPixelShader9** ppShader, const char *pShaderName, char *debugLabel)
+#endif
+
+HRESULT IDirect3DDevice9::CreatePixelShader(CONST DWORD* pFunction,IDirect3DPixelShader9** ppShader, const char *pShaderName, char *pDebugLabel, const uint32 *pCentroidMask )
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	HRESULT	result = D3DERR_INVALIDCALL;
 	*ppShader = NULL;
 	
-	int nShadowDepthSampler = ShadowDepthSamplerFromName( pShaderName );
-	uint32 nCentroidMask = CentroidMaskFromName( true, pShaderName );
-	
-	if ( g_bUseControlFlow || !m_ctx->Caps().m_hasDualShaders )
+	int nShadowDepthSamplerMask = ShadowDepthSamplerMaskFromName( pShaderName );
+	uint nCentroidMask = CentroidMaskFromName( true, pShaderName );
+
+	if ( pCentroidMask )
 	{
-		// either having control-flow 'on' or -glmdualshaders 'off' disqualifies ARB assembler mode
-		g_useASMTranslations = false;
+		if ( *pCentroidMask != nCentroidMask )
+		{
+			char buf[256];
+			V_snprintf( buf, sizeof( buf ), "IDirect3DDevice9::CreatePixelShader: shaderapi's centroid mask (0x%08X) differs from mask derived from shader name (0x%08X) for shader %s\n", *pCentroidMask, nCentroidMask, pDebugLabel );
+			Plat_DebugString( buf );
+		}
+		// It would be great if we could use these centroid masks passed in from shaderapi - but unfortunately they're only available for pixel shaders, and we also need to compute matching masks for vertex shaders!
+		//nCentroidMask = *pCentroidMask;
 	}
 
-	if ( ! (g_useASMTranslations || g_useGLSLTranslations) )
 	{
-		Assert(!"Must set at least one translation option..");
-		*ppShader = NULL;
-		return -1;
-	}
-	else
-	{
-		int numTranslations = (g_useASMTranslations!=0) + (g_useGLSLTranslations!=0);
+		int numTranslations = 1;
 		
 		bool bVertexShader = false;
 
@@ -2929,53 +3792,34 @@ HRESULT IDirect3DDevice9::CreatePixelShader(CONST DWORD* pFunction,IDirect3DPixe
 		CUtlBuffer transbuf( 3000, numTranslations * maxTranslationSize, CUtlBuffer::TEXT_BUFFER );
 		CUtlBuffer tempbuf( 3000, maxTranslationSize, CUtlBuffer::TEXT_BUFFER );
 
-		if ( g_useASMTranslations )
-		{
-			// no extra tag needed for ARBfp, just use the !!ARBfp marker
+		transbuf.PutString( "//GLSLfp\n" );		// this is required so GLM can crack the text apart
 
-			tempbuf.EnsureCapacity( maxTranslationSize );
-			g_D3DToOpenGLTranslatorASM.TranslateShader( (uint32 *) pFunction, &tempbuf, &bVertexShader, D3DToGL_OptionUseEnvParams,	nShadowDepthSampler, 0, debugLabel );
-
-			// grow to encompass...
-			transbuf.PutString ( (char*)tempbuf.Base() );
-			transbuf.PutString( "\n\n" );	// whitespace
-		}
-
-		if ( g_useGLSLTranslations )
-		{
-			transbuf.PutString( "//GLSLfp\n" );		// this is required so GLM can crack the text apart
-
-			// note the GLSL translator wants its own buffer
-			tempbuf.EnsureCapacity( maxTranslationSize );
+		// note the GLSL translator wants its own buffer
+		tempbuf.EnsureCapacity( maxTranslationSize );
 			
-			uint glslPixelShaderOptions = D3DToGL_OptionGLSL | D3DToGL_OptionUseEnvParams;
+		uint glslPixelShaderOptions = D3DToGL_OptionUseEnvParams;// | D3DToGL_OptionAllowStaticControlFlow;
 			
 
-			// Fake SRGB mode - needed on R500, probably indefinitely.
-			// Do this stuff if caps show m_needsFakeSRGB=true and the sRGBWrite state is true
-			// (but not if it's engine_post which is special)
+		// Fake SRGB mode - needed on R500, probably indefinitely.
+		// Do this stuff if caps show m_needsFakeSRGB=true and the sRGBWrite state is true
+		// (but not if it's engine_post which is special)
 
-			if (!m_ctx->Caps().m_hasGammaWrites)
+		if (!m_ctx->Caps().m_hasGammaWrites)
+		{
+			if ( pShaderName )
 			{
-				if ( pShaderName )
+				if ( !V_stristr( pShaderName, "engine_post" ) )
 				{
-					if ( !V_stristr( pShaderName, "engine_post" ) )
-					{
-						glslPixelShaderOptions |= D3DToGL_OptionSRGBWriteSuffix;
-					}
+					glslPixelShaderOptions |= D3DToGL_OptionSRGBWriteSuffix;
 				}
 			}
-
-			if (m_ctx->Caps().m_hasBindableUniforms)
-			{
-				glslPixelShaderOptions |= D3DToGL_OptionUseBindableUniforms;
-			}
-			g_D3DToOpenGLTranslatorGLSL.TranslateShader( (uint32 *) pFunction, &tempbuf, &bVertexShader, glslPixelShaderOptions, nShadowDepthSampler, nCentroidMask, debugLabel );
-			
-			transbuf.PutString( (char*)tempbuf.Base() );
-			transbuf.PutString( "\n\n" );	// whitespace
 		}
-		
+
+		g_D3DToOpenGLTranslatorGLSL.TranslateShader( (uint32 *) pFunction, &tempbuf, &bVertexShader, glslPixelShaderOptions, nShadowDepthSamplerMask, nCentroidMask, pDebugLabel );
+			
+		transbuf.PutString( (char*)tempbuf.Base() );
+		transbuf.PutString( "\n\n" );	// whitespace
+				
 		if ( bVertexShader )
 		{
 			// don't cross the streams
@@ -2984,51 +3828,143 @@ HRESULT IDirect3DDevice9::CreatePixelShader(CONST DWORD* pFunction,IDirect3DPixe
 		}
 		else
 		{
+			m_ObjectStats.m_nTotalPixelShaders++;
+
 			IDirect3DPixelShader9 *newprog = new IDirect3DPixelShader9;
+
+			newprog->m_pixHighWater = 0;
+			newprog->m_pixSamplerMask = 0;
+			newprog->m_pixSamplerTypes = 0;
 					
-			newprog->m_pixProgram = m_ctx->NewProgram( kGLMFragmentProgram, (char *)transbuf.Base() ) ;
+			newprog->m_pixProgram = m_ctx->NewProgram( kGLMFragmentProgram, (char *)transbuf.Base(), pShaderName ? pShaderName : "?" ) ;
+			newprog->m_pixProgram->m_nCentroidMask = nCentroidMask;
+			newprog->m_pixProgram->m_nShadowDepthSamplerMask = nShadowDepthSamplerMask;
+			
+			newprog->m_pixProgram->m_bTranslatedProgram = true;
+			newprog->m_pixProgram->m_maxVertexAttrs = 0;
 
 			newprog->m_device = this;
 			
 			//------ find the frag program metadata and extract it..
-
-			// find the highwater mark
-			char *highWaterPrefix = "//HIGHWATER-";		// try to arrange this so it can work with pure GLSL if needed
-			char *highWaterStr = strstr( (char *)transbuf.Base(), highWaterPrefix );
-			if (highWaterStr)
+						
+			
 			{
-				char *highWaterActualData = highWaterStr + strlen( highWaterPrefix );
+				// find the highwater mark
+				char *highWaterPrefix = "//HIGHWATER-";		// try to arrange this so it can work with pure GLSL if needed
+				char *highWaterStr = strstr( (char *)transbuf.Base(), highWaterPrefix );
+				if (highWaterStr)
+				{
+					char *highWaterActualData = highWaterStr + strlen( highWaterPrefix );
 				
-				int value = -1;
-				sscanf( highWaterActualData, "%d", &value );
+					int value = -1;
+					sscanf( highWaterActualData, "%d", &value );
 
-				newprog->m_pixHighWater = value;
-				newprog->m_pixProgram->m_descs[kGLMGLSL].m_highWater = value;
+					newprog->m_pixHighWater = value;
+					newprog->m_pixProgram->m_descs[kGLMGLSL].m_highWater = value;
+				}
+				else
+				{
+					Assert(!"couldn't find sampler map in pixel shader");
+				}
 			}
-			else
+
 			{
-				Assert(!"couldn't find sampler map in pixel shader");
-			}
+				// find the sampler map
+				char *samplerMaskPrefix = "//SAMPLERMASK-";		// try to arrange this so it can work with pure GLSL if needed
 			
-			// find the sampler map
-			char *samplerMaskPrefix = "//SAMPLERMASK-";		// try to arrange this so it can work with pure GLSL if needed
-			
-			char *samplerMaskStr = strstr( (char *)transbuf.Base(), samplerMaskPrefix );
-			if (samplerMaskStr)
-			{
-				char *samplerMaskActualData = samplerMaskStr + strlen( samplerMaskPrefix );
+				char *samplerMaskStr = strstr( (char *)transbuf.Base(), samplerMaskPrefix );
+				if (samplerMaskStr)
+				{
+					char *samplerMaskActualData = samplerMaskStr + strlen( samplerMaskPrefix );
 				
-				int value = -1;
-				sscanf( samplerMaskActualData, "%04x", &value );
+					int value = -1;
+					sscanf( samplerMaskActualData, "%04x", &value );
 
-				newprog->m_pixSamplerMask = value;
-				newprog->m_pixProgram->m_samplerMask = value;	// helps GLM maintain a better linked pair cache even when SRGB sampler state changes
+					newprog->m_pixSamplerMask = value;
+					newprog->m_pixProgram->m_samplerMask = value;	// helps GLM maintain a better linked pair cache even when SRGB sampler state changes
+										
+					int nMaxReg;
+					for ( nMaxReg = 31; nMaxReg >= 0; --nMaxReg )
+						if ( value & ( 1 << nMaxReg ) )
+							break;
+
+					newprog->m_pixProgram->m_maxSamplers = nMaxReg + 1;
+
+					int nNumUsedSamplers = 0;
+					for ( int i = 31; i >= 0; --i)
+						if ( value & ( 1 << i ) )
+							nNumUsedSamplers++;
+					newprog->m_pixProgram->m_nNumUsedSamplers = nNumUsedSamplers;
+				}
+				else
+				{
+					Assert(!"couldn't find sampler map in pixel shader");
+				}
 			}
-			else
+
 			{
-				Assert(!"couldn't find sampler map in pixel shader");
+				// find the sampler map
+				char *samplerTypesPrefix = "//SAMPLERTYPES-";		// try to arrange this so it can work with pure GLSL if needed
+
+				char *samplerTypesStr = strstr( (char *)transbuf.Base(), samplerTypesPrefix );
+				if (samplerTypesStr)
+				{
+					char *samplerTypesActualData = samplerTypesStr + strlen( samplerTypesPrefix );
+
+					int value = -1;
+					sscanf( samplerTypesActualData, "%08x", &value );
+
+					newprog->m_pixSamplerTypes = value;
+					newprog->m_pixProgram->m_samplerTypes = value;	// helps GLM maintain a better linked pair cache even when SRGB sampler state changes
+				}
+				else
+				{
+					Assert(!"couldn't find sampler types in pixel shader");
+				}
 			}
-			
+
+			{
+				// find the fb outputs used by this shader/combo
+				const GLenum buffers[] = { GL_COLOR_ATTACHMENT0_EXT, GL_COLOR_ATTACHMENT1_EXT, GL_COLOR_ATTACHMENT2_EXT, GL_COLOR_ATTACHMENT3_EXT };
+
+				char *fragDataMaskPrefix = "//FRAGDATAMASK-";		
+
+				char *fragDataMaskStr = strstr( (char *)transbuf.Base(), fragDataMaskPrefix );
+				if ( fragDataMaskStr )
+				{
+					char *fragDataActualData = fragDataMaskStr + strlen( fragDataMaskPrefix );
+
+					int value = -1;
+					sscanf( fragDataActualData, "%04x", &value );
+
+					newprog->m_pixFragDataMask = value;
+					newprog->m_pixProgram->m_fragDataMask = value;
+
+					newprog->m_pixProgram->m_numDrawBuffers = 0;
+					for( int i = 0; i < 4; i++ )
+					{
+						if( newprog->m_pixProgram->m_fragDataMask & ( 1 << i ) )
+						{
+							newprog->m_pixProgram->m_drawBuffers[ newprog->m_pixProgram->m_numDrawBuffers ] = buffers[ i ];
+							newprog->m_pixProgram->m_numDrawBuffers++;
+						}
+					}
+
+					if( newprog->m_pixProgram->m_numDrawBuffers ==  0 )
+					{
+						Assert(!"couldn't find fragment output in pixel shader");
+						newprog->m_pixProgram->m_drawBuffers[ 0 ] = buffers[ 0 ];
+						newprog->m_pixProgram->m_numDrawBuffers = 1;
+					}
+				}
+				else
+				{
+					newprog->m_pixFragDataMask = 0;
+					newprog->m_pixProgram->m_fragDataMask = 0;
+				}
+
+			}
+									
 			*ppShader = newprog;
 			
 			result = S_OK;
@@ -3041,6 +3977,8 @@ HRESULT IDirect3DDevice9::CreatePixelShader(CONST DWORD* pFunction,IDirect3DPixe
 
 IDirect3DPixelShader9::~IDirect3DPixelShader9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DPixelShader9" ));
 
 	if (m_device)
@@ -3059,69 +3997,72 @@ IDirect3DPixelShader9::~IDirect3DPixelShader9()
 }
 
 
-HRESULT IDirect3DDevice9::SetPixelShader(IDirect3DPixelShader9* pShader)
+HRESULT IDirect3DDevice9::SetPixelShaderNonInline(IDirect3DPixelShader9* pShader)
 {
-	if (pShader)
-	{
-		m_ctx->SetDrawingProgram( kGLMFragmentProgram, pShader->m_pixProgram );
-	}
-	else
-	{
-		m_ctx->SetDrawingProgram( kGLMFragmentProgram, NULL );
-	}
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	
+	m_ctx->SetFragmentProgram( pShader ? pShader->m_pixProgram : NULL );
 	m_pixelShader = pShader;
 
 	return S_OK;
 }
 
-HRESULT IDirect3DDevice9::SetPixelShaderConstantF(UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount)
+HRESULT IDirect3DDevice9::SetPixelShaderConstantFNonInline(UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	TOGL_NULL_DEVICE_CHECK;
+#if 0
+	const uint nRegToWatch = 3;
+	if ( ( ( StartRegister + Vector4fCount ) > nRegToWatch ) && ( StartRegister <= nRegToWatch ) )
+	{
+		char buf[256];
+		V_snprintf( buf, sizeof(buf ), "-- %f %f %f %f\n", pConstantData[(nRegToWatch - StartRegister)*4+0], pConstantData[(nRegToWatch - StartRegister)*4+1], pConstantData[(nRegToWatch - StartRegister)*4+2], pConstantData[(nRegToWatch - StartRegister)*4+3] );
+		Plat_DebugString( buf );
+	}
+#endif
 	m_ctx->SetProgramParametersF( kGLMFragmentProgram, StartRegister, (float *)pConstantData, Vector4fCount );
-
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::SetPixelShaderConstantB(UINT StartRegister,CONST BOOL* pConstantData,UINT  BoolCount)
 {
-	GLMPRINTF(("-X- Ignoring IDirect3DDevice9::SetPixelShaderConstantB call, count was %d", BoolCount ));
-// actually no way to do this yet.
-//	m_ctx->SetProgramParametersB( kGLMFragmentProgram, StartRegister, pConstantData, BoolCount );
-
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	TOGL_NULL_DEVICE_CHECK;
+	m_ctx->SetProgramParametersB( kGLMFragmentProgram, StartRegister, (int *)pConstantData, BoolCount );
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::SetPixelShaderConstantI(UINT StartRegister,CONST int* pConstantData,UINT Vector4iCount)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	TOGL_NULL_DEVICE_CHECK;
 	GLMPRINTF(("-X- Ignoring IDirect3DDevice9::SetPixelShaderConstantI call, count was %d", Vector4iCount ));
 //	m_ctx->SetProgramParametersI( kGLMFragmentProgram, StartRegister, pConstantData, Vector4iCount );
 	return S_OK;
 }
 
 
+#ifdef OSX
+
 #pragma mark ----- Vertex Shaders - (IDirect3DDevice9)
 
-HRESULT IDirect3DDevice9::CreateVertexShader(CONST DWORD* pFunction, IDirect3DVertexShader9** ppShader, const char *pShaderName, char *debugLabel)
+#endif
+
+HRESULT IDirect3DDevice9::CreateVertexShader(CONST DWORD* pFunction, IDirect3DVertexShader9** ppShader, const char *pShaderName, char *pDebugLabel)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	HRESULT	result = D3DERR_INVALIDCALL;
 	*ppShader = NULL;
 
 	uint32 nCentroidMask = CentroidMaskFromName( false, pShaderName );
-
-	if ( g_bUseControlFlow || !m_ctx->Caps().m_hasDualShaders )
+			
 	{
-		// either having control-flow 'on' or -glmdualshaders 'off' disqualifies ARB assembler mode
-		g_useASMTranslations = false;
-	}
-	
-	if ( ! (g_useASMTranslations || g_useGLSLTranslations) )
-	{
-		Assert(!"Must set at least one translation option..");
-		*ppShader = NULL;
-		return -1;
-	}
-	else
-	{
-		int numTranslations = (g_useASMTranslations!=0) + (g_useGLSLTranslations!=0);
+		int numTranslations = 1;
 		
 		bool bVertexShader = false;
 
@@ -3133,61 +4074,38 @@ HRESULT IDirect3DDevice9::CreateVertexShader(CONST DWORD* pFunction, IDirect3DVe
 		CUtlBuffer transbuf( 1000, numTranslations * maxTranslationSize, CUtlBuffer::TEXT_BUFFER );
 		CUtlBuffer tempbuf( 1000, maxTranslationSize, CUtlBuffer::TEXT_BUFFER );
 
-		if ( g_useASMTranslations )
+		transbuf.PutString( "//GLSLvp\n" );		// this is required so GLM can crack the text apart
+
+		// note the GLSL translator wants its own buffer
+		tempbuf.EnsureCapacity( maxTranslationSize );
+			
+		uint glslVertexShaderOptions = D3DToGL_OptionUseEnvParams | D3DToGL_OptionDoFixupZ | D3DToGL_OptionDoFixupY;
+
+		if ( m_ctx->Caps().m_hasNativeClipVertexMode )
 		{
-			// no extra tag needed for ARBvp, just use the !!ARBvp marker
-
-			tempbuf.EnsureCapacity( maxTranslationSize );
-
-			uint asmTransOptions = D3DToGL_OptionUseEnvParams | D3DToGL_OptionDoFixupZ | D3DToGL_OptionDoFixupY;
-			
-			// D3DToGL_OptionDoUserClipPlanes not being set for asm yet, it generates NV VP 2..
-			g_D3DToOpenGLTranslatorASM.TranslateShader( (uint32 *) pFunction, &tempbuf, &bVertexShader,  asmTransOptions, -1, 0, debugLabel );
-
-			// grow to encompass...
-			transbuf.PutString ( (char*)tempbuf.Base() );
-			transbuf.PutString( "\n\n" );	// whitespace
+			// note the matched trickery over in IDirect3DDevice9::FlushStates - 
+			// if on a chipset that does no have native gl_ClipVertex support, then
+			// omit writes to gl_ClipVertex, and instead submit plane equations that have been altered,
+			// and clipping will take place in GL space using gl_Position instead of gl_ClipVertex.
+				
+			// note that this is very much a hack to mate up with ATI R5xx hardware constraints, and with older
+			// drivers even for later ATI parts like r6xx/r7xx.   And it doesn't work on NV parts, so you really
+			// do have to choose the right way to go.
+				
+			glslVertexShaderOptions |= D3DToGL_OptionDoUserClipPlanes; 
 		}
-
-		if ( g_useGLSLTranslations )
+			
+		if ( !CommandLine()->CheckParm("-disableboneuniformbuffers") )
 		{
-			transbuf.PutString( "//GLSLvp\n" );		// this is required so GLM can crack the text apart
-
-			// note the GLSL translator wants its own buffer
-			tempbuf.EnsureCapacity( maxTranslationSize );
-			
-			uint glslVertexShaderOptions = D3DToGL_OptionGLSL | D3DToGL_OptionUseEnvParams | D3DToGL_OptionDoFixupZ | D3DToGL_OptionDoFixupY;
-
-			if ( g_bUseControlFlow )
-			{
-				glslVertexShaderOptions |= D3DToGL_OptionAllowStaticControlFlow; 
-			}
-
-			if ( m_ctx->Caps().m_hasNativeClipVertexMode )
-			{
-				// note the matched trickery over in IDirect3DDevice9::FlushStates - 
-				// if on a chipset that does no have native gl_ClipVertex support, then
-				// omit writes to gl_ClipVertex, and instead submit plane equations that have been altered,
-				// and clipping will take place in GL space using gl_Position instead of gl_ClipVertex.
-				
-				// note that this is very much a hack to mate up with ATI R5xx hardware constraints, and with older
-				// drivers even for later ATI parts like r6xx/r7xx.   And it doesn't work on NV parts, so you really
-				// do have to choose the right way to go.
-				
-				glslVertexShaderOptions |= D3DToGL_OptionDoUserClipPlanes; 
-			}
-			
-			if (m_ctx->Caps().m_hasBindableUniforms)
-			{
-				glslVertexShaderOptions |= D3DToGL_OptionUseBindableUniforms;
-			}
-			
-			g_D3DToOpenGLTranslatorGLSL.TranslateShader( (uint32 *) pFunction, &tempbuf, &bVertexShader, glslVertexShaderOptions, -1, nCentroidMask, debugLabel );
-			
-			transbuf.PutString( (char*)tempbuf.Base() );
-			transbuf.PutString( "\n\n" );	// whitespace
+			// If using GLSL, enabling a uniform buffer specifically for bone registers. (Not currently supported with ARB shaders, which are not optimized at all anyway.)
+			glslVertexShaderOptions |= D3DToGL_OptionGenerateBoneUniformBuffer;
 		}
-		
+        
+		g_D3DToOpenGLTranslatorGLSL.TranslateShader( (uint32 *) pFunction, &tempbuf, &bVertexShader, glslVertexShaderOptions, -1, nCentroidMask, pDebugLabel );
+			
+		transbuf.PutString( (char*)tempbuf.Base() );
+		transbuf.PutString( "\n\n" );	// whitespace
+				
 		if ( !bVertexShader )
 		{
 			// don't cross the streams
@@ -3196,14 +4114,21 @@ HRESULT IDirect3DDevice9::CreateVertexShader(CONST DWORD* pFunction, IDirect3DVe
 		}
 		else
 		{
+			m_ObjectStats.m_nTotalVertexShaders++;
+
 			IDirect3DVertexShader9 *newprog = new IDirect3DVertexShader9;
 
 			newprog->m_device = this;
 					
-			newprog->m_vtxProgram = m_ctx->NewProgram( kGLMVertexProgram, (char *)transbuf.Base() ) ;
+			newprog->m_vtxProgram = m_ctx->NewProgram( kGLMVertexProgram, (char *)transbuf.Base(), pShaderName ? pShaderName : "?" ) ;
+			newprog->m_vtxProgram->m_nCentroidMask = nCentroidMask;
 
+			newprog->m_vtxProgram->m_bTranslatedProgram = true;
+			newprog->m_vtxProgram->m_maxVertexAttrs = 0;
+			newprog->m_maxVertexAttrs = 0;
+						
 			// find the highwater mark..
-
+						
 			char *highWaterPrefix = "//HIGHWATER-";		// try to arrange this so it can work with pure GLSL if needed
 			char *highWaterStr = strstr( (char *)transbuf.Base(), highWaterPrefix );
 			if (highWaterStr)
@@ -3220,13 +4145,33 @@ HRESULT IDirect3DDevice9::CreateVertexShader(CONST DWORD* pFunction, IDirect3DVe
 			{
 				Assert(!"couldn't find highwater mark in vertex shader");
 			}
-			
+
+			char *highWaterBonePrefix = "//HIGHWATERBONE-";		// try to arrange this so it can work with pure GLSL if needed
+			char *highWaterBoneStr = strstr( (char *)transbuf.Base(), highWaterBonePrefix );
+			if (highWaterBoneStr)
+			{
+				char *highWaterActualData = highWaterBoneStr + strlen( highWaterBonePrefix );
+
+				int value = -1;
+				sscanf( highWaterActualData, "%d", &value );
+
+				newprog->m_vtxHighWaterBone = value;
+				newprog->m_vtxProgram->m_descs[kGLMGLSL].m_VSHighWaterBone = value;
+			}
+			else
+			{
+				newprog->m_vtxHighWaterBone = 0;
+				newprog->m_vtxProgram->m_descs[kGLMGLSL].m_VSHighWaterBone = 0;
+			}
+									
 			// find the attrib map..
 			char *attribMapPrefix = "//ATTRIBMAP-";		// try to arrange this so it can work with pure GLSL if needed
 			char *attribMapStr = strstr( (char *)transbuf.Base(), attribMapPrefix );
+			
 			if (attribMapStr)
 			{
 				char *attribMapActualData = attribMapStr + strlen( attribMapPrefix );
+				uint nMaxVertexAttribs = 0;
 				for( int i=0; i<16; i++)
 				{
 					int value = -1;
@@ -3237,7 +4182,7 @@ HRESULT IDirect3DDevice9::CreateVertexShader(CONST DWORD* pFunction, IDirect3DVe
 						// make sure it's not a terminator
 						if (value == 0xBB)
 						{
-							Debugger();
+							DXABSTRACT_BREAK_ON_ERROR();
 						}
 					}
 					else
@@ -3245,21 +4190,28 @@ HRESULT IDirect3DDevice9::CreateVertexShader(CONST DWORD* pFunction, IDirect3DVe
 						// probably an 'xx'... check
 						if ( (dataItem[0] != 'x') || (dataItem[1] != 'x') )
 						{
-							Debugger();	// bad news
+							DXABSTRACT_BREAK_ON_ERROR();	// bad news
 						}
 						else
 						{
 							value = 0xBB;		// not likely to see one of these... "fog with usage index 11"
 						}
 					}
+
+					if ( value != 0xBB )
+						nMaxVertexAttribs = i;
+
 					newprog->m_vtxAttribMap[i] = value;
 				}
+
+				newprog->m_vtxProgram->m_maxVertexAttrs = nMaxVertexAttribs + 1;
+				newprog->m_maxVertexAttrs = nMaxVertexAttribs + 1;
 			}
 			else
 			{
-				Debugger();	// that's bad...
+				DXABSTRACT_BREAK_ON_ERROR();	// that's bad...
 			}
-			
+									
 			*ppShader = newprog;
 			
 			result = S_OK;
@@ -3271,6 +4223,8 @@ HRESULT IDirect3DDevice9::CreateVertexShader(CONST DWORD* pFunction, IDirect3DVe
 
 IDirect3DVertexShader9::~IDirect3DVertexShader9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DVertexShader9" ));
 
 	if (m_device)
@@ -3292,45 +4246,62 @@ IDirect3DVertexShader9::~IDirect3DVertexShader9()
 	GLMPRINTF(( "<-A- ~IDirect3DVertexShader9" ));
 }
 
-HRESULT IDirect3DDevice9::SetVertexShader(IDirect3DVertexShader9* pShader)
+HRESULT IDirect3DDevice9::SetVertexShaderNonInline(IDirect3DVertexShader9* pShader)
 {
-	if (pShader)
-	{
-		m_ctx->SetDrawingProgram( kGLMVertexProgram, pShader->m_vtxProgram );
-	}
-	else
-	{
-		m_ctx->SetDrawingProgram( kGLMVertexProgram, NULL );
-	}
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	m_ctx->SetVertexProgram( pShader ? pShader->m_vtxProgram : NULL );
 	m_vertexShader = pShader;
-
 	return S_OK;
 }
 
-HRESULT IDirect3DDevice9::SetVertexShaderConstantF(UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount)	// groups of 4 floats!
+HRESULT IDirect3DDevice9::SetVertexShaderConstantFNonInline(UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount)	// groups of 4 floats!
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	TOGL_NULL_DEVICE_CHECK;
 	m_ctx->SetProgramParametersF( kGLMVertexProgram, StartRegister, (float *)pConstantData, Vector4fCount );
 	return S_OK;
 }
 
-HRESULT IDirect3DDevice9::SetVertexShaderConstantB(UINT StartRegister,CONST BOOL* pConstantData,UINT  BoolCount)		// individual bool count!
+HRESULT IDirect3DDevice9::SetVertexShaderConstantBNonInline(UINT StartRegister,CONST BOOL* pConstantData,UINT  BoolCount)		// individual bool count!
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	TOGL_NULL_DEVICE_CHECK;
 	m_ctx->SetProgramParametersB( kGLMVertexProgram, StartRegister, (int *)pConstantData, BoolCount );
 	return S_OK;
 }
 
-HRESULT IDirect3DDevice9::SetVertexShaderConstantI(UINT StartRegister,CONST int* pConstantData,UINT Vector4iCount)		// groups of 4 ints!
+HRESULT IDirect3DDevice9::SetVertexShaderConstantINonInline(UINT StartRegister,CONST int* pConstantData,UINT Vector4iCount)		// groups of 4 ints!
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	TOGL_NULL_DEVICE_CHECK;
 	m_ctx->SetProgramParametersI( kGLMVertexProgram, StartRegister, (int *)pConstantData, Vector4iCount );
 	return S_OK;
 }
 
+#ifdef OSX
 
 #pragma mark ----- Shader Pairs - (IDirect3DDevice9)
 
+#endif
+
 // callers need to ifdef POSIX this, because this method does not exist on real DX9
+void IDirect3DDevice9::BeginShaderPreload()
+{
+	m_ctx->m_preloadingShaders = !CommandLine()->FindParm( "-gl_validate_shader_early" );
+}
+
+void IDirect3DDevice9::EndShaderPreload()
+{
+	m_ctx->EndShaderPreload();
+}
+
 HRESULT IDirect3DDevice9::LinkShaderPair( IDirect3DVertexShader9* vs, IDirect3DPixelShader9* ps )
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	// these are really GLSL "shaders" not "programs" but the old reference to "program" persists due to the assembler heritage
 	if (vs->m_vtxProgram && ps->m_pixProgram)
 	{
@@ -3339,10 +4310,22 @@ HRESULT IDirect3DDevice9::LinkShaderPair( IDirect3DVertexShader9* vs, IDirect3DP
 	return S_OK;
 }
 
+HRESULT IDirect3DDevice9::ValidateShaderPair( IDirect3DVertexShader9* vs, IDirect3DPixelShader9* ps )
+{
+	GL_BATCH_PERF_CALL_TIMER;
+	// these are really GLSL "shaders" not "programs" but the old reference to "program" persists due to the assembler heritage
+	if (vs->m_vtxProgram && ps->m_pixProgram)
+	{
+		m_ctx->ValidateShaderPair( vs->m_vtxProgram, ps->m_pixProgram );
+	}
+	return S_OK;
+}
+
 // callers need to ifdef POSIX this, because this method does not exist on real DX9
 // 
 HRESULT IDirect3DDevice9::QueryShaderPair( int index, GLMShaderPairInfo *infoOut )
 {
+	GL_BATCH_PERF_CALL_TIMER;
 	// these are really GLSL "shaders" not "programs" ...
 
 	m_ctx->QueryShaderPair( index, infoOut );
@@ -3351,10 +4334,16 @@ HRESULT IDirect3DDevice9::QueryShaderPair( int index, GLMShaderPairInfo *infoOut
 }
 
 
+#ifdef OSX
+
 #pragma mark ----- Vertex Buffers and Vertex Declarations - (IDirect3DDevice9)
+
+#endif
 
 HRESULT IDirect3DDevice9::CreateVertexDeclaration(CONST D3DVERTEXELEMENT9* pVertexElements,IDirect3DVertexDeclaration9** ppDecl)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	*ppDecl = NULL;
 	
 	// the goal here is to arrive at something which lets us quickly generate GLMVertexSetups.
@@ -3373,7 +4362,10 @@ HRESULT IDirect3DDevice9::CreateVertexDeclaration(CONST D3DVERTEXELEMENT9* pVert
 	
 	memset( streamOffsets, 0, sizeof( streamOffsets ) );
 
+	m_ObjectStats.m_nTotalVertexDecls++;
+
 	IDirect3DVertexDeclaration9 *decl9 = new IDirect3DVertexDeclaration9;
+	decl9->m_device = this;
 	
 	decl9->m_elemCount = 0;
 	
@@ -3397,47 +4389,47 @@ HRESULT IDirect3DDevice9::CreateVertexDeclaration(CONST D3DVERTEXELEMENT9* pVert
 		int bytes = 0;
 		switch( elem->m_dxdecl.Type )
 		{
-			case D3DDECLTYPE_FLOAT1:	elem->m_gldecl.m_datasize = 1; elem->m_gldecl.m_datatype = GL_FLOAT; elem->m_gldecl.m_normalized=0; bytes = 4; break;
-			case D3DDECLTYPE_FLOAT2:	elem->m_gldecl.m_datasize = 2; elem->m_gldecl.m_datatype = GL_FLOAT; elem->m_gldecl.m_normalized=0; bytes = 8; break;
+			case D3DDECLTYPE_FLOAT1:	elem->m_gldecl.m_nCompCount = 1; elem->m_gldecl.m_datatype = GL_FLOAT; elem->m_gldecl.m_normalized=0; bytes = 4; break;
+			case D3DDECLTYPE_FLOAT2:	elem->m_gldecl.m_nCompCount = 2; elem->m_gldecl.m_datatype = GL_FLOAT; elem->m_gldecl.m_normalized=0; bytes = 8; break;
 
 			//case D3DVSDT_FLOAT3:
-			case D3DDECLTYPE_FLOAT3:	elem->m_gldecl.m_datasize = 3; elem->m_gldecl.m_datatype = GL_FLOAT; elem->m_gldecl.m_normalized=0; bytes = 12; break;
+			case D3DDECLTYPE_FLOAT3:	elem->m_gldecl.m_nCompCount = 3; elem->m_gldecl.m_datatype = GL_FLOAT; elem->m_gldecl.m_normalized=0; bytes = 12; break;
 			
 			//case D3DVSDT_FLOAT4:
-			case D3DDECLTYPE_FLOAT4:	elem->m_gldecl.m_datasize = 4; elem->m_gldecl.m_datatype = GL_FLOAT; elem->m_gldecl.m_normalized=0; bytes = 16; break;
+			case D3DDECLTYPE_FLOAT4:	elem->m_gldecl.m_nCompCount = 4; elem->m_gldecl.m_datatype = GL_FLOAT; elem->m_gldecl.m_normalized=0; bytes = 16; break;
 			
 			// case D3DVSDT_UBYTE4:		
 			case D3DDECLTYPE_D3DCOLOR:
 			case D3DDECLTYPE_UBYTE4:
+			case D3DDECLTYPE_UBYTE4N:
 				
 				// Force this path since we're on 10.6.2 and can't rely on EXT_vertex_array_bgra
 				if ( 1 )
 				{
 					// pass 4 UB's but we know this is out of order compared to D3DCOLOR data
-					elem->m_gldecl.m_datasize = 4; elem->m_gldecl.m_datatype = GL_UNSIGNED_BYTE;
+					elem->m_gldecl.m_nCompCount = 4; elem->m_gldecl.m_datatype = GL_UNSIGNED_BYTE;
 				}
 				else
 				{
 					// pass a GL BGRA color courtesy of http://www.opengl.org/registry/specs/ARB/vertex_array_bgra.txt
-					elem->m_gldecl.m_datasize = GL_BGRA; elem->m_gldecl.m_datatype = GL_UNSIGNED_BYTE;
+					elem->m_gldecl.m_nCompCount = GL_BGRA; elem->m_gldecl.m_datatype = GL_UNSIGNED_BYTE;
 				}
 
-				elem->m_gldecl.m_normalized = (elem->m_dxdecl.Type == D3DDECLTYPE_D3DCOLOR);
+				elem->m_gldecl.m_normalized = ( (elem->m_dxdecl.Type == D3DDECLTYPE_D3DCOLOR) ||
+												(elem->m_dxdecl.Type == D3DDECLTYPE_UBYTE4N) );
 				
 				bytes = 4;
 			break;
 			
 			case D3DDECLTYPE_SHORT2:
 				// pass 2 US's but we know this is out of order compared to D3DCOLOR data
-				// @wge This used to be GL_UNSIGNED_SHORT, but that seemed incorrect (and messed up Scaleform)
-				elem->m_gldecl.m_datasize = 2; elem->m_gldecl.m_datatype = GL_SHORT;
+				elem->m_gldecl.m_nCompCount = 2; elem->m_gldecl.m_datatype = GL_SHORT;
 
 				elem->m_gldecl.m_normalized = 0;
-				
 				bytes = 4;
 			break;
 			
-			default:	Debugger(); return D3DERR_INVALIDCALL; break;
+			default:	DXABSTRACT_BREAK_ON_ERROR(); return D3DERR_INVALIDCALL; break;
 
 			/*
 				typedef enum _D3DDECLTYPE
@@ -3476,7 +4468,7 @@ HRESULT IDirect3DDevice9::CreateVertexDeclaration(CONST D3DVERTEXELEMENT9* pVert
 		// cannot write m_stride yet, so zero it
 		elem->m_gldecl.m_stride = 0;
 		
-		elem->m_gldecl.m_buffer = NULL;	// must be filled in at draw time..
+		elem->m_gldecl.m_pBuffer = NULL;	// must be filled in at draw time..
 		
 		// elem count was already bumped.
 		
@@ -3487,11 +4479,24 @@ HRESULT IDirect3DDevice9::CreateVertexDeclaration(CONST D3DVERTEXELEMENT9* pVert
 	// and how big each one is in terms of stride.
 
 	// all that is left is to go back and write the strides - the stride comes from the stream offset cursors accumulated earlier.
-	for( int j=0; j< decl9->m_elemCount; j++)
+	for( uint j=0; j< decl9->m_elemCount; j++)
 	{
-		D3DVERTEXELEMENT9_GL	*elem = &decl9->m_elements[ j ];
+		D3DVERTEXELEMENT9_GL *elem = &decl9->m_elements[ j ];
 		
 		elem->m_gldecl.m_stride = streamOffsets[ elem->m_dxdecl.Stream ];
+	}
+		
+	memset( decl9->m_VertexAttribDescToStreamIndex, 0xFF, sizeof( decl9->m_VertexAttribDescToStreamIndex ) );
+	D3DVERTEXELEMENT9_GL *pDeclElem = decl9->m_elements;
+	for( uint j = 0; j < decl9->m_elemCount; j++, pDeclElem++)
+	{
+		uint nPackedVertexAttribDesc = ( pDeclElem->m_dxdecl.Usage << 4 ) | pDeclElem->m_dxdecl.UsageIndex;
+		if ( nPackedVertexAttribDesc == 0xBB )
+		{
+			// 0xBB is a reserved packed vertex attrib value - shouldn't encounter in practice
+			DXABSTRACT_BREAK_ON_ERROR();
+		}
+		decl9->m_VertexAttribDescToStreamIndex[ nPackedVertexAttribDesc ] = j;
 	}
 	
 	*ppDecl = decl9;
@@ -3501,71 +4506,119 @@ HRESULT IDirect3DDevice9::CreateVertexDeclaration(CONST D3DVERTEXELEMENT9* pVert
 
 IDirect3DVertexDeclaration9::~IDirect3DVertexDeclaration9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(("-A- ~IDirect3DVertexDeclaration9 signpost"));
+
+	m_device->ReleasedVertexDeclaration( this );
 }
 
-HRESULT IDirect3DDevice9::SetVertexDeclaration(IDirect3DVertexDeclaration9* pDecl)
+HRESULT IDirect3DDevice9::SetVertexDeclarationNonInline(IDirect3DVertexDeclaration9* pDecl)
 {
-	// we just latch it.  At draw time we combine the current vertex decl with the current stream set and generate a vertex setup for GLM.
-	// GLM can see what the differences are and act accordingly to adjust vert attrib bindings.
-
-	m_vertDecl = pDecl;
-	
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	m_pVertDecl = pDecl;
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::SetFVF(DWORD FVF)
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	DXABSTRACT_BREAK_ON_ERROR();
+	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::GetFVF(DWORD* pFVF)
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	DXABSTRACT_BREAK_ON_ERROR();
+	return S_OK;
 }
 
+
+#ifdef OSX
 
 #pragma mark ----- Vertex Buffers and Streams - (IDirect3DDevice9)
 
 #pragma mark ----- Create function moved to be adjacent to other buffer methods
 
-HRESULT IDirect3DDevice9::SetStreamSource(UINT StreamNumber,IDirect3DVertexBuffer9* pStreamData,UINT OffsetInBytes,UINT Stride)
+#endif
+
+HRESULT IDirect3DDevice9::SetStreamSourceNonInline(UINT StreamNumber,IDirect3DVertexBuffer9* pStreamData,UINT OffsetInBytes,UINT Stride)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	Assert( StreamNumber < D3D_MAX_STREAMS );
+	Assert( ( Stride & 3 ) == 0 ); // we support non-DWORD aligned strides, but on some drivers (like AMD's) perf goes off a cliff 
+
 	// perfectly legal to see a vertex buffer of NULL get passed in here.
 	// so we need an array to track these.
 	// OK, we are being given the stride, we don't need to calc it..
 	
-	GLMPRINTF(("-X- IDirect3DDevice9::SetStreamSource setting stream #%d to D3D buf %p (GL name %d); offset %d, stride %d", StreamNumber, pStreamData, (pStreamData) ? pStreamData->m_vtxBuffer->m_name: -1, OffsetInBytes, Stride));
-	
-	if (pStreamData)
+	GLMPRINTF(("-X- IDirect3DDevice9::SetStreamSource setting stream #%d to D3D buf %p (GL name %d); offset %d, stride %d", StreamNumber, pStreamData, (pStreamData) ? pStreamData->m_vtxBuffer->m_nHandle: -1, OffsetInBytes, Stride));
+
+	if ( !pStreamData )
 	{
-		m_streams[ StreamNumber ].m_vtxBuffer	= pStreamData;
-		m_streams[ StreamNumber ].m_offset	= OffsetInBytes;
-		m_streams[ StreamNumber ].m_stride	= Stride;
+		OffsetInBytes = 0;
+		Stride = 0;
+		
+		m_vtx_buffers[ StreamNumber ] = m_pDummy_vtx_buffer;
 	}
 	else
 	{
-		m_streams[ StreamNumber ].m_vtxBuffer	= NULL;
-		m_streams[ StreamNumber ].m_offset	= 0;
-		m_streams[ StreamNumber ].m_stride	= 0;
+		// We do not support strides of 0
+		Assert( Stride > 0 );
+		m_vtx_buffers[ StreamNumber ] = pStreamData->m_vtxBuffer;
 	}
+
+	m_streams[ StreamNumber ].m_vtxBuffer = pStreamData;
+	m_streams[ StreamNumber ].m_offset	= OffsetInBytes;
+	m_streams[ StreamNumber ].m_stride	= Stride;
+		
+	return S_OK;
 }
+
+#ifdef OSX
 
 #pragma mark ----- Index Buffers - (IDirect3DDevice9)
 #pragma mark ----- Creatue function relocated to be adjacent to the rest of the index buffer methods
 
-HRESULT IDirect3DDevice9::SetIndices(IDirect3DIndexBuffer9* pIndexData)
+#endif
+
+HRESULT IDirect3DDevice9::SetIndicesNonInline(IDirect3DIndexBuffer9* pIndexData)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// just latch it.
 	m_indices.m_idxBuffer = pIndexData;
+
+	return S_OK;
 }
 
 
+#ifdef OSX
+
 #pragma mark ----- Release Handlers - (IDirect3DDevice9)
-void	IDirect3DDevice9::ReleasedTexture( IDirect3DBaseTexture9 *baseTex )
+
+#endif
+
+void IDirect3DDevice9::ReleasedVertexDeclaration( IDirect3DVertexDeclaration9 *pDecl )
 {
+	m_ctx->ClearCurAttribs();
+
+	Assert( m_ObjectStats.m_nTotalVertexDecls >= 1 );
+	m_ObjectStats.m_nTotalVertexDecls--;
+}
+
+void IDirect3DDevice9::ReleasedTexture( IDirect3DBaseTexture9 *baseTex )
+{
+	GL_BATCH_PERF_CALL_TIMER;
+	TOGL_NULL_DEVICE_CHECK_RET_VOID;
+
 	// see if this texture is referenced in any of the texture units and scrub it if so.
-	for( int i=0; i<16; i++)
+	for( int i=0; i< GLM_SAMPLER_COUNT; i++)
 	{
 		if (m_textures[i] == baseTex)
 		{
@@ -3575,85 +4628,126 @@ void	IDirect3DDevice9::ReleasedTexture( IDirect3DBaseTexture9 *baseTex )
 	}
 }
 
-void	IDirect3DDevice9::ReleasedSurface( IDirect3DSurface9 *surface )
+void IDirect3DDevice9::ReleasedCGLMTex( CGLMTex *pTex)
 {
-	for( int i=0; i<16; i++)
+	GL_BATCH_PERF_CALL_TIMER;
+	TOGL_NULL_DEVICE_CHECK_RET_VOID;
+
+	ScrubFBOMap( pTex );
+	if ( pTex->m_layout )
 	{
-		if (m_rtSurfaces[i]==surface)
+		if ( pTex->m_layout->m_key.m_texFlags & kGLMTexRenderable )
 		{
-			// this was a surprise release... scrub it
-			m_rtSurfaces[i] = NULL;
-			GLMPRINTF(( "-A- Scrubbed surface %08x from m_rtSurfaces[%d]", surface, i ));
+			Assert( m_ObjectStats.m_nTotalRenderTargets >= 1 );
+			m_ObjectStats.m_nTotalRenderTargets--;
 		}
 	}
-	if( m_dsSurface == surface )
+}
+void IDirect3DDevice9::ReleasedSurface( IDirect3DSurface9 *pSurface )
+{
+	for( int i = 0; i < 4; i++ )
 	{
-		m_dsSurface = NULL;
-		GLMPRINTF(( "-A- Scrubbed surface %08x from m_dsSurface", surface ));
+		if ( m_pRenderTargets[i] == pSurface )
+		{
+			// this was a surprise release... scrub it
+			m_pRenderTargets[i] = NULL;
+			m_bFBODirty = true;
+			GLMPRINTF(( "-A- Scrubbed pSurface %08x from m_pRenderTargets[%d]", pSurface, i ));
+		}
+	}
+
+	if ( m_pDepthStencil == pSurface )
+	{
+		m_pDepthStencil = NULL;
+		m_bFBODirty = true;
+		GLMPRINTF(( "-A- Scrubbed pSurface %08x from m_pDepthStencil", pSurface ));
 	}
 	
-	if ( m_defaultColorSurface == surface )
+	if ( m_pDefaultColorSurface == pSurface )
 	{
-		m_defaultColorSurface = NULL;
-		GLMPRINTF(( "-A- Scrubbed surface %08x from m_defaultColorSurface", surface ));
+		m_pDefaultColorSurface = NULL;
+		GLMPRINTF(( "-A- Scrubbed pSurface %08x from m_pDefaultColorSurface", pSurface ));
 	}
 	
-	if ( m_defaultDepthStencilSurface == surface )
+	if ( m_pDefaultDepthStencilSurface == pSurface )
 	{
-		m_defaultDepthStencilSurface = NULL;
-		GLMPRINTF(( "-A- Scrubbed surface %08x from m_defaultDepthStencilSurface", surface ));
+		m_pDefaultDepthStencilSurface = NULL;
+		GLMPRINTF(( "-A- Scrubbed pSurface %08x from m_pDefaultDepthStencilSurface", pSurface ));
 	}
+
+	Assert( m_ObjectStats.m_nTotalSurfaces >= 1 );
+	m_ObjectStats.m_nTotalSurfaces--;
 }
 
-void	IDirect3DDevice9::ReleasedPixelShader( IDirect3DPixelShader9 *pixelShader )
+void IDirect3DDevice9::ReleasedPixelShader( IDirect3DPixelShader9 *pixelShader )
 {
 	if ( m_pixelShader == pixelShader )
 	{
 		m_pixelShader = NULL;
 		GLMPRINTF(( "-A- Scrubbed pixel shader %08x from m_pixelShader", pixelShader ));
 	}
+	m_ctx->ReleasedShader();
+	
+	Assert( m_ObjectStats.m_nTotalPixelShaders >= 1 );
+	m_ObjectStats.m_nTotalPixelShaders--;
 }
 
-void	IDirect3DDevice9::ReleasedVertexShader( IDirect3DVertexShader9 *vertexShader )
+void IDirect3DDevice9::ReleasedVertexShader( IDirect3DVertexShader9 *vertexShader )
 {
 	if ( m_vertexShader == vertexShader )
 	{
 		m_vertexShader = NULL;
 		GLMPRINTF(( "-A- Scrubbed vertex shader %08x from m_vertexShader", vertexShader ));
 	}
+	m_ctx->ClearCurAttribs();
+	m_ctx->ReleasedShader();
+	
+	Assert( m_ObjectStats.m_nTotalVertexShaders >= 1 );
+	m_ObjectStats.m_nTotalVertexShaders--;
 }
 
-void	IDirect3DDevice9::ReleasedVertexBuffer( IDirect3DVertexBuffer9 *vertexBuffer )
+void IDirect3DDevice9::ReleasedVertexBuffer( IDirect3DVertexBuffer9 *vertexBuffer )
 {
 	for (int i=0; i< D3D_MAX_STREAMS; i++)
 	{
 		if ( m_streams[i].m_vtxBuffer == vertexBuffer )
 		{
 			m_streams[i].m_vtxBuffer = NULL;
+			m_vtx_buffers[i] = m_pDummy_vtx_buffer;
+
 			GLMPRINTF(( "-A- Scrubbed vertex buffer %08x from m_streams[%d]", vertexBuffer, i ));
 		}
 	}
+	m_ctx->ClearCurAttribs();
+
+	Assert( m_ObjectStats.m_nTotalVertexBuffers >= 1 );
+	m_ObjectStats.m_nTotalVertexBuffers--;
 }
 
-void	IDirect3DDevice9::ReleasedIndexBuffer( IDirect3DIndexBuffer9 *indexBuffer )
+void IDirect3DDevice9::ReleasedIndexBuffer( IDirect3DIndexBuffer9 *indexBuffer )
 {
 	if ( m_indices.m_idxBuffer == indexBuffer )
 	{
 		m_indices.m_idxBuffer = NULL;
 		GLMPRINTF(( "-A- Scrubbed index buffer %08x from m_indices", indexBuffer ));
 	}
+	
+	Assert( m_ObjectStats.m_nTotalIndexBuffers >= 1 );
+	m_ObjectStats.m_nTotalIndexBuffers--;
 }
 
 
-void	IDirect3DDevice9::ReleasedQuery( IDirect3DQuery9 *query )
+void IDirect3DDevice9::ReleasedQuery( IDirect3DQuery9 *query )
 {
-	// nothing to do yet..
+	Assert( m_ObjectStats.m_nTotalQueries >= 1 );
+	m_ObjectStats.m_nTotalQueries--;
 }
 
-
-
+#ifdef OSX
 
 #pragma mark ----- Queries - (IDirect3DDevice9)
+
+#endif
 
 // note that detection of whether queries are supported is done by trying to create one.
 // so for GL, be observant here of whether we have that capability or not.
@@ -3661,19 +4755,27 @@ void	IDirect3DDevice9::ReleasedQuery( IDirect3DQuery9 *query )
 
 HRESULT IDirect3DDevice9::CreateQuery(D3DQUERYTYPE Type,IDirect3DQuery9** ppQuery)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	if (m_ctx->Caps().m_hasOcclusionQuery)
 	{
+		m_ObjectStats.m_nTotalQueries++;
+
 		IDirect3DQuery9	*newquery = new IDirect3DQuery9;
 		
 		newquery->m_device = this;
 		
 		newquery->m_type = Type;
 		newquery->m_ctx = m_ctx;
+		newquery->m_nIssueStartThreadID = 0;
+		newquery->m_nIssueEndThreadID = 0;
+		newquery->m_nIssueStartDrawCallIndex = 0;
+		newquery->m_nIssueEndDrawCallIndex = 0;
 
 		GLMQueryParams	params;
 		memset( &params, 0, sizeof(params) );
 		
-		bool known = false;
+		//bool known = false;
 		switch(newquery->m_type)
 		{
 			case	D3DQUERYTYPE_OCCLUSION:				/* D3DISSUE_BEGIN, D3DISSUE_END */
@@ -3713,6 +4815,8 @@ HRESULT IDirect3DDevice9::CreateQuery(D3DQUERYTYPE Type,IDirect3DQuery9** ppQuer
 
 IDirect3DQuery9::~IDirect3DQuery9()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF((">-A- ~IDirect3DQuery9"));
 
 	if (m_device)
@@ -3734,23 +4838,27 @@ IDirect3DQuery9::~IDirect3DQuery9()
 	GLMPRINTF(("<-A- ~IDirect3DQuery9"));
 }
 
+#ifdef OSX
+
 #pragma mark ----- Render States - (IDirect3DDevice9)
+
+#endif
+
+#define	D3DRS_VALUE_LIMIT 210
 
 struct	D3D_RSINFO
 {
 	int					m_class;
 	D3DRENDERSTATETYPE	m_state;
 	DWORD				m_defval;
-		// m_class runs 0-3.
-		// 3 = must implement - fully general - "obey"
-		// 2 = implement setup to the default value (it has a GL effect but does not change later) "obey once"
-		// 1 = "fake implement" setup to the default value no GL effect, debug break if anything but default value comes through - "ignore"
-		// 0 = game never ever sets this one, break if someone even tries. "complain"
+	// m_class runs 0-3.
+	// 3 = must implement - fully general - "obey"
+	// 2 = implement setup to the default value (it has a GL effect but does not change later) "obey once"
+	// 1 = "fake implement" setup to the default value no GL effect, debug break if anything but default value comes through - "ignore"
+	// 0 = game never ever sets this one, break if someone even tries. "complain"
 };
 
-#define	D3DRS_VALUE_LIMIT	210
-bool		g_D3DRS_INFO_unpacked_ready = false;	// set to true after unpack
-D3D_RSINFO	g_D3DRS_INFO_unpacked[ D3DRS_VALUE_LIMIT+1 ];
+D3D_RSINFO g_D3DRS_INFO_unpacked[ D3DRS_VALUE_LIMIT+1 ];
 
 #ifdef D3D_RSI
 	#error macro collision... rename this
@@ -3904,7 +5012,7 @@ void	UnpackD3DRSITable( void )
 		if ( (packed->m_state <0) || (packed->m_state >= D3DRS_VALUE_LIMIT) )
 		{
 			// bad
-			Debugger();
+			DXABSTRACT_BREAK_ON_ERROR();
 		}
 		else
 		{
@@ -3916,1255 +5024,211 @@ void	UnpackD3DRSITable( void )
 
 // convenience functions
 
-GLenum	D3DCompareFuncToGL( DWORD function )
-{
-	switch ( function )
-	{
-		case D3DCMP_NEVER		: return GL_NEVER;				// Always fail the test.
-		case D3DCMP_LESS		: return GL_LESS;				// Accept the new pixel if its value is less than the value of the current pixel.
-		case D3DCMP_EQUAL		: return GL_EQUAL;				// Accept the new pixel if its value equals the value of the current pixel.
-		case D3DCMP_LESSEQUAL	: return GL_LEQUAL;				// Accept the new pixel if its value is less than or equal to the value of the current pixel. **
-		case D3DCMP_GREATER		: return GL_GREATER;			// Accept the new pixel if its value is greater than the value of the current pixel.
-		case D3DCMP_NOTEQUAL	: return GL_NOTEQUAL;			// Accept the new pixel if its value does not equal the value of the current pixel.
-		case D3DCMP_GREATEREQUAL: return GL_GEQUAL;				// Accept the new pixel if its value is greater than or equal to the value of the current pixel.
-		case D3DCMP_ALWAYS		: return GL_ALWAYS;				// Always pass the test.
-		default					: Debugger(); return 0xFFFFFFFF;
-	}
-}
-
-static GLenum D3DStencilOpToGL( DWORD operation )
-{
-	switch( operation )
-	{
-		case D3DSTENCILOP_KEEP		: return GL_KEEP;
-		case D3DSTENCILOP_ZERO		: return GL_ZERO;
-		case D3DSTENCILOP_REPLACE	: return GL_REPLACE;
-		case D3DSTENCILOP_INCRSAT	: return GL_INCR;
-		case D3DSTENCILOP_DECRSAT	: return GL_DECR;
-		case D3DSTENCILOP_INVERT	: return GL_INVERT;
-		case D3DSTENCILOP_INCR		: return GL_INCR_WRAP_EXT;
-		case D3DSTENCILOP_DECR		: return GL_DECR_WRAP_EXT;
-		default						: Debugger(); return 0xFFFFFFFF;
-	}
-}
-
-static GLenum D3DBlendFactorToGL( DWORD equation )
-{
-	switch (equation)
-	{
-		case	D3DBLEND_ZERO			: return GL_ZERO;					// Blend factor is (0, 0, 0, 0).
-		case	D3DBLEND_ONE			: return GL_ONE;					// Blend factor is (1, 1, 1, 1).
-		case	D3DBLEND_SRCCOLOR		: return GL_SRC_COLOR;				// Blend factor is (Rs, Gs, Bs, As).
-		case	D3DBLEND_INVSRCCOLOR	: return GL_ONE_MINUS_SRC_COLOR;	// Blend factor is (1 - Rs, 1 - Gs, 1 - Bs, 1 - As).
-		case	D3DBLEND_SRCALPHA		: return GL_SRC_ALPHA;				// Blend factor is (As, As, As, As).
-		case	D3DBLEND_INVSRCALPHA	: return GL_ONE_MINUS_SRC_ALPHA;	// Blend factor is ( 1 - As, 1 - As, 1 - As, 1 - As).
-		case	D3DBLEND_DESTALPHA		: return GL_DST_ALPHA;				// Blend factor is (Ad Ad Ad Ad).
-		case	D3DBLEND_INVDESTALPHA	: return GL_ONE_MINUS_DST_ALPHA;	// Blend factor is (1 - Ad 1 - Ad 1 - Ad 1 - Ad).
-		case	D3DBLEND_DESTCOLOR		: return GL_DST_COLOR;				// Blend factor is (Rd, Gd, Bd, Ad).
-		case	D3DBLEND_INVDESTCOLOR	: return GL_ONE_MINUS_DST_COLOR;	// Blend factor is (1 - Rd, 1 - Gd, 1 - Bd, 1 - Ad).
-		case	D3DBLEND_SRCALPHASAT	: return GL_SRC_ALPHA_SATURATE;		// Blend factor is (f, f, f, 1); where f = min(As, 1 - Ad).
-
-		/*
-			// these are weird.... break if we hit them
-			case	D3DBLEND_BOTHSRCALPHA	: Assert(0); return GL_ZERO;		// Obsolete. Starting with DirectX 6, you can achieve the same effect by setting the source and destination blend factors to D3DBLEND_SRCALPHA and D3DBLEND_INVSRCALPHA in separate calls.
-			case	D3DBLEND_BOTHINVSRCALPHA: Assert(0); return GL_ZERO;		// Source blend factor is (1 - As, 1 - As, 1 - As, 1 - As), and destination blend factor is (As, As, As, As); the destination blend selection is overridden. This blend mode is supported only for the D3DRS_SRCBLEND render state.
-			case	D3DBLEND_BLENDFACTOR	: Assert(0); return GL_ZERO;		// Constant color blending factor used by the frame-buffer blender. This blend mode is supported only if D3DPBLENDCAPS_BLENDFACTOR is set in the SrcBlendCaps or DestBlendCaps members of D3DCAPS9.
-		
-		dxabstract.h has not heard of these, so let them hit the debugger if they come through
-			case	D3DBLEND_INVBLENDFACTOR:	//Inverted constant color-blending factor used by the frame-buffer blender. This blend mode is supported only if the D3DPBLENDCAPS_BLENDFACTOR bit is set in the SrcBlendCaps or DestBlendCaps members of D3DCAPS9.
-			case	D3DBLEND_SRCCOLOR2:		// Blend factor is (PSOutColor[1]r, PSOutColor[1]g, PSOutColor[1]b, not used).	This flag is available in Direct3D 9Ex only.
-			case	D3DBLEND_INVSRCCOLOR2:	// Blend factor is (1 - PSOutColor[1]r, 1 - PSOutColor[1]g, 1 - PSOutColor[1]b, not used)). This flag is available in Direct3D 9Ex only.
-		*/
-		default:
-			Debugger();
-			return 0xFFFFFFFF;
-		break;
-	}
-}
-
-static GLenum D3DBlendOperationToGL( DWORD operation )
-{
-	switch (operation)
-	{
-		case	D3DBLENDOP_ADD			: return GL_FUNC_ADD;				// The result is the destination added to the source. Result = Source + Destination
-
-		/* not covered by dxabstract.h..
-			case	D3DBLENDOP_SUBTRACT		: return GL_FUNC_SUBTRACT;			// The result is the destination subtracted from to the source. Result = Source - Destination
-			case	D3DBLENDOP_REVSUBTRACT	: return GL_FUNC_REVERSE_SUBTRACT;	// The result is the source subtracted from the destination. Result = Destination - Source
-			case	D3DBLENDOP_MIN			: return GL_MIN;					// The result is the minimum of the source and destination. Result = MIN(Source, Destination)
-			case	D3DBLENDOP_MAX			: return GL_MAX;					// The result is the maximum of the source and destination. Result = MAX(Source, Destination)
-		*/
-		
-		default:
-			Debugger();
-			return 0xFFFFFFFF;
-		break;
-		
-	}
-}
-
-HRESULT IDirect3DDevice9::SetRenderState( D3DRENDERSTATETYPE State, DWORD Value )
-{
-	char	rsSpew = 1;
-	char	ignored = 0;
-	
-	if (!g_D3DRS_INFO_unpacked_ready)
-	{
-		UnpackD3DRSITable();
-		g_D3DRS_INFO_unpacked_ready = true;
-	}
-	
-	if (State >= D3DRS_VALUE_LIMIT)
-	{
-		Debugger();		// bad
-	}
-	else
-	{
-		D3D_RSINFO *info = &g_D3DRS_INFO_unpacked[ State ];
-	
-		if (info->m_state != State)
-		{
-			Debugger();	// bad - we never set up that state in our list
-		}
-
-		if (rsSpew)
-		{
-			GLMPRINTF(("-X- IDirect3DDevice9::SetRenderState: set %s(%d) to %d(0x%08x) ( class %d, defval is %d(0x%08x) )", GLMDecode( eD3D_RSTATE,State),State, Value,Value, info->m_class, info->m_defval,info->m_defval ));
-		}
-		
-		switch( info->m_class )
-		{
-			case	0:		// just ignore quietly. example: D3DRS_LIGHTING
-				ignored = 1;
-			break;
-			
-			case	1:
-			{
-				// no GL response - and no error as long as the write value matches the default
-				if (Value != info->m_defval)
-				{
-					static char stop_here_1 = 0;
-					if (stop_here_1)
-						Debugger();
-				}
-			}
-			break;
-			
-			case	2:
-
-				// provide GL response, but only support known default value
-				if (Value != info->m_defval)
-				{
-					static char stop_here_2 = 0;
-					if (stop_here_2)
-						Debugger();
-				}
-				// fall through to mode 3
-				
-			case	3:
-
-				// full GL response, support any legal value
-				// note we're handling the class-2's as well.
-				switch(State)
-				{
-					case	D3DRS_ZENABLE:				// kGLDepthTestEnable
-						gl.m_DepthTestEnable.enable = Value;
-						gl.m_stateDirtyMask |= (1<<kGLDepthTestEnable);
-					break;
-					
-					case	D3DRS_ZWRITEENABLE:			// kGLDepthMask
-						gl.m_DepthMask.mask = Value;
-						gl.m_stateDirtyMask |= (1<<kGLDepthMask);
-					break;
-					
-					case	D3DRS_ZFUNC:	
-					{
-						// kGLDepthFunc
-						GLenum func = D3DCompareFuncToGL( Value );
-						gl.m_DepthFunc.func = func;
-						gl.m_stateDirtyMask |= (1<<kGLDepthFunc);
-					}
-					break;
-
-					case	D3DRS_COLORWRITEENABLE:		// kGLColorMaskSingle
-					{
-						gl.m_ColorMaskSingle.r	=	((Value & D3DCOLORWRITEENABLE_RED)  != 0) ? 0xFF : 0x00;
-						gl.m_ColorMaskSingle.g	=	((Value & D3DCOLORWRITEENABLE_GREEN)!= 0) ? 0xFF : 0x00;	
-						gl.m_ColorMaskSingle.b	=	((Value & D3DCOLORWRITEENABLE_BLUE) != 0) ? 0xFF : 0x00;
-						gl.m_ColorMaskSingle.a	=	((Value & D3DCOLORWRITEENABLE_ALPHA)!= 0) ? 0xFF : 0x00;
-
-						gl.m_stateDirtyMask |= (1<<kGLColorMaskSingle);
-					}
-					break;
-					
-					case	D3DRS_COLORWRITEENABLE1:	// kGLColorMaskMultiple
-					case	D3DRS_COLORWRITEENABLE2:	// kGLColorMaskMultiple
-					case	D3DRS_COLORWRITEENABLE3:	// kGLColorMaskMultiple
-						ignored = 1;
-					break;
-
-					case	D3DRS_CULLMODE:				// kGLCullFaceEnable / kGLCullFrontFace
-					{
-						switch(Value)
-						{
-							case	D3DCULL_NONE:
-								gl.m_CullFaceEnable.enable = false;
-								gl.m_CullFrontFace.value = GL_CCW;	//doesn't matter
-								
-								gl.m_stateDirtyMask |= (1<<kGLCullFaceEnable) | (1<<kGLCullFrontFace);
-							break;
-							
-							case	D3DCULL_CW:
-								gl.m_CullFaceEnable.enable = true;
-								gl.m_CullFrontFace.value = GL_CW;	//origGL_CCW;
-								
-								gl.m_stateDirtyMask |= (1<<kGLCullFaceEnable) | (1<<kGLCullFrontFace);
-							break;
-							
-							case	D3DCULL_CCW:
-								gl.m_CullFaceEnable.enable = true;
-								gl.m_CullFrontFace.value = GL_CCW;	//origGL_CW;
-								
-								gl.m_stateDirtyMask |= (1<<kGLCullFaceEnable) | (1<<kGLCullFrontFace);
-							break;
-
-							default:	Debugger();	break;
-						}
-					}
-					break;
-
-
-					//-------------------------------------------------------------------------------------------- alphablend stuff
-
-					case	D3DRS_ALPHABLENDENABLE:		// kGLBlendEnable
-						gl.m_BlendEnable.enable = Value;
-						gl.m_stateDirtyMask |= (1<<kGLBlendEnable);
-					break;
-					
-					case	D3DRS_BLENDOP:				// kGLBlendEquation				// D3D blend-op ==> GL blend equation
-					{
-						GLenum	equation = D3DBlendOperationToGL( Value );
-						gl.m_BlendEquation.equation = equation;
-						gl.m_stateDirtyMask |= (1<<kGLBlendEquation);
-					}
-					break;
-					
-					case	D3DRS_SRCBLEND:				// kGLBlendFactor				// D3D blend-factor ==> GL blend factor
-					case	D3DRS_DESTBLEND:			// kGLBlendFactor
-					{
-						GLenum	factor = D3DBlendFactorToGL( Value );
-												
-						if (State==D3DRS_SRCBLEND)
-						{
-							gl.m_BlendFactor.srcfactor = factor;
-						}
-						else
-						{
-							gl.m_BlendFactor.dstfactor = factor;
-						}
-						gl.m_stateDirtyMask |= (1<<kGLBlendFactor);
-					}
-					break;
-
-					case	D3DRS_SEPARATEALPHABLENDENABLE:
-					case	D3DRS_BLENDOPALPHA:
-					case	D3DRS_SRCBLENDALPHA:
-					case	D3DRS_DESTBLENDALPHA:
-						ignored = 1;
-					break;
-
-					case	D3DRS_SRGBWRITEENABLE:			// kGLBlendEnableSRGB
-						gl.m_BlendEnableSRGB.enable = Value;
-						gl.m_stateDirtyMask |= (1<<kGLBlendEnableSRGB);
-					break;					
-
-					//-------------------------------------------------------------------------------------------- alphatest stuff
-
-					case	D3DRS_ALPHATESTENABLE:
-						gl.m_AlphaTestEnable.enable = Value;
-						gl.m_stateDirtyMask |= (1<<kGLAlphaTestEnable);
-					break;
-						
-					case	D3DRS_ALPHAREF:
-						gl.m_AlphaTestFunc.ref = Value / 255.0f;
-						gl.m_stateDirtyMask |= (1<<kGLAlphaTestFunc);
-					break;
-					
-					case	D3DRS_ALPHAFUNC:
-					{
-						GLenum func = D3DCompareFuncToGL( Value );;
-						gl.m_AlphaTestFunc.func = func;
-						gl.m_stateDirtyMask |= (1<<kGLAlphaTestFunc);
-					}
-					break;
-
-
-					//-------------------------------------------------------------------------------------------- stencil stuff
-
-					case	D3DRS_STENCILENABLE:		// GLStencilTestEnable_t
-					{
-						gl.m_StencilTestEnable.enable = Value;
-
-						gl.m_stateDirtyMask |= (1<<kGLStencilTestEnable);
-					}
-					break;
-
-					case	D3DRS_STENCILFAIL:			// GLStencilOp_t		"what do you do if stencil test fails"
-					{
-						GLenum stencilop = D3DStencilOpToGL( Value );
-						gl.m_StencilOp.sfail = stencilop;
-
-						gl.m_stateDirtyMask |= (1<<kGLStencilOp);
-					}
-					break;
-					
-					case	D3DRS_STENCILZFAIL:			// GLStencilOp_t		"what do you do if stencil test passes *but* depth test fails, if depth test happened"
-					{
-						GLenum stencilop = D3DStencilOpToGL( Value );
-						gl.m_StencilOp.dpfail = stencilop;
-
-						gl.m_stateDirtyMask |= (1<<kGLStencilOp);
-					}
-					break;
-					
-					case	D3DRS_STENCILPASS:			// GLStencilOp_t		"what do you do if stencil test and depth test both pass"
-					{
-						GLenum stencilop = D3DStencilOpToGL( Value );
-						gl.m_StencilOp.dppass = stencilop;
-
-						gl.m_stateDirtyMask |= (1<<kGLStencilOp);
-					}
-					break;
-					
-					case	D3DRS_STENCILFUNC:			// GLStencilFunc_t
-					{
-						GLenum stencilfunc = D3DCompareFuncToGL( Value );
-						gl.m_StencilFunc.frontfunc = gl.m_StencilFunc.backfunc = stencilfunc;
-
-						gl.m_stateDirtyMask |= (1<<kGLStencilFunc);
-					}
-					break;
-
-					case	D3DRS_STENCILREF:			// GLStencilFunc_t
-					{
-						gl.m_StencilFunc.ref = Value;
-						gl.m_stateDirtyMask |= (1<<kGLStencilFunc);
-					}
-					break;
-					
-					case	D3DRS_STENCILMASK:			// GLStencilFunc_t
-					{
-						//if (Value==255)
-						//{
-						//	Value = 0xFFFFFFFF;	// mask blast
-						//}
-						
-						gl.m_StencilFunc.mask = Value;
-						gl.m_stateDirtyMask |= (1<<kGLStencilFunc);
-					}
-					break;
-
-					case D3DRS_STENCILWRITEMASK:		// GLStencilWriteMask_t
-					{
-						//if (Value==255)
-						//{
-						//	Value = 0xFFFFFFFF;	// mask blast
-						//}
-						
-						gl.m_StencilWriteMask.mask = Value;
-						gl.m_stateDirtyMask |= (1<<kGLStencilWriteMask);
-					}
-					break;
-
-					//-------------------------------------------------------------------------------------------- two-sided stencil stuff
-					case	D3DRS_TWOSIDEDSTENCILMODE:	// -> GL_STENCIL_TEST_TWO_SIDE_EXT... not yet implemented ?
-					case	D3DRS_CCW_STENCILFAIL:		// GLStencilOp_t
-					case	D3DRS_CCW_STENCILZFAIL:		// GLStencilOp_t
-					case	D3DRS_CCW_STENCILPASS:		// GLStencilOp_t
-					case	D3DRS_CCW_STENCILFUNC:		// GLStencilFunc_t
-						ignored = 1;
-					break;
-
-					case	D3DRS_FOGENABLE:			// none of these are implemented yet... erk
-						gl.m_FogEnable = (Value != 0);
-						GLMPRINTF(("-D- fogenable = %d",Value ));
-						//ignored = 1;
-					break;
-
-					case	D3DRS_FOGCOLOR:
-					case	D3DRS_FOGTABLEMODE:
-					case	D3DRS_FOGSTART:
-					case	D3DRS_FOGEND:
-					case	D3DRS_FOGDENSITY:
-					case	D3DRS_RANGEFOGENABLE:
-					case	D3DRS_FOGVERTEXMODE:
-						ignored = 1;
-					break;
-
-					case	D3DRS_MULTISAMPLEANTIALIAS:
-					case	D3DRS_MULTISAMPLEMASK:
-						ignored = 1;
-					break;
-
-					case	D3DRS_SCISSORTESTENABLE:	// kGLScissorEnable
-					{
-						gl.m_ScissorEnable.enable = Value;
-						
-						gl.m_stateDirtyMask |= (1<<kGLScissorEnable);
-					}
-					break;
-
-					case	D3DRS_DEPTHBIAS:			// kGLDepthBias
-					{
-						// the value in the dword is actually a float
-						float	fvalue = *(float*)&Value;
-						gl.m_DepthBias.units = fvalue;
-
-						gl.m_stateDirtyMask |= (1<<kGLDepthBias);
-					}
-					break;
-						
-					// good ref on these: http://aras-p.info/blog/2008/06/12/depth-bias-and-the-power-of-deceiving-yourself/
-					case	D3DRS_SLOPESCALEDEPTHBIAS:
-					{
-						// the value in the dword is actually a float
-						float	fvalue = *(float*)&Value;
-						gl.m_DepthBias.factor = fvalue;
-
-						gl.m_stateDirtyMask |= (1<<kGLDepthBias);
-					}
-					break;
-
-					// Alpha to coverage
-					case	D3DRS_ADAPTIVETESS_Y:
-					{
-						gl.m_AlphaToCoverageEnable.enable = Value;
-						gl.m_stateDirtyMask |= (1<<kGLAlphaToCoverageEnable);
-					}
-					break;
-
-					case	D3DRS_CLIPPING:				// ???? is clipping ever turned off ??
-						ignored = 1;
-					break;
-					
-					case	D3DRS_CLIPPLANEENABLE:		// kGLClipPlaneEnable
-						// d3d packs all the enables into one word.
-						// we break that out so we don't do N glEnable calls to sync - 
-						// GLM is tracking one unique enable per plane.
-						for( int i=0; i<kGLMUserClipPlanes; i++)
-						{
-							gl.m_ClipPlaneEnable[i].enable = (Value & (1<<i)) != 0;
-						}
-						gl.m_stateDirtyMask |= (1<<kGLClipPlaneEnable);
-					break;
-
-					//-------------------------------------------------------------------------------------------- polygon/fill mode
-					
-					case D3DRS_FILLMODE:
-						GLuint mode = 0;
-						switch(Value)
-						{
-							case D3DFILL_POINT:			mode = GL_POINT; break;
-							case D3DFILL_WIREFRAME:		mode = GL_LINE; break;
-							case D3DFILL_SOLID:			mode = GL_FILL; break;
-							
-							default:
-								Assert(!"unknown fill mode");
-						}
-						gl.m_PolygonMode.values[0] = gl.m_PolygonMode.values[1] = mode;						
-						gl.m_stateDirtyMask |= (1<<kGLPolygonMode);
-					break;
-				}
-			break;
-		}
-	}
-
-	if (rsSpew && ignored)
-	{
-		GLMPRINTF(("-X-  (ignored)"));
-	}
-	
-	//Debugger();
-	return S_OK;
-}
+#ifdef OSX
 
 #pragma mark ----- Sampler States - (IDirect3DDevice9)
 
-HRESULT IDirect3DDevice9::SetSamplerState( DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD Value )
+#endif
+
+void IDirect3DDevice9::FlushClipPlaneEquation()
 {
-	Assert(Sampler<16);
-	
-	// the D3D-to-GL translation has been moved to FlushSamplers since we want to do it at draw time
-	// so this call just stuffs values in slots.
-	
-	D3DSamplerDesc	*samp = &m_samplers[ Sampler ];
-	switch( Type )
+	for( int x=0; x<kGLMUserClipPlanes; x++)
 	{
-		// addressing modes can be
-			// D3DTADDRESS_WRAP		Tile the texture at every integer junction.
-			// D3DTADDRESS_MIRROR	Similar to D3DTADDRESS_WRAP, except that the texture is flipped at every integer junction.
-			// D3DTADDRESS_CLAMP	Texture coordinates outside the range [0.0, 1.0] are set to the texture color at 0.0 or 1.0, respectively.
-			// D3DTADDRESS_BORDER	Texture coordinates outside the range [0.0, 1.0] are set to the border color.
-			// D3DTADDRESS_MIRRORONCE Similar to D3DTADDRESS_MIRROR and D3DTADDRESS_CLAMP.
-			//						Takes the absolute value of the texture coordinate (thus, mirroring around 0),
-			//						and then clamps to the maximum value. The most common usage is for volume textures,
-			//						where support for the full D3DTADDRESS_MIRRORONCE texture-addressing mode is not
-			//						necessary, but the data is symmetric around the one axis.
+		GLClipPlaneEquation_t temp1;	// Antonio's way
+		GLClipPlaneEquation_t temp2;	// our way
 
-		case	D3DSAMP_ADDRESSU:
-		case	D3DSAMP_ADDRESSV:
-		case	D3DSAMP_ADDRESSW:
-		    samp->m_addressModes[ Type - (int)D3DSAMP_ADDRESSU ] = (D3DTEXTUREADDRESS)Value;
-		break;
-		
-		case	D3DSAMP_BORDERCOLOR:
-			samp->m_borderColor = Value;
-		break;
-		
-		case	D3DSAMP_MAGFILTER:	samp->m_magFilter = (D3DTEXTUREFILTERTYPE)Value; break;
-		case	D3DSAMP_MINFILTER:	samp->m_minFilter = (D3DTEXTUREFILTERTYPE)Value; break;
-		case	D3DSAMP_MIPFILTER:	samp->m_mipFilter = (D3DTEXTUREFILTERTYPE)Value; break;
-		case	D3DSAMP_MIPMAPLODBIAS: samp->m_mipmapBias = Value; break;		// float in sheep's clothing - check this one out
-		case	D3DSAMP_MAXMIPLEVEL: samp->m_maxMipLevel = Value; break;
-		case	D3DSAMP_MAXANISOTROPY: samp->m_maxAniso = Value; break;
-		case	D3DSAMP_SRGBTEXTURE: samp->m_srgb = Value; break;
-		case	D3DSAMP_SHADOWFILTER: samp->m_shadowFilter = Value; break;
+		// if we don't have native clip vertex support. then munge the plane coeffs
+		// this should engage on ALL ATI PARTS < 10.6.4
+		// and should continue to engage on R5xx forever.
 			
-		default:
-			Assert(!"Unknown sampler parameter");
-		break;
-
-	}
-	gl.m_samplerDirtyMask |= (1<<Sampler);				// at draw time, push the dirty samplers down to GLM
-	
-	return S_OK;
-}
-
-HRESULT IDirect3DDevice9::FlushStates( uint mask )
-{
-	uint	stateHitMask = gl.m_stateDirtyMask & mask;
-
-	// note that we will turn off all the bits that are set in the hit mask, once the work is done
-	// so no need to individually clear.
-	
-	if ( stateHitMask & (1<<kGLAlphaTestEnable) )
-		m_ctx->WriteAlphaTestEnable( &gl.m_AlphaTestEnable );
-
-	if ( stateHitMask & (1<<kGLAlphaTestFunc) )
-		m_ctx->WriteAlphaTestFunc( &gl.m_AlphaTestFunc );
-
-	if ( stateHitMask & (1<<kGLAlphaToCoverageEnable) )
-		m_ctx->WriteAlphaToCoverageEnable( &gl.m_AlphaToCoverageEnable );
-
-	if ( stateHitMask & (1<<kGLCullFaceEnable) )
-		m_ctx->WriteCullFaceEnable( &gl.m_CullFaceEnable );
-
-	if ( stateHitMask & (1<<kGLCullFrontFace) )
-		m_ctx->WriteCullFrontFace( &gl.m_CullFrontFace );
-
-	if ( stateHitMask & (1<<kGLPolygonMode) )
-		m_ctx->WritePolygonMode( &gl.m_PolygonMode );
-
-	if ( stateHitMask & (1<<kGLDepthBias) )
-		m_ctx->WriteDepthBias( &gl.m_DepthBias );
-
-	if ( stateHitMask & (1<<kGLScissorEnable) )
-		m_ctx->WriteScissorEnable( &gl.m_ScissorEnable );
-
-	if ( stateHitMask & (1<<kGLScissorBox) )
-		m_ctx->WriteScissorBox( &gl.m_ScissorBox );
-
-	if ( stateHitMask & (1<<kGLViewportBox) )
-		m_ctx->WriteViewportBox( &gl.m_ViewportBox );
-
-	if ( stateHitMask & (1<<kGLViewportDepthRange) )
-		m_ctx->WriteViewportDepthRange( &gl.m_ViewportDepthRange );
-
-	if ( stateHitMask & (1<<kGLClipPlaneEnable) )
-	{
-		for( int x=0; x<kGLMUserClipPlanes; x++)
+		if ( !m_ctx->Caps().m_hasNativeClipVertexMode )
 		{
-			m_ctx->WriteClipPlaneEnable( &gl.m_ClipPlaneEnable[x], x );
-		}
-	}
+			// hacked coeffs = { src->x, -src->y, 0.5f * src->z, src->w + (0.5f * src->z) };
+			// Antonio's trick - so we can use gl_Position as the clippee, not gl_ClipVertex.
 
-	if ( stateHitMask & (1<<kGLClipPlaneEquation) )
-	{
-		for( int x=0; x<kGLMUserClipPlanes; x++)
-		{
-			GLClipPlaneEquation_t temp1;	// Antonio's way
-			GLClipPlaneEquation_t temp2;	// our way
+			GLClipPlaneEquation_t *equ = &gl.m_ClipPlaneEquation[x];
 
-			// if we don't have native clip vertex support. then munge the plane coeffs
-			// this should engage on ALL ATI PARTS < 10.6.4
-			// and should continue to engage on R5xx forever.
-			
-			if ( !m_ctx->Caps().m_hasNativeClipVertexMode )
-			{
-				// hacked coeffs = { src->x, -src->y, 0.5f * src->z, src->w + (0.5f * src->z) };
-				// Antonio's trick - so we can use gl_Position as the clippee, not gl_ClipVertex.
-
-				GLClipPlaneEquation_t *equ = &gl.m_ClipPlaneEquation[x];
-
-				///////////////// temp1
-				temp1.x	=	equ->x;
-				temp1.y	=	equ->y * -1.0;
-				temp1.z	=	equ->z * 0.5;
-				temp1.w	=	equ->w + (equ->z * 0.5);
+			///////////////// temp1
+			temp1.x	=	equ->x;
+			temp1.y	=	equ->y * -1.0;
+			temp1.z	=	equ->z * 0.5;
+			temp1.w	=	equ->w + (equ->z * 0.5);
 
 				
-				//////////////// temp2
-				VMatrix mat1(	1,	0,	0,	0,
-								0,	-1,	0,	0,
-								0,	0,	2,	-1,
-								0,	0,	0,	1
-								);
-				//mat1 = mat1.Transpose();
+			//////////////// temp2
+			VMatrix mat1(	1,	0,	0,	0,
+							0,	-1,	0,	0,
+							0,	0,	2,	-1,
+							0,	0,	0,	1
+							);
+			//mat1 = mat1.Transpose();
 								
-				VMatrix mat2;
-				bool success = mat1.InverseGeneral( mat2 );
+			VMatrix mat2;
+			bool success = mat1.InverseGeneral( mat2 );
 				
-				if (success)
-				{
-					VMatrix mat3;
-					mat3 = mat2.Transpose();
+			if (success)
+			{
+				VMatrix mat3;
+				mat3 = mat2.Transpose();
 
-					VPlane origPlane( Vector( equ->x, equ->y, equ->z ), equ->w );
-					VPlane newPlane;
+				VPlane origPlane( Vector( equ->x, equ->y, equ->z ), equ->w );
+				VPlane newPlane;
 					
-					newPlane = mat3 * origPlane /* * mat3 */;
+				newPlane = mat3 * origPlane /* * mat3 */;
 					
-					VPlane finalPlane = newPlane;
+				VPlane finalPlane = newPlane;
 					
-					temp2.x = newPlane.m_Normal.x;
-					temp2.y = newPlane.m_Normal.y;
-					temp2.z = newPlane.m_Normal.z;
-					temp2.w = newPlane.m_Dist;
-				}
-				else
-				{
-					temp2.x = 0;
-					temp2.y = 0;
-					temp2.z = 0;
-					temp2.w = 0;
-				}
+				temp2.x = newPlane.m_Normal.x;
+				temp2.y = newPlane.m_Normal.y;
+				temp2.z = newPlane.m_Normal.z;
+				temp2.w = newPlane.m_Dist;
 			}
 			else
 			{
-				temp1 = temp2 = gl.m_ClipPlaneEquation[x];
-			}
-
-			if (1)	//GLMKnob("caps-key",NULL)==0.0)
-			{
-				m_ctx->WriteClipPlaneEquation( &temp1, x );		// no caps lock = Antonio or classic
-				
-				/*
-				if (x<1)
-				{
-					GLMPRINTF(( " plane %d  √vers1[ %5.2f %5.2f %5.2f %5.2f ]    vers2[ %5.2f %5.2f %5.2f %5.2f ]",
-						x,
-						temp1.x,temp1.y,temp1.z,temp1.w,
-						temp2.x,temp2.y,temp2.z,temp2.w
-					));
-				}
-				*/
-			}
-			else
-			{
-				m_ctx->WriteClipPlaneEquation( &temp2, x );		// caps = our way or classic
-
-				/*
-				if (x<1)
-				{
-					GLMPRINTF(( " plane %d   vers1[ %5.2f %5.2f %5.2f %5.2f ]    √vers2[ %5.2f %5.2f %5.2f %5.2f ]",
-						x,
-						temp1.x,temp1.y,temp1.z,temp1.w,
-						temp2.x,temp2.y,temp2.z,temp2.w
-					));
-				}
-				*/
+				temp2.x = 0;
+				temp2.y = 0;
+				temp2.z = 0;
+				temp2.w = 0;
 			}
 		}
-	}
-
-	if ( stateHitMask & (1<<kGLColorMaskSingle) )
-		m_ctx->WriteColorMaskSingle( &gl.m_ColorMaskSingle );
-
-//	if ( stateHitMask & (1<<kGLColorMaskMultiple) )
-//		m_ctx->WriteColorMaskMultiple( &gl.m_ColorMaskMultiple );	// ???????????? hmmmmmmmm
-
-	if ( stateHitMask & (1<<kGLBlendEnable) )
-		m_ctx->WriteBlendEnable( &gl.m_BlendEnable );
-
-	if ( stateHitMask & (1<<kGLBlendFactor) )
-		m_ctx->WriteBlendFactor( &gl.m_BlendFactor );
-
-	if ( stateHitMask & (1<<kGLBlendEquation) )
-		m_ctx->WriteBlendEquation( &gl.m_BlendEquation );
-
-	if ( stateHitMask & (1<<kGLBlendColor) )
-		m_ctx->WriteBlendColor( &gl.m_BlendColor );
-
-	if ( stateHitMask & (1<<kGLBlendEnableSRGB) )
-		m_ctx->WriteBlendEnableSRGB( &gl.m_BlendEnableSRGB );
-
-	if ( stateHitMask & (1<<kGLDepthTestEnable) )
-		m_ctx->WriteDepthTestEnable( &gl.m_DepthTestEnable );
-
-	if ( stateHitMask & (1<<kGLDepthFunc) )
-		m_ctx->WriteDepthFunc( &gl.m_DepthFunc );
-
-	if ( stateHitMask & (1<<kGLDepthMask) )
-		m_ctx->WriteDepthMask( &gl.m_DepthMask );
-
-	if ( stateHitMask & (1<<kGLStencilTestEnable) )
-		m_ctx->WriteStencilTestEnable( &gl.m_StencilTestEnable );
-
-	if ( stateHitMask & (1<<kGLStencilFunc) )
-		m_ctx->WriteStencilFunc( &gl.m_StencilFunc );
-
-	if ( stateHitMask & (1<<kGLStencilOp) )
-	{
-		m_ctx->WriteStencilOp( &gl.m_StencilOp,0 );
-		m_ctx->WriteStencilOp( &gl.m_StencilOp,1 );		// ********* need to recheck this
-	}
-
-	if ( stateHitMask & (1<<kGLStencilWriteMask) )
-		m_ctx->WriteStencilWriteMask( &gl.m_StencilWriteMask );
-
-	if ( stateHitMask & (1<<kGLClearColor) )
-		m_ctx->WriteClearColor( &gl.m_ClearColor );
-
-	if ( stateHitMask & (1<<kGLClearDepth) )
-		m_ctx->WriteClearDepth( &gl.m_ClearDepth );
-
-	if ( stateHitMask & (1<<kGLClearStencil) )
-		m_ctx->WriteClearStencil( &gl.m_ClearStencil );
-		
-	gl.m_stateDirtyMask &= (~stateHitMask);
-}
-
-	// addressing modes
-	// 1 D3DTADDRESS_WRAP		Tile the texture at every integer junction.
-	//   D3DTADDRESS_MIRROR	Similar to D3DTADDRESS_WRAP, except that the texture is flipped at every integer junction.
-	// 3 D3DTADDRESS_CLAMP	Texture coordinates outside the range [0.0, 1.0] are set to the texture color at 0.0 or 1.0, respectively.
-	// 4 D3DTADDRESS_BORDER	Texture coordinates outside the range [0.0, 1.0] are set to the border color.
-	//   D3DTADDRESS_MIRRORONCE Similar to D3DTADDRESS_MIRROR and D3DTADDRESS_CLAMP.
-	//						Takes the absolute value of the texture coordinate (thus, mirroring around 0),
-	//						and then clamps to the maximum value. The most common usage is for volume textures,
-	//						where support for the full D3DTADDRESS_MIRRORONCE texture-addressing mode is not
-	//						necessary, but the data is symmetric around the one axis.
-static GLenum dxtogl_addressMode[] = 
-{
-	(GLenum)-1,			// no zero entry
-	GL_REPEAT,			// from D3DTADDRESS_WRAP
-	(GLenum)-1,			// no   D3DTADDRESS_MIRROR support
-	GL_CLAMP_TO_EDGE,	        // from D3DTADDRESS_CLAMP
-	GL_CLAMP,			// from D3DTADDRESS_BORDER
-	(GLenum)-1,			// no D3DTADDRESS_MIRRORONCE support
-};
-
-
-
-/*
-	_D3DTEXTUREFILTERTYPE:
-		D3DTEXF_NONE            = 0,    // filtering disabled (valid for mip filter only)
-		D3DTEXF_POINT           = 1,    // nearest
-		D3DTEXF_LINEAR          = 2,    // linear interpolation
-		D3DTEXF_ANISOTROPIC     = 3,    // anisotropic
-*/
-
-static GLenum dxtogl_magFilter[4] =		// indexed by _D3DTEXTUREFILTERTYPE
-{
-	GL_NEAREST,				// D3DTEXF_NONE not applicable to mag filter but we handle it like POINT (mat_showmiplevels hits this)
-	GL_NEAREST,				// D3DTEXF_POINT
-	GL_LINEAR,				// D3DTEXF_LINEAR
-	GL_LINEAR,				// D3DTEXF_ANISOTROPIC (aniso will be driven by setting maxAniso, not by a GL filter mode)
-};
-
-static GLenum dxtogl_minFilter[4][4] =		// indexed by _D3DTEXTUREFILTERTYPE on both axes: [row is min filter][col is mip filter]. 
-{
-		/*  mip filter ---------------> D3DTEXF_NONE	D3DTEXF_POINT				D3DTEXF_LINEAR				(D3DTEXF_ANISOTROPIC not applicable to mip filter)
-		/* min = D3DTEXF_NONE */		{	GL_NEAREST,		GL_NEAREST_MIPMAP_NEAREST,	GL_NEAREST_MIPMAP_LINEAR,	(GLenum)-1	},		// D3DTEXF_NONE we just treat like POINT
-		/* min = D3DTEXF_POINT */		{	GL_NEAREST,		GL_NEAREST_MIPMAP_NEAREST,	GL_NEAREST_MIPMAP_LINEAR,	(GLenum)-1	},
-		/* min = D3DTEXF_LINEAR */		{	GL_LINEAR,		GL_LINEAR_MIPMAP_NEAREST,	GL_LINEAR_MIPMAP_LINEAR,	(GLenum)-1	},
-		/* min = D3DTEXF_ANISOTROPIC */	{	GL_LINEAR,		GL_LINEAR_MIPMAP_NEAREST,	GL_LINEAR_MIPMAP_LINEAR,	(GLenum)-1	},		// no diff from prior row, set maxAniso to effect the sampling
-};
-
-HRESULT IDirect3DDevice9::FlushSamplers( uint mask )
-{
-	// a minor optimization we could do here would be to only write sampler state for
-	// TMU's that are active (i.e. consult m_textures)
-	uint activeSamplerMask = m_pixelShader ? m_pixelShader->m_pixSamplerMask : 0;	// if no pixel shader bound at time of draw, act like it references no samplers
-																					// (and avoid an access violation while yer at it)
-	
-	// ho, we're not clearing the dirty mask for samplers as we go... need to do that...
-	uint samplerHitMask = gl.m_samplerDirtyMask & mask;
-	for( int index = 0; (index < 16) && (samplerHitMask !=0); index++)
-	{
-		uint mask = 1<<index;
-		
-		// only push a sampler to GLM if the sampler is dirty *and* there is a live texture on that TMU
-		// else the values will sit quietly in the d3d sampler side until conditions permit pushing them
-		if ( (samplerHitMask & mask) && (m_textures[index] != NULL) )
+		else
 		{
-			// clear that dirty bit before you forget...
-			gl.m_samplerDirtyMask &= (~mask);
-			
-			// translate from D3D sampler desc
-			D3DSamplerDesc			*dxsamp = &m_samplers[ index ];
-			GLMTexSamplingParams	*glsamp = &gl.m_samplers[ index ];
+			temp1 = temp2 = gl.m_ClipPlaneEquation[x];
+		}
 
-			// address modes
-			glsamp->m_addressModes[0] = dxtogl_addressMode[ dxsamp->m_addressModes[0] ];
-			glsamp->m_addressModes[1] = dxtogl_addressMode[ dxsamp->m_addressModes[1] ];
-			glsamp->m_addressModes[2] = dxtogl_addressMode[ dxsamp->m_addressModes[2] ];
-
-			// border color
-			uint dxcolor = dxsamp->m_borderColor;
-			glsamp->m_borderColor[0] =	((dxcolor >> 16) & 0xFF) / 255.0f;	//R
-			glsamp->m_borderColor[1] =	((dxcolor >>  8) & 0xFF) / 255.0f;	//G
-			glsamp->m_borderColor[2] =	((dxcolor      ) & 0xFF) / 255.0f;	//B
-			glsamp->m_borderColor[3] =	((dxcolor >> 24) & 0xFF) / 255.0f;	//A
-
-			// filter state
-			
-			// mag filter - pretty easy
-			Assert( dxsamp->m_magFilter <= D3DTEXF_ANISOTROPIC );
-			Assert( dxsamp->m_magFilter >= D3DTEXF_POINT );
-
-			glsamp->m_magFilter = dxtogl_magFilter[ dxsamp->m_magFilter ];
-			
-			// min filter - more involved
-			Assert( dxsamp->m_minFilter <= D3DTEXF_ANISOTROPIC );
-			Assert( dxsamp->m_minFilter >= D3DTEXF_POINT );
-			Assert( dxsamp->m_mipFilter <= D3DTEXF_LINEAR );
-			Assert( dxsamp->m_mipFilter >= D3DTEXF_NONE );
-
-			D3DTEXTUREFILTERTYPE mipFilterLimit = D3DTEXF_LINEAR;
-			
+		if (1)	//GLMKnob("caps-key",NULL)==0.0)
+		{
+			m_ctx->WriteClipPlaneEquation( &temp1, x );		// no caps lock = Antonio or classic
+				
 			/*
-				if (GLMKnob("caps-key",NULL) > 0.0)
-				{
-					if (dxsamp->m_mipFilter > D3DTEXF_NONE)
-					{
-						// evil hack
-						glsamp->m_magFilter = GL_LINEAR_MIPMAP_NEAREST;
-					}
-				}
-
-				if (GLMKnob("option-key",NULL) > 0.0)
-				{
-					// limit to point
-					mipFilterLimit = D3DTEXF_POINT;
-				}
-				
-				if (GLMKnob("control-key",NULL) > 0.0)
-				{
-					// limit to none
-					mipFilterLimit = D3DTEXF_NONE;
-				}
+			if (x<1)
+			{
+				GLMPRINTF(( " plane %d  √vers1[ %5.2f %5.2f %5.2f %5.2f ]    vers2[ %5.2f %5.2f %5.2f %5.2f ]",
+					x,
+					temp1.x,temp1.y,temp1.z,temp1.w,
+					temp2.x,temp2.y,temp2.z,temp2.w
+				));
+			}
 			*/
+		}
+		else
+		{
+			m_ctx->WriteClipPlaneEquation( &temp2, x );		// caps = our way or classic
 
-			D3DTEXTUREFILTERTYPE mipFilterChoice = MIN( dxsamp->m_mipFilter, mipFilterLimit );
-			glsamp->m_minFilter = dxtogl_minFilter[ dxsamp->m_minFilter ][ mipFilterChoice ];
-			
-			// should we check for mip filtering being requested on unmipped textures ? does it matter ?
-
-			// mipmap bias
-			glsamp->m_mipmapBias = dxsamp->m_mipmapBias;
-
-			// d3d "MAX MIP LEVEL" means the *largest size* MIP that will be selected. (max size)
-			// this is the same as GL's "MIN LOD level" which means the GL_TEXTURE_MIN_LOD level. (min index)
-			
-			int texMipCount = m_textures[index]->m_tex->m_layout->m_mipCount;
-			Assert( texMipCount >=1 );
-			
-			glsamp->m_minMipLevel = dxsamp->m_maxMipLevel;		// it says gl_minMipLevel because we're setting GL's "GL_TEXTURE_MIN_LOD" aka d3d's "maximum mip size index".
-			if (glsamp->m_minMipLevel >= texMipCount)
+			/*
+			if (x<1)
 			{
-				// clamp - you can't have the GL base tex level be higher than the index of the last mip
-				glsamp->m_minMipLevel = texMipCount - 1;
+				GLMPRINTF(( " plane %d   vers1[ %5.2f %5.2f %5.2f %5.2f ]    √vers2[ %5.2f %5.2f %5.2f %5.2f ]",
+					x,
+					temp1.x,temp1.y,temp1.z,temp1.w,
+					temp2.x,temp2.y,temp2.z,temp2.w
+				));
 			}
-
-			// d3d has no idea of a "MIN MIP LEVEL" i.e. smallest size allowed.
-			// this would be expressed in GL by setting the GL_TEXTURE_MIN_LOD meaning largest index to select.
-			// for now, just set it to the index of the last mip.
-			glsamp->m_maxMipLevel = texMipCount-1;				// d3d has no value for constraining how small we can sample.
-																// however we may need to set this more intelligently if textures are not being fully submitted.
-
-			// aniso, and check for questionable combinations
-			Assert( ((dxsamp->m_minFilter == D3DTEXF_ANISOTROPIC) && (dxsamp->m_maxAniso >= 1)) || ((dxsamp->m_minFilter < D3DTEXF_ANISOTROPIC) && (dxsamp->m_maxAniso >= 1)) );
-			glsamp->m_maxAniso = dxsamp->m_maxAniso;
-
-			// SRGB
-			glsamp->m_srgb = dxsamp->m_srgb != 0;
-
-			// Shadow compare mode
-			glsamp->m_compareMode = dxsamp->m_shadowFilter ? GL_COMPARE_R_TO_TEXTURE_ARB : GL_NONE;
-				
-			// write that sampler.
-			m_ctx->SetSamplerParams( index, glsamp );
-			samplerHitMask ^= mask;	//turn bit off
-			
-			// finally, if the SRGB state of the sampler does not match the SRGB format of the underlying texture...
-			// ... and the tex is not a renderable...
-			// ... and it is possible to re-submit the tex in an sRGB format...
-
-			// ******** AND THE TEX IS ACTUALLY REFERENCED BY THE ACTIVE PIXEL SHADER *******
-
-			//  fix it.
-			//	else complain ?
-			
-			if (mask & activeSamplerMask)	// don't do SRGB check on unreferenced textures.
-			{
-				bool texsrgb = (m_textures[index]->m_tex->m_layout->m_key.m_texFlags & kGLMTexSRGB) != 0;
-				bool mismatch = (texsrgb != glsamp->m_srgb);
-				bool mismatchFixed = false;
-				bool srgbCapableTex = false; // not yet known
-				bool renderableTex = false; // not yet known.
-				
-				if (mismatch)
-				{
-					srgbCapableTex	= m_textures[index]->m_tex->m_layout->m_format->m_glIntFormatSRGB != 0;
-					renderableTex	= (m_textures[index]->m_tex->m_layout->m_key.m_texFlags & kGLMTexRenderable) != 0;
-					// we can fix it if it's not a renderable, and an sRGB enabled format variation is available.
-					
-					if (srgbCapableTex && !renderableTex)
-					{
-						char *texname = m_textures[index]->m_tex->m_debugLabel;
-						if (!texname) texname = "-";
-						
-						m_textures[index]->m_srgbFlipCount++;
-						
-						//policy: print the ones that have flipped 1 or N times
-						bool print_allflips		= CommandLine()->FindParm("-glmspewallsrgbflips");
-						bool print_firstflips	= CommandLine()->FindParm("-glmspewfirstsrgbflips");
-						bool print_freqflips	= CommandLine()->FindParm("-glmspewfreqsrgbflips");
-						bool print_crawls		= CommandLine()->FindParm("-glmspewsrgbcrawls");
-						bool print_maxcrawls	= CommandLine()->FindParm("-glmspewsrgbmaxcrawls");
-						bool print_it = false;
-						
-						if (print_allflips)
-						{
-							print_it = true;
-						}
-						if (print_firstflips)		// report on first flip
-						{
-							print_it |= m_textures[index]->m_srgbFlipCount==1;
-						}
-						if (print_freqflips)	// report on 50th flip
-						{
-							print_it |= m_textures[index]->m_srgbFlipCount==50;
-						}
-						
-						if ( print_it )
-						{
-							char	*formatStr;
-							formatStr = "srgb change (samp=%d): tex '%-30s' %08x %s (srgb=%d, %d times)";
-							
-							if (strlen(texname) >= 30)
-							{
-								formatStr = "srgb change (samp=%d): tex '%s' %08x %s (srgb=%d, %d times)";
-							}
-							
-							printf( "\n" );
-							printf( formatStr, index, texname, m_textures[index], m_textures[index]->m_tex->m_layout->m_layoutSummary, (int)glsamp->m_srgb, m_textures[index]->m_srgbFlipCount );
-							
-#ifdef POSIX
-							if (print_crawls)
-							{
-								static char *interesting_crawl_substrs[] = { "CShader::OnDrawElements", NULL };		// add more as needed
-								
-								CStackCrawlParams	cp;
-								memset( &cp, 0, sizeof(cp) );
-								cp.m_frameLimit = 20;
-								
-								g_pLauncherMgr->GetStackCrawl(&cp);
-								
-								for( int i=0; i< cp.m_frameCount; i++)
-								{
-									// for each row of crawl, decide if name is interesting
-									bool hit = print_maxcrawls;
-									
-									for( char **match = interesting_crawl_substrs; (!hit) && (*match != NULL); match++)
-									{
-										if (strstr(cp.m_crawlNames[i], *match))
-										{
-											hit = true;
-										}
-									}
-									
-									if (hit)
-									{
-										printf( "\n\t%s", cp.m_crawlNames[i] );
-									}
-								}
-								printf( "\n");
-							}
-#endif
-						}
-
-						#if GLMDEBUG && 0
-							//"toi" = texture of interest
-							static char s_toi[256] = "colorcorrection";
-							if (strstr( texname, s_toi ))
-							{
-								// breakpoint on this if you like
-								GLMPRINTF(( "srgb change %d for %s", m_textures[index]->m_srgbFlipCount, texname ));
-							}
-						#endif
-						
-						// re-submit the tex unless we're stifling it
-						if (!CommandLine()->FindParm( "-glmnosrgbflips" ))
-						{
-							m_textures[index]->m_tex->ResetSRGB( glsamp->m_srgb, false );
-						}
-					}
-					else
-					{
-						//GLMPRINTF(("-Z- srgb sampling conflict: NOT fixing tex %08x [%s] (srgb req: %d) because (tex-srgb-capable=%d  tex-renderable=%d)", m_textures[index], m_textures[index]->m_tex->m_layout->m_layoutSummary, (int)glsamp->m_srgb, (int)srgbCapableTex, (int)renderableTex ));
-						// we just leave the sampler state where it is, and that's life
-					}
-				}
-			}
-		}		
+			*/
+		}
 	}
 }
 
-HRESULT IDirect3DDevice9::FlushIndexBindings( void )
+void IDirect3DDevice9::InitStates()
 {
-	// push index buffer state
-	m_ctx->SetIndexBuffer( m_indices.m_idxBuffer->m_idxBuffer );
+	m_ctx->m_AlphaTestEnable.Read( &gl.m_AlphaTestEnable, 0 );
+	m_ctx->m_AlphaTestFunc.Read( &gl.m_AlphaTestFunc, 0 );
+	m_ctx->m_CullFaceEnable.Read( &gl.m_CullFaceEnable, 0 );
+	m_ctx->m_DepthBias.Read( &gl.m_DepthBias, 0 );
+	m_ctx->m_ScissorEnable.Read( &gl.m_ScissorEnable, 0 );
+	m_ctx->m_ScissorBox.Read( &gl.m_ScissorBox, 0 );
+	m_ctx->m_ViewportBox.Read( &gl.m_ViewportBox, 0 );
+	m_ctx->m_ViewportDepthRange.Read( &gl.m_ViewportDepthRange, 0 );
+
+	for( int x=0; x<kGLMUserClipPlanes; x++)
+		m_ctx->m_ClipPlaneEnable.ReadIndex( &gl.m_ClipPlaneEnable[x], x, 0 );
+
+	m_ctx->m_PolygonMode.Read( &gl.m_PolygonMode, 0 );
+	m_ctx->m_CullFrontFace.Read( &gl.m_CullFrontFace, 0 );
+	m_ctx->m_AlphaToCoverageEnable.Read( &gl.m_AlphaToCoverageEnable, 0 );
+	m_ctx->m_BlendEquation.Read( &gl.m_BlendEquation, 0 );
+	m_ctx->m_BlendColor.Read( &gl.m_BlendColor, 0 );
+	
+	for( int x=0; x<kGLMUserClipPlanes; x++)
+		m_ctx->m_ClipPlaneEquation.ReadIndex( &gl.m_ClipPlaneEquation[x], x, 0 );
+
+	m_ctx->m_ColorMaskSingle.Read( &gl.m_ColorMaskSingle, 0 );
+	
+	m_ctx->m_BlendEnable.Read( &gl.m_BlendEnable, 0 );
+	m_ctx->m_BlendFactor.Read( &gl.m_BlendFactor, 0 );
+	m_ctx->m_BlendEnableSRGB.Read( &gl.m_BlendEnableSRGB, 0 );
+	m_ctx->m_DepthTestEnable.Read( &gl.m_DepthTestEnable, 0 );
+	m_ctx->m_DepthFunc.Read( &gl.m_DepthFunc, 0 );
+	m_ctx->m_DepthMask.Read( &gl.m_DepthMask, 0 );
+	m_ctx->m_StencilTestEnable.Read( &gl.m_StencilTestEnable, 0 );
+	m_ctx->m_StencilFunc.Read( &gl.m_StencilFunc, 0 );
+
+	m_ctx->m_StencilOp.ReadIndex( &gl.m_StencilOp, 0, 0 );
+	m_ctx->m_StencilOp.ReadIndex( &gl.m_StencilOp, 1, 0 );
+
+	m_ctx->m_StencilWriteMask.Read( &gl.m_StencilWriteMask, 0 );
+	m_ctx->m_ClearColor.Read( &gl.m_ClearColor, 0 );
+	m_ctx->m_ClearDepth.Read( &gl.m_ClearDepth, 0 );
+	m_ctx->m_ClearStencil.Read( &gl.m_ClearStencil, 0 );
 }
 
-#if 0
-HRESULT IDirect3DDevice9::FlushVertexBindings( void )
+void IDirect3DDevice9::FullFlushStates()
 {
-	// push vertex buffer state for the current vertex decl
+	m_ctx->WriteAlphaTestEnable( &gl.m_AlphaTestEnable );
+	m_ctx->WriteAlphaTestFunc( &gl.m_AlphaTestFunc );
+	m_ctx->WriteCullFaceEnable( &gl.m_CullFaceEnable );
+	m_ctx->WriteDepthBias( &gl.m_DepthBias );
+	m_ctx->WriteScissorEnable( &gl.m_ScissorEnable );
+	m_ctx->WriteScissorBox( &gl.m_ScissorBox );
+	m_ctx->WriteViewportBox( &gl.m_ViewportBox );
+	m_ctx->WriteViewportDepthRange( &gl.m_ViewportDepthRange );
+
+	for( int x=0; x<kGLMUserClipPlanes; x++)
+		m_ctx->WriteClipPlaneEnable( &gl.m_ClipPlaneEnable[x], x );
 	
-	GLMVertexSetup	setup;
-	IDirect3DVertexDeclaration9 *vxdecl = m_vertDecl;
+	m_ctx->WritePolygonMode( &gl.m_PolygonMode );
+	m_ctx->WriteCullFrontFace( &gl.m_CullFrontFace );
+	m_ctx->WriteAlphaToCoverageEnable( &gl.m_AlphaToCoverageEnable );
+	m_ctx->WriteBlendEquation( &gl.m_BlendEquation );
+	m_ctx->WriteBlendColor( &gl.m_BlendColor );
+	FlushClipPlaneEquation();
+	m_ctx->WriteColorMaskSingle( &gl.m_ColorMaskSingle );
 
-	memset( &setup, 0, sizeof( setup ) );
+	m_ctx->WriteBlendEnable( &gl.m_BlendEnable );
+	m_ctx->WriteBlendFactor( &gl.m_BlendFactor );
+	m_ctx->WriteBlendEnableSRGB( &gl.m_BlendEnableSRGB );
+	m_ctx->WriteDepthTestEnable( &gl.m_DepthTestEnable );
+	m_ctx->WriteDepthFunc( &gl.m_DepthFunc );
+	m_ctx->WriteDepthMask( &gl.m_DepthMask );
+	m_ctx->WriteStencilTestEnable( &gl.m_StencilTestEnable );
+	m_ctx->WriteStencilFunc( &gl.m_StencilFunc );
 
-	// see if the elems in the vertex decl match the attrib map of the shader we're about to draw with.
-	// can we do this in a simple style that handles both matched and unmatched orderings?
-	// just pick up each elem from the decl.
-	// visit the same slot in the shader attrib map.
-	// if the usage/usageindex matches, you're good.
-	// if not, hunt through the shader attrib map and find it.
-	// if you can't find it, then the shader is not consuming that attribute - odd but not fatal ?
-	// the serious one is shader trying to consume an attrib that isn't being sourced.
-	// we can check for that though with a little more work (copy the shader attrib map and mark the attribs as each one gets satisfied)
+	m_ctx->WriteStencilOp( &gl.m_StencilOp,0 );
+	m_ctx->WriteStencilOp( &gl.m_StencilOp,1 );		// ********* need to recheck this
 	
-	unsigned char	vshAttribMap[ 16 ];
-	uint			activeAttribCount = 0;
-	for( int i=0; i<16; i++)
-	{
-		vshAttribMap[i] = m_vertexShader->m_vtxAttribMap[i];
-		if (vshAttribMap[i] != 0xBB)
-		{
-			activeAttribCount++;			// this counting could be done at shader creation time, or changed to a mask
-		}
-	}
-	
-	for( int elemIndex=0; elemIndex<vxdecl->m_elemCount; elemIndex++)
-	{
-		D3DVERTEXELEMENT9_GL *srcelem = &vxdecl->m_elements[elemIndex];
-		
-		int matchIndex = elemIndex;		// initial guess - will iterate if this does not match
-		int tries = 0;					// >16 means done
-		bool matched = false;
-		
-		do
-		{
-			if ( ((vshAttribMap[matchIndex] >>4) == srcelem->m_dxdecl.Usage) && ((vshAttribMap[matchIndex] & 0x0F) == srcelem->m_dxdecl.UsageIndex) )
-			{
-				// hit
-				int attribIndex = matchIndex;
-				int streamIndex = srcelem->m_dxdecl.Stream;
-			
-				GLMVertexAttributeDesc *dstAttr = &setup.m_attrs[ matchIndex ];
-
-				// copy whole thing
-				*dstAttr = srcelem->m_gldecl;
-				
-				// then fix buffer, stride, offset
-				dstAttr->m_buffer = m_streams[ streamIndex ].m_vtxBuffer->m_vtxBuffer;
-				dstAttr->m_stride = m_streams[ streamIndex ].m_stride;
-				dstAttr->m_offset += m_streams[ streamIndex ].m_offset; 
-
-				// set mask
-				setup.m_attrMask |= (1<<attribIndex);
-
-				vshAttribMap[matchIndex] = 0xBB;	// can't match it again...
-				activeAttribCount--;
-				matched = true;		// confirm we found it
-				tries = 999;		// end the loop
-			}
-			else
-			{
-				// miss.
-				// just skip ahead one slot and wrap.  Increment the try count. Top of loop can try to match on it.
-				// if we run out of tries, it just means the vert decl is sourcing an attrib that the VS is not reading.
-
-				matchIndex = (matchIndex+1) & 15;
-				tries++;
-			}
-		} while (tries<=16);
-
-		if (!matched)
-		{
-			// this one is somewhat innocuous so we just do the AssertOnce
-			if (!CommandLine()->FindParm("-hushasserts"))
-			{
-				AssertOnce( !"Vertex shader not consuming attribs that are sourced by decl");
-			}
-		}
-	}
-
-	if (activeAttribCount >0)
-	{
-		// this one is more serious
-		if (!CommandLine()->FindParm("-hushasserts"))
-		{
-			Assert( !"Vertex shader consuming attribs not sourced by decl");
-		}
-	}
-	
-	// pass the whole shebang to GLM
-	m_ctx->SetVertexAttributes( &setup );
-}
-#endif
-
-
-HRESULT IDirect3DDevice9::FlushVertexBindings( uint baseVertexIndex )
-{
-	// push vertex buffer state for the current vertex decl
-	// in this variant we just walk the attrib map in the VS and do a pull for each one.
-	// if we can't find a match in the vertex decl, we may fall back to the secret 'dummy' VBO that GLM maintains
-	
-	GLMVertexSetup	setup;
-	memset( &setup, 0, sizeof( setup ) );
-
-	IDirect3DVertexDeclaration9 *vxdecl = m_vertDecl;
-	unsigned char *vshAttribMap = m_vertexShader->m_vtxAttribMap;
-	
-	// this loop could be tightened if we knew the number of live entries in the shader attrib map.
-	// which of course would be easy to do in the create shader function or even in the translator.
-	
-	GLMVertexAttributeDesc *dstAttr = setup.m_attrs;
-	for( int i=0; i<16; i++,dstAttr++ )
-	{
-		unsigned char vshattrib = vshAttribMap[ i ];
-		if (vshattrib != 0xBB)
-		{
-			// try to find the match in the decl.
-			// idea: put some inverse table in the decl which could accelerate this search.
-			
-			D3DVERTEXELEMENT9_GL *elem = m_vertDecl->m_elements;
-			for( int j=0; j< m_vertDecl->m_elemCount; j++,elem++)
-			{
-				// if it matches, install it, change vshattrib so the code below does not trigger, then end the loop
-				if ( ((vshattrib>>4) == elem->m_dxdecl.Usage) && ((vshattrib & 0x0F) == elem->m_dxdecl.UsageIndex) )
-				{
-					// targeting attribute #i in the setup with element data #j from the decl
-				
-					*dstAttr = elem->m_gldecl;
-					
-					// then fix buffer, stride, offset - note that we honor the base vertex index here by fiddling the offset
-					int streamIndex = elem->m_dxdecl.Stream;
-					dstAttr->m_buffer = m_streams[ streamIndex ].m_vtxBuffer->m_vtxBuffer;
-					dstAttr->m_stride = m_streams[ streamIndex ].m_stride;
-					dstAttr->m_offset += m_streams[ streamIndex ].m_offset + (baseVertexIndex * dstAttr->m_stride); 
-
-					// set mask
-					setup.m_attrMask |= (1<<i);
-					
-					// end loop
-					vshattrib = 0xBB;
-					j = 999;
-				}
-			}
-			
-			// if vshattrib is not 0xBB here, that means we could not find a source in the decl for it
-			if (vshattrib != 0xBB)
-			{
-				// fill out attr the same way as usual, we just pass NULL for the buffer and ask GLM to have mercy on us
-
-				dstAttr->m_buffer = NULL;
-				dstAttr->m_stride = 0;
-				dstAttr->m_offset = 0;
-
-				// only implement certain usages... if we haven't seen it before, stop.
-				switch( vshattrib >>4 )	// aka usage
-				{
-					case	D3DDECLUSAGE_POSITION:
-					case	D3DDECLUSAGE_BLENDWEIGHT:
-					case	D3DDECLUSAGE_BLENDINDICES:
-						Debugger();
-					break;
-					
-					case	D3DDECLUSAGE_NORMAL:
-						dstAttr->m_datasize = 3;
-						dstAttr->m_datatype = GL_FLOAT;
-						dstAttr->m_normalized = false;
-					break;
-						
-					case	D3DDECLUSAGE_PSIZE:
-						Debugger();
-					break;
-
-					case	D3DDECLUSAGE_TEXCOORD:
-						dstAttr->m_datasize = 3;
-						dstAttr->m_datatype = GL_FLOAT;
-						dstAttr->m_normalized = false;
-					break;
-					
-					case	D3DDECLUSAGE_TANGENT:
-					case	D3DDECLUSAGE_BINORMAL:
-					case	D3DDECLUSAGE_TESSFACTOR:
-					case	D3DDECLUSAGE_PLUGH:
-						Debugger();
-					break;
-					
-					case	D3DDECLUSAGE_COLOR:
-						dstAttr->m_datasize = 4;
-						dstAttr->m_datatype = GL_UNSIGNED_BYTE;
-						dstAttr->m_normalized = true;
-					break;
-					
-					case	D3DDECLUSAGE_FOG:
-					case	D3DDECLUSAGE_DEPTH:
-					case	D3DDECLUSAGE_SAMPLE:
-						Debugger();
-					break;
-				}
-			}
-		}
-	}
-
-	// copy active program's vertex attrib map into the vert setup info
-	memcpy( &setup.m_vtxAttribMap, m_vertexShader->m_vtxAttribMap, sizeof( m_vertexShader->m_vtxAttribMap ) );	
-	
-	m_ctx->SetVertexAttributes( &setup );
-}
-
-
-
-HRESULT	IDirect3DDevice9::FlushGLM( void )
-{
-	Debugger();// old routine not used now
+	m_ctx->WriteStencilWriteMask( &gl.m_StencilWriteMask );
+	m_ctx->WriteClearColor( &gl.m_ClearColor );
+	m_ctx->WriteClearDepth( &gl.m_ClearDepth );
+	m_ctx->WriteClearStencil( &gl.m_ClearStencil );
 }
 
 HRESULT IDirect3DDevice9::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,UINT StartVertex,UINT PrimitiveCount)
 {
-	this->FlushStates( 0xFFFFFFFF );
-
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
+
+#ifndef DX_TO_GL_ABSTRACTION
+HRESULT IDirect3DDevice9::DrawPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType,UINT PrimitiveCountx,CONST void* pVertexStreamZeroData,UINT VertexStreamZeroStride)
+{
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	DXABSTRACT_BREAK_ON_ERROR();
+	return S_OK;
+}
+#endif
 
 //	Type
 //	[in] Member of the D3DPRIMITIVETYPE enumerated type, describing the type of primitive to render. D3DPT_POINTLIST is not supported with this method. See Remarks.
@@ -5179,67 +5243,370 @@ HRESULT IDirect3DDevice9::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,UINT Star
 //	[in] Number of vertices used during this call. The first vertex is located at index: BaseVertexIndex + MinIndex.
 
 //	StartIndex
-//	[in] Index of the first index to use when accesssing the vertex buffer. Beginning at StartIndex to index vertices from the vertex buffer.
+//	[in] Index of the first index to use when accessing the index buffer.
 
 //	PrimitiveCount
 //	[in] Number of primitives to render. The number of vertices used is a function of the primitive count and the primitive type. The maximum number of primitives allowed is determined by checking the MaxPrimitiveCount member of the D3DCAPS9 structure.
 
+#include "glmgr_flush.inl"
 
-HRESULT IDirect3DDevice9::DrawIndexedPrimitive( D3DPRIMITIVETYPE Type,INT BaseVertexIndex,UINT MinVertexIndex,UINT NumVertices,UINT startIndex,UINT primCount )
+// BE VERY CAREFUL what you do in this function. It's extremely hot, and calling the wrong GL API's in here will crush perf. on NVidia threaded drivers.
+#ifndef OSX
+HRESULT IDirect3DDevice9::DrawIndexedPrimitive( D3DPRIMITIVETYPE Type, INT BaseVertexIndex, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, UINT primCount )
 {
-	this->FlushStates( 0xFFFFFFFF );
+	tmZone( TELEMETRY_LEVEL2, TMZF_NONE, "%s", __FUNCTION__ );
+	Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
+		
+	TOGL_NULL_DEVICE_CHECK;
+	if ( m_bFBODirty )
+	{
+		UpdateBoundFBO();
+	}
+		
+	g_nTotalDrawsOrClears++;
 
-	this->FlushSamplers( 0xFFFFFFFF );
+#if GL_BATCH_PERF_ANALYSIS
+	m_nTotalPrims += primCount;
+	CFastTimer tm;
+	CFlushDrawStatesStats& flushStats = m_ctx->m_FlushStats;
+	tm.Start();
+	flushStats.Clear();
+#endif
 
-	this->FlushIndexBindings( );
-	this->FlushVertexBindings( BaseVertexIndex );
-	m_ctx->FlushDrawStates( true );
-
-	if (gl.m_FogEnable)
+#if GLMDEBUG
+	if ( gl.m_FogEnable )
 	{
 		GLMPRINTF(("-D- IDirect3DDevice9::DrawIndexedPrimitive is seeing enabled fog..."));
 	}
-	
-	switch(Type)
-	{
-		case	D3DPT_POINTLIST:
-			Debugger();
-		break;
+#endif
 
-		case	D3DPT_LINELIST:
-			GLMPRINTF(("-X- IDirect3DDevice9::DrawIndexedPrimitive( D3DPT_LINELIST ) - ignored."));
-//			Debugger();
-			m_ctx->DrawRangeElements( (GLenum)GL_LINES, (GLuint)MinVertexIndex, (GLuint)(MinVertexIndex + NumVertices), (GLsizei)primCount*2, (GLenum)GL_UNSIGNED_SHORT, (const GLvoid *)(startIndex * sizeof(short)) );
-		break;
-		
-		case	D3DPT_TRIANGLELIST:
-			m_ctx->DrawRangeElements(GL_TRIANGLES, (GLuint)MinVertexIndex, (GLuint)(MinVertexIndex + NumVertices), (GLsizei)primCount*3, (GLenum)GL_UNSIGNED_SHORT, (const GLvoid *)(startIndex * sizeof(short)) );
-		break;
-		
-		case D3DPT_TRIANGLESTRIP:
-			// enabled... Debugger();
-			m_ctx->DrawRangeElements(GL_TRIANGLE_STRIP, (GLuint)MinVertexIndex, (GLuint)(MinVertexIndex + NumVertices), (GLsizei)(2+primCount), (GLenum)GL_UNSIGNED_SHORT, (const GLvoid *)(startIndex * sizeof(short)) );
-		break;
-	}
+	if ( ( !m_indices.m_idxBuffer ) || ( !m_vertexShader ) )
+		goto draw_failed;
 	
+	{
+		GL_BATCH_PERF_CALL_TIMER;
+								
+		m_ctx->FlushDrawStates( MinVertexIndex, MinVertexIndex + NumVertices - 1, BaseVertexIndex );
+
+		{
+#if !GL_TELEMETRY_ZONES && GL_BATCH_TELEMETRY_ZONES
+			tmZone( TELEMETRY_LEVEL2, TMZF_NONE, "glDrawRangeElements %u", primCount );
+#endif
+			Assert( ( D3DPT_LINELIST == 2 ) && ( D3DPT_TRIANGLELIST == 4 ) && ( D3DPT_TRIANGLESTRIP == 5 ) );
+
+			static const struct prim_t
+			{
+				GLenum m_nType;
+				uint m_nPrimMul;
+				uint m_nPrimAdd;
+			} s_primTypes[6] = 
+			{ 
+				{ 0, 0, 0 },				// 0
+				{ 0, 0, 0 },				// 1
+				{ GL_LINES, 2, 0 },			// 2 D3DPT_LINELIST
+				{ 0, 0, 0 },				// 3 
+				{ GL_TRIANGLES, 3, 0 },		// 4 D3DPT_TRIANGLELIST
+				{ GL_TRIANGLE_STRIP, 1, 2 }	// 5 D3DPT_TRIANGLESTRIP
+			};
+
+			if ( Type <= D3DPT_TRIANGLESTRIP )	
+			{
+				const prim_t& p = s_primTypes[Type];
+				Assert( p.m_nType );
+				Assert( NumVertices >= 1 );
+
+				m_ctx->DrawRangeElements( p.m_nType, (GLuint)MinVertexIndex, (GLuint)( MinVertexIndex + NumVertices - 1 ), (GLsizei)p.m_nPrimAdd + primCount * p.m_nPrimMul, (GLenum)GL_UNSIGNED_SHORT, (const GLvoid *)( startIndex * sizeof(short) ), BaseVertexIndex, m_indices.m_idxBuffer->m_idxBuffer );
+			}
+		}
+	}
+
+#if GL_BATCH_PERF_ANALYSIS
+	if ( s_rdtsc_to_ms == 0.0f )
+	{
+		TmU64 t0 = Plat_Rdtsc();
+		double d0 = Plat_FloatTime();
+
+		ThreadSleep( 1000 );
+
+		TmU64 t1 = Plat_Rdtsc();
+		double d1 = Plat_FloatTime();
+
+		s_rdtsc_to_ms = ( 1000.0f * ( d1 - d0 ) ) / ( t1 - t0 );
+	}
+
+#if GL_BATCH_PERF_ANALYSIS_WRITE_PNGS
+	if ( m_pBatch_vis_bitmap && m_pBatch_vis_bitmap->is_valid() )
+	{
+		double t = tm.GetDurationInProgress().GetMillisecondsF();
+
+		uint h = 1;
+		if ( gl_batch_vis_y_scale.GetFloat() > 0.0f)
+		{
+			h = ceil( t / gl_batch_vis_y_scale.GetFloat() );
+			h = MAX(h, 1);
+		}
+
+		// Total time spent inside any and all our "D3D9" calls
+		double flTotalD3DTime = g_nTotalD3DCycles * s_rdtsc_to_ms;
+		m_pBatch_vis_bitmap->fill_box(0, m_nBatchVisY, (uint)(.5f + flTotalD3DTime / gl_batch_vis_abs_scale.GetFloat() * m_pBatch_vis_bitmap->width()), h, 150, 150, 150);
+
+		// Total total spent processing just DrawIndexedPrimitive() for this batch.
+		m_pBatch_vis_bitmap->fill_box(0, m_nBatchVisY, (uint)(.5f + t / gl_batch_vis_abs_scale.GetFloat() * m_pBatch_vis_bitmap->width()), h, 70, 70, 70);
+		
+		double flTotalGLMS = gGL->m_nTotalGLCycles * s_rdtsc_to_ms;
+		
+		// Total time spent inside of all OpenGL calls
+		m_pBatch_vis_bitmap->additive_fill_box(0, m_nBatchVisY, (uint)(.5f + flTotalGLMS / gl_batch_vis_abs_scale.GetFloat() * m_pBatch_vis_bitmap->width()), h, 0, 0, 64);
+								
+		if (flushStats.m_nNewVS) m_pBatch_vis_bitmap->additive_fill_box(80-16, m_nBatchVisY, 8, h, 0, 110, 0);
+		if (flushStats.m_nNewPS) m_pBatch_vis_bitmap->additive_fill_box(80-8, m_nBatchVisY, 8, h, 110, 0, 110);
+		
+		int lm = 80;
+		m_pBatch_vis_bitmap->fill_box(lm+0+flushStats.m_nFirstVSConstant, m_nBatchVisY, flushStats.m_nNumVSConstants, h, 64, 255, 255);
+		m_pBatch_vis_bitmap->fill_box(lm+64, m_nBatchVisY, flushStats.m_nNumVSBoneConstants, h, 255, 64, 64);
+		m_pBatch_vis_bitmap->fill_box(lm+64+256+flushStats.m_nFirstPSConstant, m_nBatchVisY, flushStats.m_nNumPSConstants, h, 64, 64, 255);
+
+		m_pBatch_vis_bitmap->fill_box(lm+64+256+32, m_nBatchVisY, flushStats.m_nNumChangedSamplers, h, 255, 255, 255);
+		m_pBatch_vis_bitmap->fill_box(lm+64+256+32+16, m_nBatchVisY, flushStats.m_nNumSamplingParamsChanged, h, 92, 128, 255);
+
+		if ( flushStats.m_nVertexBufferChanged ) m_pBatch_vis_bitmap->fill_box(lm+64+256+32+16+64, m_nBatchVisY, 16, h, 128, 128, 128);
+		if ( flushStats.m_nIndexBufferChanged ) m_pBatch_vis_bitmap->fill_box(lm+64+256+32+16+64+16, m_nBatchVisY, 16, h, 128, 128, 255);
+
+		m_pBatch_vis_bitmap->fill_box(lm+64+256+32+16+64+16+16, m_nBatchVisY, ( ( g_nTotalVBLockBytes + g_nTotalIBLockBytes ) * 64 + 2047 ) / 2048, h, 120, 120, 120 );
+		m_pBatch_vis_bitmap->additive_fill_box(lm+64+256+32+16+64+16+16, m_nBatchVisY, ( g_nTotalVBLockBytes * 64 + 2047 ) / 2048, h, 120, 0, 0);
+
+		m_nBatchVisY += h;
+	}
+#endif
+	
+	m_nNumProgramChanges += ((flushStats.m_nNewVS + flushStats.m_nNewPS) != 0);
+
+	m_flTotalD3DTime += g_nTotalD3DCycles * s_rdtsc_to_ms;
+	m_nTotalD3DCalls += g_nTotalD3DCalls;
+	g_nTotalD3DCycles = 0;
+	g_nTotalD3DCalls = 0;
+
+	m_flTotalGLTime += gGL->m_nTotalGLCycles * s_rdtsc_to_ms;
+	m_nTotalGLCalls += gGL->m_nTotalGLCalls;
+	gGL->m_nTotalGLCycles = 0;
+	gGL->m_nTotalGLCalls = 0; 
+
+	g_nTotalVBLockBytes = 0;
+	g_nTotalIBLockBytes = 0;
+#endif
+
 	return S_OK;
+
+draw_failed:
+	Assert( 0 );
+	return E_FAIL;
 }
+#else
+
+// legacy (10.6) path that we're re-enabling for all OSX users as a result of perf regressions
+
+HRESULT IDirect3DDevice9::FlushIndexBindings( void )
+{
+    // push index buffer state
+    m_ctx->SetIndexBuffer( m_indices.m_idxBuffer->m_idxBuffer );
+    return S_OK;
+}
+
+HRESULT IDirect3DDevice9::FlushVertexBindings( uint baseVertexIndex )
+{
+    // push vertex buffer state for the current vertex decl
+    // in this variant we just walk the attrib map in the VS and do a pull for each one.
+    // if we can't find a match in the vertex decl, we may fall back to the secret 'dummy' VBO that GLM maintains
+    
+    GLMVertexSetup	setup;
+    memset( &setup, 0, sizeof( setup ) );
+    
+    IDirect3DVertexDeclaration9 *vxdecl = m_pVertDecl;
+    unsigned char *vshAttribMap = m_vertexShader->m_vtxAttribMap;
+    
+    // this loop could be tightened if we knew the number of live entries in the shader attrib map.
+    // which of course would be easy to do in the create shader function or even in the translator.
+    
+    GLMVertexAttributeDesc *dstAttr = setup.m_attrs;
+    for( int i=0; i<16; i++,dstAttr++ )
+    {
+        unsigned char vshattrib = vshAttribMap[ i ];
+        if (vshattrib != 0xBB)
+        {
+            // try to find the match in the decl.
+            // idea: put some inverse table in the decl which could accelerate this search.
+            
+            D3DVERTEXELEMENT9_GL *elem = m_pVertDecl->m_elements;
+            for( int j=0; j< m_pVertDecl->m_elemCount; j++,elem++)
+            {
+                // if it matches, install it, change vshattrib so the code below does not trigger, then end the loop
+                if ( ((vshattrib>>4) == elem->m_dxdecl.Usage) && ((vshattrib & 0x0F) == elem->m_dxdecl.UsageIndex) )
+                {
+                    // targeting attribute #i in the setup with element data #j from the decl
+                    
+                    *dstAttr = elem->m_gldecl;
+                    
+                    // then fix buffer, stride, offset - note that we honor the base vertex index here by fiddling the offset
+                    int streamIndex = elem->m_dxdecl.Stream;
+                    dstAttr->m_pBuffer = m_streams[ streamIndex ].m_vtxBuffer->m_vtxBuffer;
+                    dstAttr->m_stride = m_streams[ streamIndex ].m_stride;
+                    dstAttr->m_offset += m_streams[ streamIndex ].m_offset + (baseVertexIndex * dstAttr->m_stride);
+                    
+                    // set mask
+                    setup.m_attrMask |= (1 << i);
+                    
+                    // end loop
+                    vshattrib = 0xBB;
+                    j = 999;
+                }
+            }
+            
+            // if vshattrib is not 0xBB here, that means we could not find a source in the decl for it
+            if (vshattrib != 0xBB)
+            {
+                // fill out attr the same way as usual, we just pass NULL for the buffer and ask GLM to have mercy on us
+                
+                dstAttr->m_pBuffer = NULL;
+                dstAttr->m_stride = 0;
+                dstAttr->m_offset = 0;
+                
+                // only implement certain usages... if we haven't seen it before, stop.
+                switch (vshattrib >> 4)	// aka usage
+                {
+                    case	D3DDECLUSAGE_POSITION:
+                    case	D3DDECLUSAGE_BLENDWEIGHT:
+                    case	D3DDECLUSAGE_BLENDINDICES:
+                        Debugger();
+                        break;
+                        
+                    case	D3DDECLUSAGE_NORMAL:
+                        dstAttr->m_nCompCount = 3;
+                        dstAttr->m_datatype = GL_FLOAT;
+                        dstAttr->m_normalized = false;
+                        break;
+                        
+                    case	D3DDECLUSAGE_PSIZE:
+                        Debugger();
+                        break;
+                        
+                    case	D3DDECLUSAGE_TEXCOORD:
+                        dstAttr->m_nCompCount = 3;
+                        dstAttr->m_datatype = GL_FLOAT;
+                        dstAttr->m_normalized = false;
+                        break;
+                        
+                    case	D3DDECLUSAGE_TANGENT:
+                    case	D3DDECLUSAGE_BINORMAL:
+                    case	D3DDECLUSAGE_TESSFACTOR:
+                    case	D3DDECLUSAGE_PLUGH:
+                        Debugger();
+                        break;
+                        
+                    case	D3DDECLUSAGE_COLOR:
+                        dstAttr->m_nCompCount = 4;
+                        dstAttr->m_datatype = GL_UNSIGNED_BYTE;
+                        dstAttr->m_normalized = true;
+                        break;
+                        
+                    case	D3DDECLUSAGE_FOG:
+                    case	D3DDECLUSAGE_DEPTH:
+                    case	D3DDECLUSAGE_SAMPLE:
+                        Debugger();
+                        break;
+                }
+            }
+        }
+    }
+    
+    // copy active program's vertex attrib map into the vert setup info
+    memcpy(&setup.m_vtxAttribMap, m_vertexShader->m_vtxAttribMap, sizeof(m_vertexShader->m_vtxAttribMap));
+    
+    m_ctx->SetVertexAttributes(&setup);
+    return S_OK;
+}
+
+
+// OSX path offering support for 10.6 (we do not have support for glDrawRangeElementsBaseVertex)
+HRESULT IDirect3DDevice9::DrawIndexedPrimitive( D3DPRIMITIVETYPE Type,INT BaseVertexIndex,UINT MinVertexIndex,UINT NumVertices,UINT startIndex,UINT primCount )
+{
+    Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
+    
+    TOGL_NULL_DEVICE_CHECK;
+    if ( m_bFBODirty )
+    {
+        UpdateBoundFBO();
+    }
+    
+    g_nTotalDrawsOrClears++;
+    
+#if GL_BATCH_PERF_ANALYSIS
+    m_nTotalPrims += primCount;
+    CFastTimer tm;
+    CFlushDrawStatesStats& flushStats = m_ctx->m_FlushStats;
+    tm.Start();
+    flushStats.Clear();
+#endif
+    
+#if GLMDEBUG
+    if ( gl.m_FogEnable )
+    {
+        GLMPRINTF(("-D- IDirect3DDevice9::DrawIndexedPrimitive is seeing enabled fog..."));
+    }
+#endif
+    
+    if ( ( !m_indices.m_idxBuffer ) || ( !m_vertexShader ) )
+        goto draw_failed;    
+    
+    m_ctx->FlushDrawStates( MinVertexIndex, MinVertexIndex + NumVertices - 1, BaseVertexIndex );
+    
+    if (gl.m_FogEnable)
+    {
+        GLMPRINTF(("-D- IDirect3DDevice9::DrawIndexedPrimitive is seeing enabled fog..."));
+    }
+    
+    switch(Type)
+    {
+        case	D3DPT_POINTLIST:
+            Debugger();
+            break;
+            
+        case	D3DPT_LINELIST:
+            GLMPRINTF(("-X- IDirect3DDevice9::DrawIndexedPrimitive( D3DPT_LINELIST ) - ignored."));
+            //			Debugger();
+            m_ctx->DrawRangeElements( (GLenum)GL_LINES, (GLuint)MinVertexIndex, (GLuint)(MinVertexIndex + NumVertices - 1), (GLsizei)primCount*2, (GLenum)GL_UNSIGNED_SHORT, (const GLvoid *)(startIndex * sizeof(short)), m_indices.m_idxBuffer->m_idxBuffer, BaseVertexIndex );
+            break;
+            
+        case	D3DPT_TRIANGLELIST:
+            m_ctx->DrawRangeElements( GL_TRIANGLES, (GLuint)MinVertexIndex, (GLuint)(MinVertexIndex + NumVertices - 1), (GLsizei)primCount*3, (GLenum)GL_UNSIGNED_SHORT, (const GLvoid *)(startIndex * sizeof(short)), m_indices.m_idxBuffer->m_idxBuffer, BaseVertexIndex );
+            break;
+            
+        case D3DPT_TRIANGLESTRIP:
+            // enabled... Debugger();
+            m_ctx->DrawRangeElements( GL_TRIANGLE_STRIP, (GLuint)MinVertexIndex, (GLuint)(MinVertexIndex + NumVertices - 1), (GLsizei)(2+primCount), (GLenum)GL_UNSIGNED_SHORT, (const GLvoid *)(startIndex * sizeof(short)), m_indices.m_idxBuffer->m_idxBuffer, BaseVertexIndex );
+            break;
+    }
+    
+    return S_OK;
+    
+draw_failed:
+    Assert( 0 );
+    return E_FAIL;
+}
+#endif // #ifndef OSX
 
 HRESULT IDirect3DDevice9::DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType,UINT MinVertexIndex,UINT NumVertices,UINT PrimitiveCount,CONST void* pIndexData,D3DFORMAT IndexDataFormat,CONST void* pVertexStreamZeroData,UINT VertexStreamZeroStride)
 {
-	this->FlushStates( 0xFFFFFFFF );
-
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	
+	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
-
-
-
 
 BOOL IDirect3DDevice9::ShowCursor(BOOL bShow)
 {
 	// FIXME NOP
-	//Debugger();
+	//DXABSTRACT_BREAK_ON_ERROR();
 	return TRUE;
 }
 
@@ -5257,9 +5624,16 @@ void	d3drect_to_glmbox( D3DRECT *src, GLScissorBox_t *dst )
 
 HRESULT IDirect3DDevice9::Clear(DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3DCOLOR Color,float Z,DWORD Stencil)
 {
-	
-	this->FlushStates( (1<<kGLViewportBox) | (1<<kGLViewportDepthRange) );	// i.e. viewport changes..
-	m_ctx->FlushDrawStates( false );
+	GL_BATCH_PERF_CALL_TIMER;
+
+	if ( m_bFBODirty )
+	{
+		UpdateBoundFBO();
+	}
+		
+	g_nTotalDrawsOrClears++;
+
+	m_ctx->FlushDrawStatesNoShaders();
 
 	
 	//debugging Color = (rand() | 0xFF0000FF) & 0xFF3F3FFF;
@@ -5277,7 +5651,7 @@ HRESULT IDirect3DDevice9::Clear(DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3
 		GLScissorBox_t	tempbox;
 		
 		// do the rects one by one and convert each one to GL form
-		for( int i=0; i<Count; i++)
+		for( uint i=0; i<Count; i++)
 		{
 			D3DRECT d3dtempbox = pRects[i];
 			d3drect_to_glmbox( &d3dtempbox, &tempbox );
@@ -5295,55 +5669,85 @@ HRESULT IDirect3DDevice9::Clear(DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3
 
 HRESULT IDirect3DDevice9::SetTransform(D3DTRANSFORMSTATETYPE State,CONST D3DMATRIX* pMatrix)
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::SetTextureStageState(DWORD Stage,D3DTEXTURESTAGESTATETYPE Type,DWORD Value)
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::ValidateDevice(DWORD* pNumPasses)
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::SetMaterial(CONST D3DMATERIAL9* pMaterial)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	GLMPRINTF(("-X- IDirect3DDevice9::SetMaterial - ignored."));
-//	Debugger();
+//	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
 
 
 HRESULT IDirect3DDevice9::LightEnable(DWORD Index,BOOL Enable)
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::SetScissorRect(CONST RECT* pRect)
 {
-	int nSurfaceHeight = m_drawableFBO->m_attach[ kAttColor0 ].m_tex->m_layout->m_key.m_ySize;
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	//int nSurfaceHeight = m_ctx->m_drawingFBO->m_attach[ kAttColor0 ].m_tex->m_layout->m_key.m_ySize;
 	
 	GLScissorBox_t newScissorBox = { pRect->left, pRect->top, pRect->right - pRect->left, pRect->bottom - pRect->top };
 	gl.m_ScissorBox	= newScissorBox;
-	gl.m_stateDirtyMask |= (1<<kGLScissorBox);
+	m_ctx->WriteScissorBox( &gl.m_ScissorBox );
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::GetDeviceCaps(D3DCAPS9* pCaps)
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	
+	// "Adapter" is used to index amongst the set of fake-adapters maintained in the display DB
+	GLMDisplayDB *db = GetDisplayDB();
+	int glmRendererIndex = -1;
+	int glmDisplayIndex = -1;
+
+	GLMRendererInfoFields	glmRendererInfo;
+	GLMDisplayInfoFields	glmDisplayInfo;
+
+	bool result = db->GetFakeAdapterInfo( m_params.m_adapter, &glmRendererIndex, &glmDisplayIndex, &glmRendererInfo, &glmDisplayInfo ); (void)result;
+	Assert (!result);
+	// just leave glmRendererInfo filled out for subsequent code to look at as needed.
+
+	FillD3DCaps9( glmRendererInfo, pCaps );
+
 	return S_OK;
 }
 
 
 HRESULT IDirect3DDevice9::TestCooperativeLevel()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// game calls this to see if device was lost.
 	// last I checked the device was still attached to the computer.
 	// so, return OK.
@@ -5353,6 +5757,8 @@ HRESULT IDirect3DDevice9::TestCooperativeLevel()
 
 HRESULT IDirect3DDevice9::SetClipPlane(DWORD Index,CONST float* pPlane)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	Assert(Index<2);
 
 	// We actually push the clip plane coeffs to two places
@@ -5373,7 +5779,7 @@ HRESULT IDirect3DDevice9::SetClipPlane(DWORD Index,CONST float* pPlane)
 		peq.w = pPlane[3];
 
 		gl.m_ClipPlaneEquation[ Index ] = peq;
-		gl.m_stateDirtyMask |= (1<<kGLClipPlaneEquation);
+		FlushClipPlaneEquation();
 
 		// m_ctx->WriteClipPlaneEquation( &peq, Index );
 	}
@@ -5383,24 +5789,32 @@ HRESULT IDirect3DDevice9::SetClipPlane(DWORD Index,CONST float* pPlane)
 
 HRESULT IDirect3DDevice9::EvictManagedResources()
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	GLMPRINTF(("-X- IDirect3DDevice9::EvictManagedResources --> IGNORED"));
 	return S_OK;
 }
 
 HRESULT IDirect3DDevice9::SetLight(DWORD Index,CONST D3DLIGHT9*)
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	DXABSTRACT_BREAK_ON_ERROR();
 	return S_OK;
 }
 
 void IDirect3DDevice9::SetGammaRamp(UINT iSwapChain,DWORD Flags,CONST D3DGAMMARAMP* pRamp)
 {
+	GL_BATCH_PERF_CALL_TIMER;
+	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );
+	
 #ifdef OSX
+    
 	// just slam it directly for the time being
 	// this code is OS X specific
-
+    
     CGDisplayErr cgErr;
-
+    
 	CGGammaValue	redt[256];
 	CGGammaValue	grnt[256];
 	CGGammaValue	blut[256];
@@ -5411,31 +5825,537 @@ void IDirect3DDevice9::SetGammaRamp(UINT iSwapChain,DWORD Flags,CONST D3DGAMMARA
 		blut[i] = ((float)pRamp->blue[i]) / 65535.0f;
 	}
 	cgErr = CGSetDisplayTransferByTable( 0, 256, redt, grnt, blut );
-#elif defined( LINUX )
-	Assert( !"impl IDirect3DDevice9::SetGammaRamp" );
+
 #else
-#error
+    
+    if ( g_pLauncherMgr )
+
+	{
+		g_pLauncherMgr->SetGammaRamp( pRamp->red, pRamp->green, pRamp->blue );
+	}
+    
 #endif
+}
+
+void TOGLMETHODCALLTYPE IDirect3DDevice9::SaveGLState()
+{
+}
+
+void TOGLMETHODCALLTYPE IDirect3DDevice9::RestoreGLState()
+{
+	m_ctx->ForceFlushStates();
+
+	m_bFBODirty = true;
+}
+
+void IDirect3DDevice9::AcquireThreadOwnership( )
+{
+	GL_BATCH_PERF_CALL_TIMER;
+	m_ctx->MakeCurrent( true );
+}
+
+
+void IDirect3DDevice9::ReleaseThreadOwnership( )
+{
+	GL_BATCH_PERF_CALL_TIMER;
+	m_ctx->ReleaseCurrent( true );
+}
+
+void IDirect3DDevice9::SetMaxUsedVertexShaderConstantsHintNonInline( uint nMaxReg )
+{
+	GL_BATCH_PERF_CALL_TIMER;
+	m_ctx->SetMaxUsedVertexShaderConstantsHint( nMaxReg );
+}
+
+HRESULT IDirect3DDevice9::SetRenderState( D3DRENDERSTATETYPE State, DWORD Value )
+{
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	TOGL_NULL_DEVICE_CHECK;
+
+#if GLMDEBUG
+	// None of this is needed normally.
+	char	rsSpew = 1;
+	char	ignored = 0;
+
+	if (State >= D3DRS_VALUE_LIMIT)
+	{
+		DXABSTRACT_BREAK_ON_ERROR();		// bad
+		return S_OK;
+	}
+
+	const D3D_RSINFO *info = &g_D3DRS_INFO_unpacked[ State ];
+	if (info->m_state != State)
+	{
+		DXABSTRACT_BREAK_ON_ERROR();	// bad - we never set up that state in our list
+		return S_OK;
+	}
+
+	if (rsSpew)
+	{
+		GLMPRINTF(("-X- IDirect3DDevice9::SetRenderState: set %s(%d) to %d(0x%08x) ( class %d, defval is %d(0x%08x) )", GLMDecode( eD3D_RSTATE,State),State, Value,Value, info->m_class, info->m_defval,info->m_defval ));
+	}
+
+	switch( info->m_class )
+	{
+		case 0:		// just ignore quietly. example: D3DRS_LIGHTING
+			ignored = 1;
+			break;
+
+		case 1:
+		{
+			// no GL response - and no error as long as the write value matches the default
+			if (Value != info->m_defval)
+			{
+				static char stop_here_1 = 0;
+				if (stop_here_1)
+					DXABSTRACT_BREAK_ON_ERROR();
+			}
+			break;
+		}
+
+		case 2:
+		{
+			// provide GL response, but only support known default value
+			if (Value != info->m_defval)
+			{
+				static char stop_here_2 = 0;
+				if (stop_here_2)
+					DXABSTRACT_BREAK_ON_ERROR();
+			}
+			// fall through to mode 3
+		}
+		case 3:
+			// normal case - the switch statement below will handle this
+			break;
+	}
+#endif
+
+	switch (State)
+	{
+		case D3DRS_ZENABLE:				// kGLDepthTestEnable
+		{
+			gl.m_DepthTestEnable.enable = Value;
+			m_ctx->WriteDepthTestEnable( &gl.m_DepthTestEnable );
+			break;
+		}
+		case D3DRS_ZWRITEENABLE:			// kGLDepthMask
+		{
+			gl.m_DepthMask.mask = Value;
+			m_ctx->WriteDepthMask( &gl.m_DepthMask );
+			break;
+		}
+		case D3DRS_ZFUNC:	
+		{
+			// kGLDepthFunc
+			GLenum func = D3DCompareFuncToGL( Value );
+			gl.m_DepthFunc.func = func;
+			m_ctx->WriteDepthFunc( &gl.m_DepthFunc );
+			break;
+		}
+
+		case D3DRS_COLORWRITEENABLE:		// kGLColorMaskSingle
+		{
+			gl.m_ColorMaskSingle.r	=	((Value & D3DCOLORWRITEENABLE_RED)  != 0) ? 0xFF : 0x00;
+			gl.m_ColorMaskSingle.g	=	((Value & D3DCOLORWRITEENABLE_GREEN)!= 0) ? 0xFF : 0x00;	
+			gl.m_ColorMaskSingle.b	=	((Value & D3DCOLORWRITEENABLE_BLUE) != 0) ? 0xFF : 0x00;
+			gl.m_ColorMaskSingle.a	=	((Value & D3DCOLORWRITEENABLE_ALPHA)!= 0) ? 0xFF : 0x00;
+			m_ctx->WriteColorMaskSingle( &gl.m_ColorMaskSingle );
+			break;
+		}
+
+		case D3DRS_CULLMODE:				// kGLCullFaceEnable / kGLCullFrontFace
+		{
+			switch (Value)
+			{
+				case D3DCULL_NONE:
+				{
+					gl.m_CullFaceEnable.enable = false;
+					gl.m_CullFrontFace.value = GL_CCW;	//doesn't matter																
+
+					m_ctx->WriteCullFaceEnable( &gl.m_CullFaceEnable );
+					m_ctx->WriteCullFrontFace( &gl.m_CullFrontFace );
+					break;
+				}
+					
+				case D3DCULL_CW:
+				{
+					gl.m_CullFaceEnable.enable = true;
+					gl.m_CullFrontFace.value = GL_CW;	//origGL_CCW;
+
+					m_ctx->WriteCullFaceEnable( &gl.m_CullFaceEnable );
+					m_ctx->WriteCullFrontFace( &gl.m_CullFrontFace );
+					break;
+				}
+				case D3DCULL_CCW:
+				{
+					gl.m_CullFaceEnable.enable = true;
+					gl.m_CullFrontFace.value = GL_CCW;	//origGL_CW;
+
+					m_ctx->WriteCullFaceEnable( &gl.m_CullFaceEnable );
+					m_ctx->WriteCullFrontFace( &gl.m_CullFrontFace );
+					break;
+				}
+				default:	
+				{
+					DXABSTRACT_BREAK_ON_ERROR();	
+					break;
+				}
+			}
+			break;
+		}
+
+		//-------------------------------------------------------------------------------------------- alphablend stuff
+
+		case D3DRS_ALPHABLENDENABLE:		// kGLBlendEnable
+		{
+			gl.m_BlendEnable.enable = Value;
+			m_ctx->WriteBlendEnable( &gl.m_BlendEnable );
+			break;
+		}
+
+		case D3DRS_BLENDOP:				// kGLBlendEquation				// D3D blend-op ==> GL blend equation
+		{
+			GLenum	equation = D3DBlendOperationToGL( Value );
+			gl.m_BlendEquation.equation = equation;
+			m_ctx->WriteBlendEquation( &gl.m_BlendEquation );
+			break;
+		}
+
+		case D3DRS_SRCBLEND:				// kGLBlendFactor				// D3D blend-factor ==> GL blend factor
+		case D3DRS_DESTBLEND:			// kGLBlendFactor
+		{
+			GLenum	factor = D3DBlendFactorToGL( Value );
+
+			if (State==D3DRS_SRCBLEND)
+			{
+				gl.m_BlendFactor.srcfactor = factor;
+			}
+			else
+			{
+				gl.m_BlendFactor.dstfactor = factor;
+			}
+			m_ctx->WriteBlendFactor( &gl.m_BlendFactor );
+			break;
+		}
+
+		case D3DRS_SRGBWRITEENABLE:			// kGLBlendEnableSRGB
+		{
+			gl.m_BlendEnableSRGB.enable = Value;
+			m_ctx->WriteBlendEnableSRGB( &gl.m_BlendEnableSRGB );
+			break;					
+		}
+
+		//-------------------------------------------------------------------------------------------- alphatest stuff
+
+		case D3DRS_ALPHATESTENABLE:
+		{
+			gl.m_AlphaTestEnable.enable = Value;
+			m_ctx->WriteAlphaTestEnable( &gl.m_AlphaTestEnable );
+			break;
+		}
+
+		case D3DRS_ALPHAREF:
+		{
+			gl.m_AlphaTestFunc.ref = Value / 255.0f;
+			m_ctx->WriteAlphaTestFunc( &gl.m_AlphaTestFunc );
+			break;
+		}
+
+		case D3DRS_ALPHAFUNC:
+		{
+			GLenum func = D3DCompareFuncToGL( Value );;
+			gl.m_AlphaTestFunc.func = func;
+			m_ctx->WriteAlphaTestFunc( &gl.m_AlphaTestFunc );
+			break;
+		}
+
+		//-------------------------------------------------------------------------------------------- stencil stuff
+
+		case D3DRS_STENCILENABLE:		// GLStencilTestEnable_t
+		{
+			gl.m_StencilTestEnable.enable = Value;
+			m_ctx->WriteStencilTestEnable( &gl.m_StencilTestEnable );
+			break;
+		}
+
+		case D3DRS_STENCILFAIL:			// GLStencilOp_t		"what do you do if stencil test fails"
+		{
+			GLenum stencilop = D3DStencilOpToGL( Value );
+			gl.m_StencilOp.sfail = stencilop;
+
+			m_ctx->WriteStencilOp( &gl.m_StencilOp,0 );
+			m_ctx->WriteStencilOp( &gl.m_StencilOp,1 );		// ********* need to recheck this
+			break;
+		}
+
+		case D3DRS_STENCILZFAIL:			// GLStencilOp_t		"what do you do if stencil test passes *but* depth test fails, if depth test happened"
+		{
+			GLenum stencilop = D3DStencilOpToGL( Value );
+			gl.m_StencilOp.dpfail = stencilop;
+
+			m_ctx->WriteStencilOp( &gl.m_StencilOp,0 );
+			m_ctx->WriteStencilOp( &gl.m_StencilOp,1 );		// ********* need to recheck this
+			break;
+		}
+
+		case D3DRS_STENCILPASS:			// GLStencilOp_t		"what do you do if stencil test and depth test both pass"
+		{
+			GLenum stencilop = D3DStencilOpToGL( Value );
+			gl.m_StencilOp.dppass = stencilop;
+
+			m_ctx->WriteStencilOp( &gl.m_StencilOp,0 );
+			m_ctx->WriteStencilOp( &gl.m_StencilOp,1 );		// ********* need to recheck this
+			break;
+		}
+
+		case D3DRS_STENCILFUNC:			// GLStencilFunc_t
+		{
+			GLenum stencilfunc = D3DCompareFuncToGL( Value );
+			gl.m_StencilFunc.frontfunc = gl.m_StencilFunc.backfunc = stencilfunc;
+
+			m_ctx->WriteStencilFunc( &gl.m_StencilFunc );
+			break;
+		}
+
+		case D3DRS_STENCILREF:			// GLStencilFunc_t
+		{
+			gl.m_StencilFunc.ref = Value;
+			m_ctx->WriteStencilFunc( &gl.m_StencilFunc );
+			break;
+		}
+
+		case D3DRS_STENCILMASK:			// GLStencilFunc_t
+		{
+			gl.m_StencilFunc.mask = Value;
+			m_ctx->WriteStencilFunc( &gl.m_StencilFunc );
+			break;
+		}
+
+		case D3DRS_STENCILWRITEMASK:		// GLStencilWriteMask_t
+		{
+			gl.m_StencilWriteMask.mask = Value;
+			m_ctx->WriteStencilWriteMask( &gl.m_StencilWriteMask );
+			break;
+		}
+
+		case D3DRS_FOGENABLE:			// none of these are implemented yet... erk
+		{
+			gl.m_FogEnable = (Value != 0);
+			GLMPRINTF(("-D- fogenable = %d",Value ));
+			break;
+		}
+		
+		case D3DRS_SCISSORTESTENABLE:	// kGLScissorEnable
+		{
+			gl.m_ScissorEnable.enable = Value;
+			m_ctx->WriteScissorEnable( &gl.m_ScissorEnable );
+			break;
+		}
+
+		case D3DRS_DEPTHBIAS:			// kGLDepthBias
+		{
+			// the value in the dword is actually a float
+			float	fvalue = *(float*)&Value;
+			gl.m_DepthBias.units = fvalue;
+
+			m_ctx->WriteDepthBias( &gl.m_DepthBias );
+			break;
+		}
+
+		// good ref on these: http://aras-p.info/blog/2008/06/12/depth-bias-and-the-power-of-deceiving-yourself/
+		case D3DRS_SLOPESCALEDEPTHBIAS:
+		{
+			// the value in the dword is actually a float
+			float	fvalue = *(float*)&Value;
+			gl.m_DepthBias.factor = fvalue;
+
+			m_ctx->WriteDepthBias( &gl.m_DepthBias );
+			break;
+		}
+
+		// Alpha to coverage
+		case D3DRS_ADAPTIVETESS_Y:
+		{
+			gl.m_AlphaToCoverageEnable.enable = Value;
+			m_ctx->WriteAlphaToCoverageEnable( &gl.m_AlphaToCoverageEnable );
+			break;
+		}
+
+		case D3DRS_CLIPPLANEENABLE:		// kGLClipPlaneEnable
+		{
+			// d3d packs all the enables into one word.
+			// we break that out so we don't do N glEnable calls to sync - 
+			// GLM is tracking one unique enable per plane.
+			for( int i=0; i<kGLMUserClipPlanes; i++)
+			{
+				gl.m_ClipPlaneEnable[i].enable = (Value & (1<<i)) != 0;
+			}
+
+			for( int x=0; x<kGLMUserClipPlanes; x++)
+				m_ctx->WriteClipPlaneEnable( &gl.m_ClipPlaneEnable[x], x );
+			break;
+		}
+
+		//-------------------------------------------------------------------------------------------- polygon/fill mode
+
+		case D3DRS_FILLMODE:
+		{
+			GLuint mode = 0;
+			switch(Value)
+			{
+				case D3DFILL_POINT:			mode = GL_POINT; break;
+				case D3DFILL_WIREFRAME:		mode = GL_LINE; break;
+				case D3DFILL_SOLID:			mode = GL_FILL; break;
+				default:					DXABSTRACT_BREAK_ON_ERROR(); break;
+			}
+			gl.m_PolygonMode.values[0] = gl.m_PolygonMode.values[1] = mode;						
+			m_ctx->WritePolygonMode( &gl.m_PolygonMode );
+			break;
+		}
+
+#if GLMDEBUG					
+		case D3DRS_MULTISAMPLEANTIALIAS:
+		case D3DRS_MULTISAMPLEMASK:
+		case D3DRS_FOGCOLOR:
+		case D3DRS_FOGTABLEMODE:
+		case D3DRS_FOGSTART:
+		case D3DRS_FOGEND:
+		case D3DRS_FOGDENSITY:
+		case D3DRS_RANGEFOGENABLE:
+		case D3DRS_FOGVERTEXMODE:
+		case D3DRS_COLORWRITEENABLE1:	// kGLColorMaskMultiple
+		case D3DRS_COLORWRITEENABLE2:	// kGLColorMaskMultiple
+		case D3DRS_COLORWRITEENABLE3:	// kGLColorMaskMultiple
+		case D3DRS_SEPARATEALPHABLENDENABLE:
+		case D3DRS_BLENDOPALPHA:
+		case D3DRS_SRCBLENDALPHA:
+		case D3DRS_DESTBLENDALPHA:
+		case D3DRS_TWOSIDEDSTENCILMODE:	// -> GL_STENCIL_TEST_TWO_SIDE_EXT... not yet implemented ?
+		case D3DRS_CCW_STENCILFAIL:		// GLStencilOp_t
+		case D3DRS_CCW_STENCILZFAIL:		// GLStencilOp_t
+		case D3DRS_CCW_STENCILPASS:		// GLStencilOp_t
+		case D3DRS_CCW_STENCILFUNC:		// GLStencilFunc_t
+		case D3DRS_CLIPPING:				// ???? is clipping ever turned off ??
+		case D3DRS_LASTPIXEL:
+		case D3DRS_DITHERENABLE:
+		case D3DRS_SHADEMODE:
+		default:
+			ignored = 1;
+			break;
+#endif
+	}
+
+#if GLMDEBUG
+	if (rsSpew && ignored)
+	{
+		GLMPRINTF(("-X-  (ignored)"));
+	}
+#endif
+
+	return S_OK;
+}
+
+HRESULT IDirect3DDevice9::SetSamplerStateNonInline( DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD Value )
+{
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+		
+	Assert( Sampler < GLM_SAMPLER_COUNT );
+
+	m_ctx->SetSamplerDirty( Sampler );
+
+	switch( Type )
+	{
+	case D3DSAMP_ADDRESSU:
+		m_ctx->SetSamplerAddressU( Sampler, Value );
+		break;
+	case D3DSAMP_ADDRESSV:
+		m_ctx->SetSamplerAddressV( Sampler, Value );
+		break;
+	case D3DSAMP_ADDRESSW:
+		m_ctx->SetSamplerAddressW( Sampler, Value );
+		break;
+	case D3DSAMP_BORDERCOLOR:
+		m_ctx->SetSamplerBorderColor( Sampler, Value );
+		break;
+	case D3DSAMP_MAGFILTER:
+		m_ctx->SetSamplerMagFilter( Sampler, Value );
+		break;
+	case D3DSAMP_MIPFILTER:	
+		m_ctx->SetSamplerMipFilter( Sampler, Value );
+		break;
+	case D3DSAMP_MINFILTER:	
+		m_ctx->SetSamplerMinFilter( Sampler, Value );
+		break;
+	case D3DSAMP_MIPMAPLODBIAS: 
+		m_ctx->SetSamplerMipMapLODBias( Sampler, Value );
+		break;		
+	case D3DSAMP_MAXMIPLEVEL: 
+		m_ctx->SetSamplerMaxMipLevel( Sampler, Value);
+		break;
+	case D3DSAMP_MAXANISOTROPY: 
+		m_ctx->SetSamplerMaxAnisotropy( Sampler, Value);
+		break;
+	case D3DSAMP_SRGBTEXTURE: 
+		//m_samplers[ Sampler ].m_srgb = Value;
+		m_ctx->SetSamplerSRGBTexture(Sampler, Value);
+		break;
+	case D3DSAMP_SHADOWFILTER: 
+		m_ctx->SetShadowFilter(Sampler, Value);
+		break;
+
+	default: DXABSTRACT_BREAK_ON_ERROR(); break;
+	}
+
+	return S_OK;
+}
+
+void IDirect3DDevice9::SetSamplerStatesNonInline(
+	DWORD Sampler, DWORD AddressU, DWORD AddressV, DWORD AddressW,
+	DWORD MinFilter, DWORD MagFilter, DWORD MipFilter )
+{
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+		
+	Assert( Sampler < GLM_SAMPLER_COUNT);
+
+	m_ctx->SetSamplerDirty( Sampler );
+
+	m_ctx->SetSamplerStates( Sampler, AddressU, AddressV, AddressW, MinFilter, MagFilter, MipFilter );
+}
+
+HRESULT IDirect3DDevice9::SetTextureNonInline(DWORD Stage,IDirect3DBaseTexture9* pTexture)
+{
+	GL_BATCH_PERF_CALL_TIMER;
+	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+	Assert( Stage < GLM_SAMPLER_COUNT );
+	m_textures[Stage] = pTexture;
+	m_ctx->SetSamplerTex( Stage, pTexture ? pTexture->m_tex : NULL );
+	return S_OK;
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 
 void* ID3DXBuffer::GetBufferPointer()
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	DXABSTRACT_BREAK_ON_ERROR();
 	return NULL;
 }
 
 DWORD ID3DXBuffer::GetBufferSize()
 {
-	Debugger();
+	GL_BATCH_PERF_CALL_TIMER;
+	DXABSTRACT_BREAK_ON_ERROR();
 	return 0;
 }
 
 
 
-
+#ifndef _MSC_VER
 #pragma mark ----- More D3DX stuff
+#endif
 
 // ------------------------------------------------------------------------------------------------------------------------------ //
 // D3DX stuff.
@@ -5452,6 +6372,48 @@ HRESULT D3DXCreateMatrixStack( DWORD Flags, LPD3DXMATRIXSTACK* ppStack)
 	
 	return S_OK;
 }
+
+ID3DXMatrixStack::ID3DXMatrixStack( void )
+{
+	m_refcount[0] = 1;
+	m_refcount[1] = 0;
+};
+		
+void ID3DXMatrixStack::AddRef( int which, char *comment )
+{
+	Assert( which >= 0 );
+	Assert( which < 2 );
+	m_refcount[which]++;
+};
+		
+ULONG ID3DXMatrixStack::Release( int which, char *comment )
+{
+	Assert( which >= 0 );
+	Assert( which < 2 );
+			
+	bool deleting = false;
+			
+	m_refcount[which]--;
+	if ( (!m_refcount[0]) && (!m_refcount[1]) )
+	{
+		deleting = true;
+	}
+			
+	if (deleting)
+	{
+		if (m_mark)
+		{
+			GLMPRINTF((""))	;		// place to hang a breakpoint
+		}
+		delete this;
+		return 0;
+	}
+	else
+	{
+		return m_refcount[0];
+	}
+};
+
 
 HRESULT	ID3DXMatrixStack::Create()
 {
@@ -5506,7 +6468,7 @@ void ID3DXMatrixStack::MultMatrix( const D3DXMATRIX *pMat )
 	//  matrix with the product of the current matrix and the given matrix.
 
 
-	Debugger();
+	DXABSTRACT_BREAK_ON_ERROR();
 }
 
 void ID3DXMatrixStack::MultMatrixLocal( const D3DXMATRIX *pMat )
@@ -5519,7 +6481,7 @@ void ID3DXMatrixStack::MultMatrixLocal( const D3DXMATRIX *pMat )
 	//	matrix with the product of the given matrix and the current matrix.
 
 
-	Debugger();
+	DXABSTRACT_BREAK_ON_ERROR();
 }
 
 HRESULT ID3DXMatrixStack::ScaleLocal(FLOAT x, FLOAT y, FLOAT z)
@@ -5533,7 +6495,8 @@ HRESULT ID3DXMatrixStack::ScaleLocal(FLOAT x, FLOAT y, FLOAT z)
 	//	D3DXMatrixScaling(&tmp, x, y, z);
 	//	m_stack[m_currentPos] = tmp * m_stack[m_currentPos];
 
-	Debugger();
+	DXABSTRACT_BREAK_ON_ERROR();
+	return S_OK;
 }
 
 
@@ -5550,7 +6513,8 @@ HRESULT ID3DXMatrixStack::RotateAxisLocal(CONST D3DXVECTOR3* pV, FLOAT Angle)
 	//	Because the rotation is left-multiplied to the matrix stack, the rotation
 	//	is relative to the object's local coordinate space.
 	
-	Debugger();
+	DXABSTRACT_BREAK_ON_ERROR();
+	return S_OK;
 }
 
 HRESULT ID3DXMatrixStack::TranslateLocal(FLOAT x, FLOAT y, FLOAT z)
@@ -5563,7 +6527,8 @@ HRESULT ID3DXMatrixStack::TranslateLocal(FLOAT x, FLOAT y, FLOAT z)
 	//	D3DXMatrixTranslation( &tmp, x, y, z );
 	//	m_stack[m_currentPos] = tmp * m_stack[m_currentPos];
 
-	Debugger();
+	DXABSTRACT_BREAK_ON_ERROR();
+	return S_OK;
 }
 
 
@@ -5571,10 +6536,9 @@ HRESULT ID3DXMatrixStack::TranslateLocal(FLOAT x, FLOAT y, FLOAT z)
 
 const char* D3DXGetPixelShaderProfile( IDirect3DDevice9 *pDevice )
 {
-	Debugger();
+	DXABSTRACT_BREAK_ON_ERROR();
 	return "";
 }
-
 
 // Transform a 3D vector by a given matrix, projecting the result back into w = 1
 // http://msdn.microsoft.com/en-us/library/ee417622(VS.85).aspx
@@ -5626,7 +6590,7 @@ D3DXMATRIX* D3DXMatrixInverse( D3DXMATRIX *pOut, FLOAT *pDeterminant, CONST D3DX
 	VMatrix *origM = (VMatrix*)pM;
 	VMatrix *destM = (VMatrix*)pOut;
 	
-	bool success = MatrixInverseGeneral( *origM, *destM );
+	bool success = MatrixInverseGeneral( *origM, *destM ); (void)success;
 	Assert( success );
 	
 	return pOut;
@@ -5703,21 +6667,21 @@ D3DXVECTOR4* D3DXVec4Normalize( D3DXVECTOR4 *pOut, CONST D3DXVECTOR4 *pV )
 
 D3DXMATRIX* D3DXMatrixOrthoOffCenterRH( D3DXMATRIX *pOut, FLOAT l, FLOAT r, FLOAT b, FLOAT t, FLOAT zn,FLOAT zf )
 {
-	Debugger();
+	DXABSTRACT_BREAK_ON_ERROR();
 	return NULL;
 }
 
 
 D3DXMATRIX* D3DXMatrixPerspectiveRH( D3DXMATRIX *pOut, FLOAT w, FLOAT h, FLOAT zn, FLOAT zf )
 {
-	Debugger();
+	DXABSTRACT_BREAK_ON_ERROR();
 	return NULL;
 }
 
 
 D3DXMATRIX* D3DXMatrixPerspectiveOffCenterRH( D3DXMATRIX *pOut, FLOAT l, FLOAT r, FLOAT b, FLOAT t, FLOAT zn, FLOAT zf )
 {
-	Debugger();
+	DXABSTRACT_BREAK_ON_ERROR();
 	return NULL;
 }
 
@@ -5766,22 +6730,32 @@ HRESULT D3DXCompileShader(
         LPD3DXBUFFER*                   ppErrorMsgs,
         LPD3DXCONSTANTTABLE*            ppConstantTable)
 {
-	Debugger();	// is anyone calling this ?
+	DXABSTRACT_BREAK_ON_ERROR();	// is anyone calling this ?
 	return S_OK;
 }
 
-HRESULT IDirect3DDevice9::SetRenderStateInline( D3DRENDERSTATETYPE State, DWORD Value )
+#if defined(DX_TO_GL_ABSTRACTION)
+void toglGetClientRect( void *hWnd, RECT *destRect )
 {
-	return SetRenderState( State, Value );
-}
+	// the only useful answer this call can offer, is the size of the canvas.
+	// actually getting the window bounds is not useful.
+	// so, see if a D3D device is up and running, and if so,
+	// dig in and find out its backbuffer size and use that.
 
-HRESULT IDirect3DDevice9::SetRenderStateConstInline( D3DRENDERSTATETYPE State, DWORD Value )
-{
-	// State is a compile time constant - luckily no need to do anything special to get the compiler to optimize this case.
-	return SetRenderStateInline( State, Value );
-}
+	uint width, height;	
+	g_pLauncherMgr->RenderedSize( width, height, false );	// false = get them, don't set them
+	Assert( width!=0 && height!=0 );
 
+	destRect->left = 0;
+	destRect->top = 0;
+	destRect->right = width;
+	destRect->bottom = height;		
+	
+	//GLMPRINTF(( "-D- GetClientRect returning rect of (0,0, %d,%d)",width,height ));
+	
+	return;	
+}
 
 #endif
 
-
+#endif

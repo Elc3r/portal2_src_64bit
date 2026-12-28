@@ -15,6 +15,8 @@
 #include "tier0/basetypes.h"
 #include "tier0/platform.h"
 
+// Note: togl/linuxwin still uses the older Portal 2 ToGL headers;
+// togl/osx uses the newer CS:GO ToGL implementation.
 #if defined(LINUX) || defined(_WIN32)
 
 #include "togl/linuxwin/glmdebug.h"
@@ -36,7 +38,7 @@
 #elif defined(OSX)
 
 #include "togl/osx/glmdebug.h"
-//#include "togl/osx/glbase.h"
+#include "togl/osx/glbase.h"
 #include "togl/osx/glentrypoints.h"
 #include "togl/osx/glmdisplay.h"
 #include "togl/osx/glmdisplaydb.h"

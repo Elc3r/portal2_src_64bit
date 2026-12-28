@@ -11,19 +11,24 @@
 #pragma once
 
 #ifdef OSX
-#include <OpenGL/OpenGL.h>
-#include <OpenGL/gl.h>
-#include <OpenGL/glext.h>
-#include <OpenGL/CGLTypes.h>
-#include <OpenGL/CGLRenderers.h>
-#include <OpenGL/CGLCurrent.h>
-//#include <OpenGL/CGLProfiler.h>
-//#include <ApplicationServices/ApplicationServices.h>
-#elif defined(LINUX)
-#include <GL/gl.h>
-#include <GL/glext.h>
+	#include <OpenGL/OpenGL.h>
+	#include <OpenGL/gl.h>
+	#include <OpenGL/glext.h>
+	#include <OpenGL/CGLTypes.h>
+	#include <OpenGL/CGLRenderers.h>
+	#include <OpenGL/CGLCurrent.h>
+	#include <AvailabilityMacros.h>
+
+#ifndef MAC_OS_X_VERSION_10_9
+	#include <OpenGL/CGLProfiler.h>
+	#include <ApplicationServices/ApplicationServices.h>
+#endif
+
+#elif defined(DX_TO_GL_ABSTRACTION)
+	#include <GL/gl.h>
+	#include <GL/glext.h>
 #else
-#error
+	#error
 #endif
 
 #include "tier0/platform.h"
@@ -38,10 +43,10 @@
 
 #include "dxabstract_types.h"
 
-// types
 struct GLMRect;
 typedef void *PseudoGLContextPtr;
 
+// types
 
 	// 3-d integer box (used for texture lock/unlock etc)
 struct	GLMRegion
@@ -98,129 +103,44 @@ typedef enum
 
 }	GLMThing_t;
 
-const char* GLMDecode( GLMThing_t type, unsigned long value );		// decode a numeric const
+// these will look at the string to guess its flavor: <, >, ---, -M-, -S- 
+#ifdef TOGL_DLL_EXPORT
+	DLL_EXPORT const char* GLMDecode( GLMThing_t type, unsigned long value );		// decode a numeric const
+#else
+	DLL_IMPORT const char* GLMDecode( GLMThing_t type, unsigned long value );		// decode a numeric const
+#endif
+		
 const char* GLMDecodeMask( GLMThing_t type, unsigned long value );	// decode a bitmask
 
-void GLMStop( void );	// aka Debugger()
-void GLMCheckError( bool noStop = false, bool noLog= false );
+FORCEINLINE void GLMStop( void ) { DXABSTRACT_BREAK_ON_ERROR(); }
+
 void GLMEnableTrace( bool on );
-
-#ifdef MATTKILL
-//===============================================================================
-// debug channels
-
-enum EGLMDebugChannel
-{
-	ePrintf,
-	eDebugger,
-	eGLProfiler
-};
-
-#if GLMDEBUG
-	// make all these prototypes disappear in non GLMDEBUG
-	void	GLMDebugInitialize( bool forceReinit=false );
-
-	bool	GLMDetectOGLP( void );
-	bool	GLMDetectGDB( void );
-	uint	GLMDetectAvailableChannels( void );
-
-	uint	GLMDebugChannelMask( uint *newValue = NULL );
-		// note that GDB and OGLP can both come and go during run - forceCheck will allow that to be detected.
-		// mask returned is in form of 1<<n, n from EGLMDebugChannel
-#endif
-
-//===============================================================================
-// debug message flavors
-
-enum EGLMDebugFlavor
-{
-	eAllFlavors,		// 0
-	eDebugDump,			// 1 debug dump flavor								-D-
-	eTenure,			// 2 code tenures									> <
-	eComment,			// 3 one off messages								---
-	eMatrixData,		// 4 matrix data									-M-
-	eShaderData,		// 5 shader data (params)							-S-
-	eFrameBufData,		// 6 FBO data (attachments)							-F-
-	eDXStuff,			// 7 dxabstract spew								-X-
-	eAllocations,		// 8 tracking allocs and frees						-A-
-	eSlowness,			// 9 slow things happening (srgb flips..)			-Z-
-	eDefaultFlavor,		// not specified (no marker)
-	eFlavorCount
-};
-uint	GLMDebugFlavorMask( uint *newValue = NULL );
 
 //===============================================================================
 // output functions
 
-// make all these prototypes disappear in non GLMDEBUG
-#if GLMDEBUG
-		// these are unconditional outputs, they don't interrogate the string
-	void	GLMStringOut( const char *string );
-	void	GLMStringOutIndented( const char *string, int indentColumns );
-
-		// these will look at the string to guess its flavor: <, >, ---, -M-, -S- 
-	void	GLMPrintfVA( const char *fmt, va_list vargs );
-	void	GLMPrintf( const char *fmt, ... );
-
-		// these take an explicit flavor with a default value
-	void	GLMPrintStr( const char *str, EGLMDebugFlavor flavor = eDefaultFlavor );
-
-	#define	GLMPRINTTEXT_NUMBEREDLINES	0x80000000
-	void	GLMPrintText( const char *str, EGLMDebugFlavor flavor = eDefaultFlavor, uint options=0  );			// indent each newline
-
-	int		GLMIncIndent( int indentDelta );
-	int		GLMGetIndent( void );
-	void	GLMSetIndent( int indent );
-
-#endif
-#endif
-
 // expose these in release now
 // Mimic PIX events so we can decorate debug spew
-void	GLMBeginPIXEvent( const char *str );
-void	GLMEndPIXEvent( void );
+DLL_EXPORT void	GLMBeginPIXEvent( const char *str );
+DLL_EXPORT void	GLMEndPIXEvent( void );
 
-//===============================================================================
-// knob twiddling
-//float	GLMKnob( char *knobname, float *setvalue );	// Pass NULL to not-set the knob value
-//float	GLMKnobToggle( char *knobname );
-
-//===============================================================================
-// other stuff
-
-#ifdef MATTKILL
-#if GLMDEBUG
-void GLMTriggerDebugger();
-inline void GLMDebugger( void )
+class CScopedGLMPIXEvent
 {
-	if (GLMDebugChannelMask() & (1<<eDebugger))
-	{
-		DebuggerBreak();
-	}
-	
-	if (GLMDebugChannelMask() & (1<<eGLProfiler))
-	{
-		GLMTriggerDebugger();
-	}
-}
-#else
-	#define	GLMDebugger()
-#endif
-#endif
+	CScopedGLMPIXEvent( const CScopedGLMPIXEvent & );
+	CScopedGLMPIXEvent& operator= ( const CScopedGLMPIXEvent & );
+public:
+	inline CScopedGLMPIXEvent( const char *pName ) { GLMBeginPIXEvent( pName ); }
+	inline ~CScopedGLMPIXEvent() { GLMEndPIXEvent( ); }
+};
 
-// helpers for CGLSetOption - no op if no profiler
-void	GLMProfilerClearTrace( void );
-void	GLMProfilerEnableTrace( bool enable );
-
-// helpers for CGLSetParameter - no op if no profiler
-void	GLMProfilerDumpState( void );
+#if GLMDEBUG
 
 
 //===============================================================================
 // classes
 
 // helper class making function tracking easier to wire up
-#if GLMDEBUG
+
 class GLMFuncLogger
 {
 	public:
@@ -279,7 +199,7 @@ class GLMFuncLogger
 // handy macro to go with the function tracking class
 #define	GLM_FUNC			GLMFuncLogger _logger_ ( __FUNCTION__ )
 #else
-#define	GLM_FUNC
+#define	GLM_FUNC            tmZone( TELEMETRY_LEVEL1, TMZF_NONE, "%s", __FUNCTION__ )
 #endif
 
 
@@ -371,7 +291,7 @@ struct GLMTextSection
 class CGLMTextSectioner
 {
 public:
-					CGLMTextSectioner( char *text, int textSize, char **markers );		// constructor finds all the sections
+					CGLMTextSectioner( char *text, int textSize, const char **markers );		// constructor finds all the sections
 					~CGLMTextSectioner( );
 					
 	int				Count( void );			// how many sections found
@@ -386,4 +306,10 @@ public:
 	CUtlVector< GLMTextSection >	m_sectionTable;
 };
 
+#ifndef OSX
+void GLMGPUTimestampManagerInit();
+void GLMGPUTimestampManagerDeinit();
+void GLMGPUTimestampManagerTick();
 #endif
+
+#endif // GLMBASICS_H
