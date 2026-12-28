@@ -66,6 +66,6 @@ double MovieAudio::State::SamplesPlayed() const
     AudioTimeStamp timestamp = {};
     if (AudioQueueGetCurrentTime(output->queue, nullptr, &timestamp, nullptr) == 0 &&
         (timestamp.mFlags & kAudioTimeStampSampleTimeValid))
-        return timestamp.mSampleTime;
+        return timestamp.mSampleTime < 0 ? 0.0 : timestamp.mSampleTime;
     return -1;
 }
