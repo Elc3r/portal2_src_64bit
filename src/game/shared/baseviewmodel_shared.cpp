@@ -397,21 +397,19 @@ void CBaseViewModel::CalcViewModelView( CBasePlayer *owner, const Vector& eyePos
 	// TrackIR
 
 	CBaseCombatWeapon *pWeapon = m_hWeapon.Get();
-	//Allow weapon lagging
-	if ( pWeapon != NULL )
+	if ( pWeapon && !prediction->InPrediction() )
 	{
-#if defined( CLIENT_DLL )
-		if ( !prediction->InPrediction() )
+		pWeapon->AddViewmodelBob( this, vmorigin, vmangles );
+#ifdef PORTAL2
+		// Replaying commands must not advance the viewmodel's facing history.
+		CalcViewModelLag( vmorigin, vmangles, vmangoriginal );
 #endif
-		{
-			// add weapon-specific bob 
-			pWeapon->AddViewmodelBob( this, vmorigin, vmangles );
-		}
 	}
 	// Add model-specific bob even if no weapon associated (for head bob for off hand models)
 	AddViewModelBob( owner, vmorigin, vmangles );
-	// Add lag
+#ifndef PORTAL2
 	CalcViewModelLag( vmorigin, vmangles, vmangoriginal );
+#endif
 
 #if defined( CLIENT_DLL )
 	if ( !prediction->InPrediction() )

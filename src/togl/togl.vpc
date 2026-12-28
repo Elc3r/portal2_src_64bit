@@ -8,6 +8,8 @@ $Macro SRCDIR		".." [$WIN32]
 $Macro SRCDIR		".." [!$WIN32]
 $Macro OUTBINDIR	"$SRCDIR\..\game\bin"
 $Macro OUTBINNAME	"togl"
+// Note: togl/linuxwin still contains the older Portal 2 ToGL implementation;
+// togl/osx has been upgraded to the newer CS:GO ToGL implementation.
 $Macro TOGL_SRCDIR	"$SRCDIR/togl/linuxwin" [$WIN32 || $LINUX]
 $Macro TOGL_INCDIR	"$SRCDIR/public/togl/linuxwin" [$WIN32 || $LINUX]
 $Macro TOGL_SRCDIR	"$SRCDIR/togl/osx" [$OSXALL]
@@ -77,7 +79,7 @@ $Project "togl"
 	$Folder	"Header Files" [$GL]
 	{
 		$File	"$TOGL_SRCDIR/dx9asmtogl2.h"
-		$File	"$TOGL_SRCDIR/glmgr_flush.inl"		[!$OSXALL]
+		$File	"$TOGL_SRCDIR/glmgr_flush.inl"
 	}
 	
 	$Folder	"Public Header Files" [$GL]
@@ -85,14 +87,14 @@ $Project "togl"
 		$File	"$SRCDIR/public/togl/rendermechanism.h"
 		$File	"$TOGL_INCDIR/dxabstract.h"
 		$File	"$TOGL_INCDIR/dxabstract_types.h"
-		$File	"$TOGL_INCDIR/glbase.h"				[!$OSXALL]
+		$File	"$TOGL_INCDIR/glbase.h"
 		$File	"$TOGL_INCDIR/glentrypoints.h"		
 		$File	"$TOGL_INCDIR/glmgr.h"			
 		$File	"$TOGL_INCDIR/glmdebug.h"		
 		$File	"$TOGL_INCDIR/glmgrbasics.h"	
 		$File	"$TOGL_INCDIR/glmgrext.h"		
 		$File	"$TOGL_INCDIR/glmdisplay.h"		
-		$File	"$TOGL_INCDIR/glmdisplaydb.h"			[!$OSXALL]
+		$File	"$TOGL_INCDIR/glmdisplaydb.h"
 		$File	"$TOGL_INCDIR/glfuncs.h"
 		$File	"$TOGL_INCDIR/cglmtex.h"		
 		$File	"$TOGL_INCDIR/cglmfbo.h"		

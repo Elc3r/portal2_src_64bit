@@ -1382,31 +1382,6 @@ inline vec_t Vector::Length(void) const
 }
 
 
-//-----------------------------------------------------------------------------
-// Normalization
-//-----------------------------------------------------------------------------
-
-/*
-// FIXME: Can't use until we're un-macroed in mathlib.h
-inline vec_t VectorNormalize( Vector& v )
-{
-	Assert( v.IsValid() );
-	vec_t l = v.Length();
-	if (l != 0.0f)
-	{
-		v /= l;
-	}
-	else
-	{
-		// FIXME: 
-		// Just copying the existing implemenation; shouldn't res.z == 0?
-		v.x = v.y = 0.0f; v.z = 1.0f;
-	}
-	return l;
-}
-*/
-
-
 // check a point against a box
 bool Vector::WithinAABox( Vector const &boxmin, Vector const &boxmax)
 {
@@ -2458,8 +2433,19 @@ FORCEINLINE float _VMX_InvRSquared( const Vector &v )
 
 #if !defined( _X360 ) && !defined( _PS3 )
 
-// FIXME: Change this back to a #define once we get rid of the vec_t version
-float VectorNormalize( Vector& v );
+inline float VectorNormalize( Vector& v )
+{
+	extern bool s_bMathlibInitialized;
+	Assert( s_bMathlibInitialized );
+
+	const float radius = sqrtf( v.x * v.x + v.y * v.y + v.z * v.z );
+	// Preserve the original scale for tiny vectors and avoid division by zero.
+	const float invRadius = 1.0f / ( radius + FLT_EPSILON );
+	v.x *= invRadius;
+	v.y *= invRadius;
+	v.z *= invRadius;
+	return radius;
+}
 
 // FIXME: Obsolete version of VectorNormalize, once we remove all the friggin float*s
 FORCEINLINE float VectorNormalize( float * v )

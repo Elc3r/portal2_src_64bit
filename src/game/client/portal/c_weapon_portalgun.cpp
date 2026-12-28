@@ -143,9 +143,9 @@ void C_WeaponPortalgun::DestroyEffects( void )
 void C_WeaponPortalgun::DoEffectReady( void )
 {
 	CPortal_Player* pPlayer = (CPortal_Player*)GetOwner();
-	if ( pPlayer )
+	if ( pPlayer && pPlayer->IsLocalPlayer() )
 	{
-		RumbleEffect( pPlayer->GetUserID(), RUMBLE_PHYSCANNON_OPEN, 0, RUMBLE_FLAG_STOP );
+		RumbleEffect( XBX_GetUserId( pPlayer->GetSplitScreenPlayerSlot() ), RUMBLE_PHYSCANNON_OPEN, 0, RUMBLE_FLAG_STOP );
 	}
 }
 

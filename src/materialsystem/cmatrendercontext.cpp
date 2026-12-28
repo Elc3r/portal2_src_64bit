@@ -2019,35 +2019,13 @@ void CMatRenderContext::DrawScreenSpaceQuad( IMaterial* pMaterial )
 	if ( ( w == 0 ) || ( h == 0 ) )
 		return;
 
-	// This is the size of the back-buffer we're reading from.
-	int bw, bh;
-	bw = w; bh = h;
+	const float flOffsetS = 1.0f / w;
+	const float flOffsetT = 1.0f / h;
+	const float s0 = 0.5f * flOffsetS;
+	const float t0 = 0.5f * flOffsetT;
+	const float s1 = ( w - 0.5f ) * flOffsetS;
+	const float t1 = ( h - 0.5f ) * flOffsetT;
 
-	/* FIXME: Get this to work in hammer/engine integration
-	if ( m_pRenderTargetTexture )
-	{
-	}
-	else
-	{
-		MaterialVideoMode_t mode;
-		GetDisplayMode( mode );
-		if ( ( mode.m_Width == 0 ) || ( mode.m_Height == 0 ) )
-			return;
-		bw = mode.m_Width;
-		bh = mode.m_Height;
-	}
-	*/
-
-	float s0, t0;
-	float s1, t1;
-		 	  
-	float flOffsetS = (bw != 0.0f) ? 1.0f / bw : 0.0f;
-	float flOffsetT = (bh != 0.0f) ? 1.0f / bh : 0.0f;
-	s0 = 0.5f * flOffsetS;
-	t0 = 0.5f * flOffsetT;
-	s1 = (w-0.5f) * flOffsetS;
-	t1 = (h-0.5f) * flOffsetT;
-	
 	Bind( pMaterial );
 	IMesh* pMesh = GetDynamicMesh( true );
 
@@ -2060,36 +2038,8 @@ void CMatRenderContext::DrawScreenSpaceQuad( IMaterial* pMaterial )
 	LoadIdentity();
 
 	CMeshBuilder meshBuilder;
-	meshBuilder.Begin( pMesh, MATERIAL_QUADS, 1 );
-
-	meshBuilder.Position3f( -1.0f, -1.0f, 0.0f );
-	meshBuilder.TangentS3f( 0.0f, 1.0f, 0.0f );
-	meshBuilder.TangentT3f( 1.0f, 0.0f, 0.0f );
-	meshBuilder.Normal3f( 0.0f, 0.0f, 1.0f );
-	meshBuilder.TexCoord2f( 0, s0, t1 );
-	meshBuilder.AdvanceVertex();
-
-	meshBuilder.Position3f( -1.0f, 1, 0.0f );
-	meshBuilder.TangentS3f( 0.0f, 1.0f, 0.0f );
-	meshBuilder.TangentT3f( 1.0f, 0.0f, 0.0f );
-	meshBuilder.Normal3f( 0.0f, 0.0f, 1.0f );
-	meshBuilder.TexCoord2f( 0, s0, t0 );
-	meshBuilder.AdvanceVertex();
-
-	meshBuilder.Position3f( 1, 1, 0.0f );
-	meshBuilder.TangentS3f( 0.0f, 1.0f, 0.0f );
-	meshBuilder.TangentT3f( 1.0f, 0.0f, 0.0f );
-	meshBuilder.Normal3f( 0.0f, 0.0f, 1.0f );
-	meshBuilder.TexCoord2f( 0, s1, t0 );
-	meshBuilder.AdvanceVertex();
-
-	meshBuilder.Position3f( 1, -1.0f, 0.0f );
-	meshBuilder.TangentS3f( 0.0f, 1.0f, 0.0f );
-	meshBuilder.TangentT3f( 1.0f, 0.0f, 0.0f );
-	meshBuilder.Normal3f( 0.0f, 0.0f, 1.0f );
-	meshBuilder.TexCoord2f( 0, s1, t1 );
-	meshBuilder.AdvanceVertex();
-
+	meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 1 );
+	EmitScreenSpaceTriangle( meshBuilder, -1.0f, 1.0f, 0.0f, s0, t0, s1, t1 );
 	meshBuilder.End();
 	pMesh->Draw();
 

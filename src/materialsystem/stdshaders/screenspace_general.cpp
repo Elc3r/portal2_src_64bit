@@ -102,7 +102,9 @@ BEGIN_VS_SHADER_FLAGS( screenspace_general_dx9, "Help for screenspace_general", 
 		if ( params[BASETEXTURE]->IsDefined() )
 		{
 #if defined( PLATFORM_POSIX ) && !defined( _PS3 )
-			ImageFormat fmt = params[BASETEXTURE]->GetTextureValue()->GetImageFormat();
+			// Before LoadTexture the material may still hold a texture name.
+			ImageFormat fmt = params[BASETEXTURE]->IsTexture()
+				? params[BASETEXTURE]->GetTextureValue()->GetImageFormat() : IMAGE_FORMAT_UNKNOWN;
 			bool bSRGB;
 			if ( ( fmt == IMAGE_FORMAT_RGBA16161616F ) || ( fmt == IMAGE_FORMAT_RGBA16161616 ) )
 				bSRGB = false;

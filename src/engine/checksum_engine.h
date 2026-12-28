@@ -14,6 +14,13 @@
 #include "checksum_md5.h"
 #include "quakedef.h"
 
+// Both sides must checksum the same client module in the staged game.
+#ifdef _WIN64
+#define CLIENT_DLL_CRC_PATH "bin\\x64\\client.dll"
+#else
+#define CLIENT_DLL_CRC_PATH "bin\\client.dll"
+#endif
+
 bool CRC_File(CRC32_t *crcvalue, const char *pszFileName);
 byte COM_BlockSequenceCRCByte (byte *base, int length, int sequence);
 bool CRC_MapFile(CRC32_t *crcvalue, const char *pszFileName);

@@ -422,7 +422,6 @@ bool CL_CheckCRCs( const char *pszMap )
 	VPROF_BUDGET( "CL_CheckCRCs", VPROF_BUDGETGROUP_STEAM );
 
 	CRC32_t mapCRC;        // If this is the worldmap, CRC agains server's map
-	char szDllName[MAX_QPATH];    // Client side DLL being used.
 
 	// Don't verify CRC if we are running a local server (i.e., we are playing single player, or we are the server in multiplay
 	if ( sv.IsActive() ) // Single player
@@ -462,7 +461,7 @@ bool CL_CheckCRCs( const char *pszMap )
 
 	// Check to see that our copy of the client side dll matches the server's.
 	// Client side DLL  CRC check.
-	Q_snprintf( szDllName, sizeof( szDllName ), "bin\\client.dll" );
+	const char *szDllName = CLIENT_DLL_CRC_PATH;
 
 	CRC32_t clientDllCRC;
 	if ( !CRC_File( &clientDllCRC, szDllName) && !demoplayer->IsPlayingBack() )
@@ -2892,6 +2891,7 @@ bool CL_ShouldLoadBackgroundLevel( const CCommand &args )
 		CommandLine()->CheckParm("+playdemo") ||
 		CommandLine()->CheckParm("+timedemo") ||
 		CommandLine()->CheckParm("+timedemoquit") ||
+		CommandLine()->CheckParm("+bench_demo") ||
 		CommandLine()->CheckParm("+load") )
 		return false;
 

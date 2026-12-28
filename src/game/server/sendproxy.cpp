@@ -67,7 +67,12 @@ SendProp SendPropEHandle(
 	int sizeofVar,
 	SendVarProxyFn proxyFn )
 {
-	// Logical entity IDs keep their wire width regardless of native storage size.
+#if defined( PORTAL2 ) && defined( PLATFORM_64BITS )
+	// SENDINFO passes the handle size as the third argument, which this legacy
+	// signature treats as flags. Preserve the 32-bit Portal 2 send table.
+	if ( flags == sizeof( CBaseHandle ) )
+		flags = sizeof( int32 );
+#endif
 	return SendPropInt( pVarName, offset, sizeof(int32), NUM_NETWORKED_EHANDLE_BITS, SPROP_UNSIGNED|flags, proxyFn );
 }
 

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <string.h>
+
 #if GL_BATCH_PERF_ANALYSIS
 	class simple_bitmap;
 #endif
@@ -68,16 +70,24 @@ typedef void* VD3DHANDLE;
 #if !defined(_WINNT_)
 
 	typedef int INT;
-	typedef unsigned int ULONG;
-	typedef int LONG;
 	typedef float FLOAT;
+	typedef unsigned int DWORD;
 	typedef unsigned short WORD;
 	typedef long long LONGLONG;
 	typedef unsigned int UINT;
-	typedef int HRESULT;
 	typedef unsigned char BYTE;
 	#define CONST const
-		
+
+#if !defined( OSX ) || defined( PLATFORM_64BITS )
+	typedef unsigned int ULONG;
+	typedef int LONG;
+	typedef int HRESULT;
+#else
+	typedef unsigned long ULONG;
+	typedef long LONG;
+	typedef long HRESULT;
+#endif		
+
 	#if defined(POSIX)
 		typedef size_t ULONG_PTR;
 	#else
@@ -88,10 +98,7 @@ typedef void* VD3DHANDLE;
 
 	typedef const char* LPCSTR;
 	typedef char* LPSTR;
-#ifndef OSX
-	typedef unsigned int DWORD;
 	typedef DWORD* LPDWORD;
-#endif
 
 	#define ZeroMemory RtlZeroMemory
 	#define RtlZeroMemory(Destination,Length) memset((Destination),0,(Length))
@@ -146,27 +153,6 @@ typedef void* VD3DHANDLE;
 
 	#define MAKE_HRESULT(sev,fac,code) ((HRESULT) (((unsigned long)(sev)<<31) | ((unsigned long)(fac)<<16) | ((unsigned long)(code))) )
 
-
-// Mac header files like to define these
-#ifdef S_FALSE
-#undef S_FALSE
-#endif
-#ifdef S_OK
-#undef S_OK
-#endif
-#ifdef E_FAIL
-#undef E_FAIL
-#endif
-#ifdef E_OUTOFMEMORY
-#undef E_OUTOFMEMORY
-#endif
-#ifdef FAILED
-#undef FAILED
-#endif
-#ifdef SUCCEEDED
-#undef SUCCEEDED
-#endif
-
 	#define S_FALSE ((HRESULT)0x00000001L)
 	#define S_OK 0
 	#define E_FAIL ((HRESULT)0x80004005L)
@@ -194,6 +180,25 @@ typedef enum _D3DFORMAT D3DFORMAT;
 
 #define D3DSP_OPCODESPECIFICCONTROL_MASK 0x00ff0000
 #define D3DSP_OPCODESPECIFICCONTROL_SHIFT 16
+
+// Comparison for dynamic conditional instruction opcodes (i.e. if, breakc)
+typedef enum _D3DSHADER_COMPARISON
+{
+	// < = >
+	D3DSPC_RESERVED0= 0, // 0 0 0
+	D3DSPC_GT       = 1, // 0 0 1
+	D3DSPC_EQ       = 2, // 0 1 0
+	D3DSPC_GE       = 3, // 0 1 1
+	D3DSPC_LT       = 4, // 1 0 0
+	D3DSPC_NE       = 5, // 1 0 1
+	D3DSPC_LE       = 6, // 1 1 0
+	D3DSPC_RESERVED1= 7  // 1 1 1
+} D3DSHADER_COMPARISON;
+
+
+// Comparison is part of instruction opcode token:
+#define D3DSHADER_COMPARISON_SHIFT D3DSP_OPCODESPECIFICCONTROL_SHIFT
+#define D3DSHADER_COMPARISON_MASK  (0x7<<D3DSHADER_COMPARISON_SHIFT)
 
 
 /* Flags to construct D3DRS_COLORWRITEENABLE */
@@ -965,12 +970,11 @@ typedef enum _D3DTEXTURETRANSFORMFLAGS
     D3DTTFF_FORCE_DWORD     = 0x7fffffff,
 } D3DTEXTURETRANSFORMFLAGS;
 
-// Note: the Linux/win TOGL reorders these.  For the Mac we use the same enums as Windows itself.
-
-typedef enum _D3DTEXTUREADDRESS {
-    D3DTADDRESS_WRAP            = 1,
-    D3DTADDRESS_CLAMP           = 3,
-    D3DTADDRESS_BORDER          = 4,
+typedef enum _D3DTEXTUREADDRESS 
+{
+    D3DTADDRESS_WRAP            = 0,
+    D3DTADDRESS_CLAMP           = 1,
+    D3DTADDRESS_BORDER          = 2,
     D3DTADDRESS_FORCE_DWORD     = 0x7fffffff, /* force 32-bit size enum */
 } D3DTEXTUREADDRESS;
 
@@ -1024,7 +1028,7 @@ typedef enum _D3DSHADER_PARAM_REGISTER_TYPE
     D3DSPR_FORCE_DWORD  = 0x7fffffff,         // force 32-bit size enum
 } D3DSHADER_PARAM_REGISTER_TYPE;
 
-typedef struct _D3DMATRIX 
+struct D3DMATRIX 
 {
     union 
 	{
@@ -1036,8 +1040,15 @@ typedef struct _D3DMATRIX
             float        _41, _42, _43, _44;
         };
         float m[4][4];
+
     };
-} D3DMATRIX;
+
+#if defined( WIN32 )
+	operator void* ();
+	bool operator == ( CONST D3DMATRIX& src ) const;
+#endif
+};
+
 
 typedef struct _D3DVERTEXBUFFER_DESC
 {
@@ -1058,7 +1069,13 @@ public:
 	operator FLOAT* ();
 	float& operator()( int row, int column );
 	const float& operator()( int row, int column ) const;
+	bool operator != ( const D3DXMATRIX &src ) const
+	{
+		return memcmp( m, src.m, sizeof( m ) ) != 0;
+	}
 };
+
+#include "togl/dxabstract_matrix.inl"
 
 typedef DWORD D3DCOLOR;
 
@@ -1618,25 +1635,48 @@ enum	GLMVertexAttributeIndex
 
 struct GLMVertexAttributeDesc			// all the info you need to do vertex setup for one attribute
 {
-	CGLMBuffer				*m_buffer;	// NULL allowed in which case m_offset is the full 32-bit pointer.. so you can draw from plain RAM if desired
-	GLuint					m_datasize;	// comp count of the attribute (1-4)
+	CGLMBuffer				*m_pBuffer;	// NULL allowed in which case m_offset is the full 32-bit pointer.. so you can draw from plain RAM if desired
+	GLuint					m_nCompCount;	// comp count of the attribute (1-4)
 	GLenum					m_datatype;	// data type of the attribute (GL_FLOAT, GL_UNSIGNED_BYTE, etc)
 	GLuint					m_stride;
 	GLuint					m_offset;	// net offset to attribute 'zero' within the buffer.
+	GLuint					m_streamOffset;	// net offset to attribute 'zero' within the buffer.
 	GLboolean				m_normalized;	// apply to any fixed point data that needs normalizing, esp color bytes
-	
-		// may need a seed value at some point to be able to disambiguate re-lifed buffers holding same pointer
-		// simpler alternative is to do shoot-down inside the vertex/index buffer free calls.
-		// I'd rather not have to have each attribute fiddling a ref count on the buffer to which it refers..
 
-#define	EQ(fff) ( (src.fff) == (fff) )
+	inline uint GetDataTypeSizeInBytes() const 
+	{
+		switch ( m_datatype )
+		{
+			case GL_BYTE:
+			case GL_UNSIGNED_BYTE:
+				return 1;
+			case GL_SHORT:
+			case GL_UNSIGNED_SHORT:
+			case GL_HALF_FLOAT:
+				return 2;
+			case GL_INT:
+			case GL_FLOAT:
+				return 4;
+			default:
+				Assert( 0 );
+				break;
+		}
+		return 0;
+	}
+
+	inline uint GetTotalAttributeSizeInBytes() const { Assert( m_nCompCount ); return m_nCompCount * GetDataTypeSizeInBytes(); }
+
+	// may need a seed value at some point to be able to disambiguate re-lifed buffers holding same pointer
+	// simpler alternative is to do shoot-down inside the vertex/index buffer free calls.
+	// I'd rather not have to have each attribute fiddling a ref count on the buffer to which it refers..
+
+//#define	EQ(fff) ( (src.fff) == (fff) )
 	// test in decreasing order of likelihood of difference, but do not include the buffer revision as caller is not supplying it..
-	bool operator==(const GLMVertexAttributeDesc& src)		const { return EQ(m_buffer) && EQ(m_offset) && EQ(m_stride) && EQ(m_datatype) && EQ(m_normalized) && EQ(m_datasize);	}
-#undef EQ
+	//inline bool operator== ( const GLMVertexAttributeDesc& src ) const { return EQ( m_pBuffer ) && EQ( m_offset ) && EQ( m_stride ) && EQ( m_datatype ) && EQ( m_normalized ) && EQ( m_nCompCount ); }
+//#undef EQ
 
 	uint					m_bufferRevision;	// only set in GLM context's copy, to disambiguate references that are same offset / same buffer but cross an orphan event
 };
-
 
 #define MAX_D3DVERTEXELEMENTS	16
 
@@ -1669,7 +1709,7 @@ struct IDirect3DDevice9Params
 	D3DPRESENT_PARAMETERS	m_presentationParameters;
 };
 
-#define	D3D_MAX_STREAMS	4
+#define	D3D_MAX_STREAMS	5 //9
 struct D3DStreamDesc
 {
 	IDirect3DVertexBuffer9	*m_vtxBuffer;
@@ -1688,16 +1728,7 @@ struct D3DIndexDesc
 
 struct D3DSamplerDesc
 {
-	D3DTEXTUREADDRESS		m_addressModes[3];	// D3DTEXTUREADDRESS modes for S,T,R
-    DWORD					m_borderColor;		// DWORD bordercolor
-	D3DTEXTUREFILTERTYPE	m_magFilter;		// mag filter
-	D3DTEXTUREFILTERTYPE	m_minFilter;		// min filter
-	D3DTEXTUREFILTERTYPE	m_mipFilter;		// mip filter
-	float					m_mipmapBias;		// float: mipmap bias
-    DWORD					m_maxMipLevel;		// DWORD 0..(n-1) LOD index of largest map to use (0 == largest)
-	DWORD					m_maxAniso;			// D3DSAMP_MAXANISOTROPY max aniso
 	DWORD					m_srgb;				// D3DSAMP_SRGBTEXTURE 0 = no SRGB sampling
-	DWORD					m_shadowFilter;		// D3DSAMP_SHADOWFILTER
 };
 
 // Tracking and naming sampler dimensions

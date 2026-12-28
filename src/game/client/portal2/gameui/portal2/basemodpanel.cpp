@@ -175,6 +175,8 @@ extern ConVar cm_is_current_community_map_coop;
 ConVar cm_community_debug_spew( "cm_community_debug_spew", "0" );
 Color rgbaCommunityDebug = Color( 64, 200, 255, 255 );
 ConVar cm_filter_quickplay_with_history( "cm_filter_quickplay_with_history", "1", FCVAR_CHEAT, "Tells the client if it should filter maps in QuickPlay mode with history queue." );
+ConVar cm_max_history_chambers( "cm_max_history_chambers", "500", FCVAR_ARCHIVE, "How many maps to load before the history queue is full. Raising this value may cause slow start-up" );
+ConVar cm_max_quickplay_maps( "cm_max_quickplay_maps", "50", FCVAR_ARCHIVE, "How many maps to load before the quick play queue is full and ready to go. Can be no larger than 50" );
 
 //=============================================================================
 CBaseModPanel* CBaseModPanel::m_CFactoryBasePanel = 0;
@@ -433,6 +435,7 @@ CBaseModPanel::CBaseModPanel(): BaseClass(0, "CBaseModPanel"),
 	m_bQueueReady = false;
 	
 	m_nTotalQueueHistoryEntriesLoaded = 0;
+	m_nTotalQueueHistoryEntriesOffset = 0;
 	m_flQueueBaselineRequestTime = -1;	// No requests yet made
 	m_flUserPublishedMapsBaselineRequestTime = -1;
 
@@ -4539,7 +4542,8 @@ void CBaseModPanel::SetupCommunityMapLoad()
 	const PublishedFileInfo_t *pInfo = GetCurrentCommunityMap();
 	if ( pInfo )
 	{
-		m_pAvatarImage = CUIGameData::Get()->AccessAvatarImage( pInfo->m_ulSteamIDOwner, CUIGameData::kAvatarImageRequest );
+		m_pAvatarImage = CUIGameData::Get()->AccessAvatarImage( pInfo->m_ulSteamIDOwner, CUIGameData::kAvatarImageRequest, CGameUiAvatarImage::LARGE );
+		m_xuidAvatarImage = m_pAvatarImage ? pInfo->m_ulSteamIDOwner : 0ull;
 	}
 }
 #endif // PORTAL2_WORKSHOP
@@ -4645,7 +4649,7 @@ void CBaseModPanel::Steam_OnEnumerateSubscribedMaps( RemoteStorageEnumerateUserS
 	m_bQueueReady = false;
 
 	// If our queue is bigger than this call could return in one go, call again to receive more
-	if ( m_nTotalSubscriptionsLoaded < pResult->m_nTotalResultCount )
+	if ( nNumMaps > 0 && m_nTotalSubscriptionsLoaded < pResult->m_nTotalResultCount )
 	{
 		QueryForCommunityMaps();
 	}
@@ -4801,19 +4805,30 @@ void CBaseModPanel::Steam_OnEnumeratePublishedFilesByUserAction( RemoteStorageEn
 	m_bReceivedQueueHistoryBaseline = true;
 	m_bQueueHistoryReady = false;
 
-	// FIXME: Hold onto the max number of results so we know to keep querying
-	
-	// Now, add entries for all returned values
-	for ( int i = 0; i < pResult->m_nResultsReturned; i++ )
+	const int nMaxHistory = MAX( 0, cm_max_history_chambers.GetInt() );
+
+	// Steam returns history oldest-first; jump ahead on the initial query so we keep the most recent entries
+	if ( pResult->m_nTotalResultCount > nMaxHistory && m_nTotalQueueHistoryEntriesOffset == 0 )
 	{
-		AddQueueHistoryEntry( pResult->m_rgPublishedFileId[i], pResult->m_rgRTimeUpdated[i], 0 /*FIXME: This is a different call!*/ );
+		m_nTotalQueueHistoryEntriesOffset = pResult->m_nTotalResultCount - nMaxHistory;
+		RequestQueueHistory_Internal();
+		return;
 	}
 
-	// Update the total number of entries we now have
-	m_nTotalQueueHistoryEntriesLoaded += pResult->m_nResultsReturned;
+	// Now, add entries for all returned values up to cm_max_history_chambers
+	for ( int i = 0; i < pResult->m_nResultsReturned; i++ )
+	{
+		if ( m_nTotalQueueHistoryEntriesLoaded < nMaxHistory )
+		{
+			AddQueueHistoryEntry( pResult->m_rgPublishedFileId[i], pResult->m_rgRTimeUpdated[i], 0 /*FIXME: This is a different call!*/ );
+			m_nTotalQueueHistoryEntriesLoaded++;
+		}
+	}
 
-	// If we still have history entries on the server, snag them
-	if ( m_nTotalQueueHistoryEntriesLoaded < pResult->m_nTotalResultCount )
+	// If we still have history entries on the server and room in our cap, snag them
+	if ( pResult->m_nResultsReturned > 0 &&
+		 ( m_nTotalQueueHistoryEntriesOffset + m_nTotalQueueHistoryEntriesLoaded ) < pResult->m_nTotalResultCount &&
+		 m_nTotalQueueHistoryEntriesLoaded < nMaxHistory )
 	{
 		RequestQueueHistory_Internal();
 	}
@@ -4836,7 +4851,7 @@ void CBaseModPanel::RequestQueueHistory_Internal( void )
 
 	if ( steamapicontext && steamapicontext->SteamRemoteStorage() )
 	{
-		uint32 nStartIndex = ( m_nTotalQueueHistoryEntriesLoaded > 0 ) ? m_nTotalQueueHistoryEntriesLoaded : 0;
+		uint32 nStartIndex = ( m_nTotalQueueHistoryEntriesLoaded > 0 || m_nTotalQueueHistoryEntriesOffset > 0 ) ? ( m_nTotalQueueHistoryEntriesLoaded + m_nTotalQueueHistoryEntriesOffset ) : 0;
 		SteamAPICall_t hSteamAPICall = steamapicontext->SteamRemoteStorage()->EnumeratePublishedFilesByUserAction( k_EWorkshopFileActionPlayed, nStartIndex );
 		Assert( hSteamAPICall != k_uAPICallInvalid );
 		if ( hSteamAPICall == k_uAPICallInvalid )
@@ -4861,6 +4876,7 @@ void CBaseModPanel::QueryForQueueHistory( void )
 	
 	// This means that we want to requery the system and we're not doing a recursive call
 	m_nTotalQueueHistoryEntriesLoaded = 0;
+	m_nTotalQueueHistoryEntriesOffset = 0;
 
 	// FIXME: JDW - Remove to test timeout
 	// return;
@@ -5058,9 +5074,15 @@ int SortMapSubscriptionTimes( const MapIDSubscribeTime *p1, const MapIDSubscribe
 {
 	// Tie-break on our index if the times are equal
 	if ( p1->unSubscribeTime == p2->unSubscribeTime )
-		return ( p1->nMapID - p2->nMapID );
+	{
+		if ( p1->nMapID < p2->nMapID )
+			return -1;
+		if ( p1->nMapID > p2->nMapID )
+			return 1;
+		return 0;
+	}
 
-	return ( p1->unSubscribeTime - p2->unSubscribeTime );
+	return ( p1->unSubscribeTime < p2->unSubscribeTime ) ? -1 : 1;
 }
 
 //-----------------------------------------------------------------------------
@@ -5527,7 +5549,8 @@ void CBaseModPanel::Steam_OnEnumerateWorkshopFiles( RemoteStorageEnumerateWorksh
 
 	// See if we need to retrieve more maps
 	m_nTotalQuickPlayEntriesLoaded += nNumMaps;
-	if ( m_nTotalQuickPlayEntriesLoaded < nNumTotalMaps && m_vecQuickPlayMaps.Count() < sNumQuickPlayResults )
+	const int nMaxQuickPlayMaps = clamp( cm_max_quickplay_maps.GetInt(), 0, sNumQuickPlayResults );
+	if ( nNumMaps > 0 && m_nTotalQuickPlayEntriesLoaded < nNumTotalMaps && m_vecQuickPlayMaps.Count() < nMaxQuickPlayMaps )
 	{
 		QueryForQuickPlayMaps_Internal( m_eCurrentQuickPlayEnumerationType );
 	}
@@ -5579,9 +5602,10 @@ bool CBaseModPanel::QueryForQuickPlayMaps_Internal( EWorkshopEnumerationType eEn
 	strArray.m_ppStrings = vecTags.Base();
 	strArray.m_nNumStrings = vecTags.Count();
 
+	const uint32 unQuickPlayCount = clamp( cm_max_quickplay_maps.GetInt(), 0, sNumQuickPlayResults );
 	SteamAPICall_t hSteamAPICall = steamapicontext->SteamRemoteStorage()->EnumeratePublishedWorkshopFiles(  m_eCurrentQuickPlayEnumerationType, 
 																											nStartIndex, 
-																											sNumQuickPlayResults,
+																											unQuickPlayCount,
 																											sNumDaysToQuery,
 																											&strArray,
 																											NULL );
@@ -5680,8 +5704,7 @@ bool CBaseModPanel::OpenMessageDialog( const char *lpszTitle, const char *lpszMe
 //-----------------------------------------------------------------------------
 PublishedFileId_t CBaseModPanel::GetCurrentCommunityMapID( void ) const 
 { 
-    const PublishedFileId_t fileID = (PublishedFileId_t) atol(cm_current_community_map.GetString() );
-    return fileID;
+	return Portal2_GetCurrentCommunityMapID();
 }
 
 //-----------------------------------------------------------------------------

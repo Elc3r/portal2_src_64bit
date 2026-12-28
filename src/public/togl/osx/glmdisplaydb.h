@@ -4,13 +4,7 @@
 #include "tier1/utlvector.h"
 
 //===============================================================================
-
 // modes, displays, and renderers
-// think of renderers as being at the top of a tree.
-// each renderer has displays hanging off of it.
-// each display has modes hanging off of it.
-// the tree is populated on demand and then queried as needed.
-
 //===============================================================================
 
 // GLMDisplayModeInfoFields is in glmdisplay.h
@@ -24,6 +18,7 @@ public:
 	GLMDisplayMode() { };
 	~GLMDisplayMode( void );
 
+	void	Init( uint width, uint height, uint refreshHz );
 	void	Dump( int which );
 };
 
@@ -38,15 +33,22 @@ public:
 	CUtlVector< GLMDisplayMode* >	*m_modes;				// starts out NULL, set by PopulateModes
 	GLMDisplayMode					m_DesktopMode;
 
+#ifdef OSX
 	GLMDisplayInfo( CGDirectDisplayID displayID, CGOpenGLDisplayMask displayMask );
+#else
+	GLMDisplayInfo( void );
+#endif
+
 	~GLMDisplayInfo( void );
 	
 	void	PopulateModes( void );
 
 	void	Dump( int which );
 
+#ifdef OSX
 private:
 	int m_display;
+#endif
 };
 
 //===============================================================================
@@ -57,17 +59,29 @@ class GLMRendererInfo
 {
 public:
 	GLMRendererInfoFields			m_info;
+#ifdef OSX
 	CUtlVector< GLMDisplayInfo* >	*m_displays;			// starts out NULL, set by PopulateDisplays
+#else
+	GLMDisplayInfo					*m_display;
+#endif
 
+#ifdef OSX
 	GLMRendererInfo			( GLMRendererInfoFields *info );
+#else
+	GLMRendererInfo			();
+#endif
 	~GLMRendererInfo		( void );
 
+#ifndef OSX
+	void	Init( GLMRendererInfoFields *info );
+#endif
 	void	PopulateDisplays();
 	void	Dump( int which );
 };
 
 //===============================================================================
 
+#ifdef OSX
 // this is just a tuple describing fake adapters which are really renderer/display pairings.
 // dxabstract bridges the gap between the d3d adapter-centric world and the GL renderer+display world.
 // this makes it straightforward to handle cases like two video cards with two displays on one, and one on the other -
@@ -82,14 +96,18 @@ struct GLMFakeAdapter
 	int		m_rendererIndex;
 	int		m_displayIndex;
 };
+#endif
 
 class GLMDisplayDB
 {
 public:
+#ifdef OSX
 	CUtlVector< GLMRendererInfo* >		*m_renderers;			// starts out NULL, set by PopulateRenderers
-
 	CUtlVector< GLMFakeAdapter >		m_fakeAdapters;
-	
+#else
+	GLMRendererInfo	m_renderer;
+#endif
+
 	GLMDisplayDB	( void );
 	~GLMDisplayDB	( void );	
 

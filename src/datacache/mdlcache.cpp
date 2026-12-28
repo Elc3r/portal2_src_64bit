@@ -856,6 +856,43 @@ public:
 		return bSuccess;
 	}
 
+#ifdef PLATFORM_64BITS
+	// Older .mdl files (e.g. v44 props packed in Workshop maps) can omit studiohdr2_t
+	// (studiohdr2index == 0). On 64-bit builds studiohdr2_t stores full-width runtime
+	// pointers, so synthesize a zeroed secondary header at the end of the buffer.
+	bool EnsureStudioHdr2( void )
+	{
+		if ( m_DataType != MDLCACHE_STUDIOHDR || !m_pData || m_nDataSize < (int)sizeof( studiohdr_t ) )
+			return true;
+
+		studiohdr_t *pStudioHdr = (studiohdr_t *)m_pData;
+		if ( pStudioHdr->id != IDSTUDIOHEADER )
+			return true;
+
+		if ( pStudioHdr->studiohdr2index != 0 )
+			return true;
+
+		const int nBaseSize = MAX( m_nDataSize, pStudioHdr->length );
+		const int nHdr2Offset = AlignValue( nBaseSize, 16 );
+		const int nNewSize = nHdr2Offset + (int)sizeof( studiohdr2_t );
+		void *pNewData = Allocate( nNewSize );
+		if ( !pNewData )
+			return false;
+
+		memcpy( pNewData, m_pData, m_nDataSize );
+		memset( (byte *)pNewData + m_nDataSize, 0, nNewSize - m_nDataSize );
+
+		Deallocate( m_pData );
+		m_pData = pNewData;
+		m_nDataSize = nNewSize;
+
+		studiohdr_t *pNewHdr = (studiohdr_t *)m_pData;
+		pNewHdr->studiohdr2index = nHdr2Offset;
+		pNewHdr->length = nNewSize;
+		return true;
+	}
+#endif
+
 private:
 
 	void *Allocate( int nDataSize )
@@ -2494,6 +2531,11 @@ bool CMDLCache::ReadFileNative( char *pFileName, const char *pPath, CUtlBuffer &
 //-----------------------------------------------------------------------------
 studiohdr_t *CMDLCache::UnserializeMDL( MDLHandle_t handle, CMDLCacheData &cacheData )
 {
+#ifdef PLATFORM_64BITS
+	if ( !cacheData.EnsureStudioHdr2() )
+		return NULL;
+#endif
+
 	studiohdr_t	*pStudioHdrIn = (studiohdr_t *)cacheData.Data();
 	Assert( pStudioHdrIn );
 	if ( !pStudioHdrIn )
@@ -2599,6 +2641,15 @@ bool CMDLCache::ReadMDLFile( MDLHandle_t handle, const char *pMDLFileName, CMDLC
 		DevWarning( "Model %s not a .MDL format file!\n", pMDLFileName );
 		return false;
 	}
+
+#ifdef PLATFORM_64BITS
+	if ( !cacheData.EnsureStudioHdr2() )
+	{
+		DevWarning( "Failed to allocate secondary studio header for %s!\n", pMDLFileName );
+		return false;
+	}
+	pStudioHdr = (studiohdr_t*)cacheData.Data();
+#endif
 
 	// critical! store a back link to our data
 	// this is fetched when re-establishing dependent cached data (vtx/vvd)

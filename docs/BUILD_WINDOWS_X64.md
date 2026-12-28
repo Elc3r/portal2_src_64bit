@@ -29,13 +29,13 @@ The original five core targets have also been tested in Debug.
 
 ## Reproduce
 
-From the repository root, with Visual Studio 2019 C++ Build Tools, a Windows
-SDK, and the `src/lib` submodule populated:
-
-Input and launcher also require a compatible local Steam API dependency;
-see the setup command in the input/launcher checkpoint below.
+Install Visual Studio 2019 C++ Build Tools and a Windows SDK, then populate
+the `src/lib` submodule. From the repository root, prepare the 64-bit Steam API
+from Steamworks SDK 1.53a before building. Replace the example SDK path below.
+The older DLL used in the input/launcher checkpoint lacks required exports.
 
 ```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File src/devtools/setup_steam_api_win64.ps1 -SteamApi "C:\steamworks_sdk\redistributable_bin\win64\steam_api64.dll"
 powershell -NoProfile -ExecutionPolicy Bypass -File src/devtools/build_portal2_win64.ps1
 ```
 

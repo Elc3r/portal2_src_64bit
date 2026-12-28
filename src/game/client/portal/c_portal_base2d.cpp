@@ -795,6 +795,10 @@ public:
 	{
 		m_Materials.m_Portal_Stencil_Hole.Init( "decals/portalstencildecal", TEXTURE_GROUP_CLIENT_EFFECTS );
 	}
+	void LevelShutdownPostEntity()
+	{
+		m_Materials.m_Portal_Stencil_Hole.Shutdown();
+	}
 };
 static CAutoInitPortalDrawingMaterials s_FlatBasicPortalDrawingMaterials;
 

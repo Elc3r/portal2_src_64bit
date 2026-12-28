@@ -250,7 +250,7 @@ void CAvatarImagePanel::SetAvatarBySteamID( CSteamID *friendsID )
 	GetImage()->SetPos( iIndent, iIndent );
 	int wide = GetWide() - (iIndent*2);
 
-	((CAvatarImage*)GetImage())->SetAvatarSize( ( wide > 32 ) ? eAvatarMedium : eAvatarSmall );
+	((CAvatarImage*)GetImage())->SetAvatarSize( ( wide > 64 ) ? eAvatarLarge : eAvatarMedium );
 	((CAvatarImage*)GetImage())->SetAvatarSteamID( *friendsID );
 
 	GetImage()->SetSize( wide, GetTall()-(iIndent*2) );

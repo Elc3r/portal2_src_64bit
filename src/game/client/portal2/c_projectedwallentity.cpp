@@ -112,25 +112,7 @@ static byte g_nWhite[4] = {255,255,255,255};
 
 C_ProjectedWallEntity::C_ProjectedWallEntity()
 {
-	m_pBodyMaterial = NULL;
-	m_pSideRailMaterial = NULL;
 	m_pActiveCollideable = NULL;
-
-	for( int i = 0; i < PAINT_POWER_TYPE_COUNT; ++i )
-	{
-		m_pPaintMaterialsMid[i] = NULL;
-		m_pPaintMaterialsEnd1[i] = NULL;
-		m_pPaintMaterialsEnd2[i] = NULL;
-		m_pPaintMaterialsSing[i] = NULL;
-	}
-
-	m_pPaintMaterialRBounceLSpeed = NULL;
-	m_pPaintMaterialLBounceRSpeed = NULL;
-	m_pPaintMaterialBounceRSpeed = NULL;
-	m_pPaintMaterialBounceLSpeed = NULL;
-	m_pPaintMaterialBounceLRSpeed = NULL;
-
-	// m_pCapMaterial = NULL;
 	m_flCurDisplayLength = 0;
 
 	m_nNumSegments = 0;
@@ -729,192 +711,56 @@ void C_ProjectedWallEntity::ColorWallByPortal( IMaterial *pBody )
 	m_pPaintColorSing->SetVecValue( flColors, 3 );
 }
 
+static bool InitBridgeMaterial( CMaterialReference &material, const char *name, const char *suffix = "" )
+{
+	if ( !material.IsValid() )
+	{
+		char path[128];
+		V_snprintf( path, sizeof( path ), "%s%s", name, suffix );
+		material.Init( path, TEXTURE_GROUP_CLIENT_EFFECTS, false );
+	}
+	return material.IsValid();
+}
+
 bool C_ProjectedWallEntity::InitMaterials( void )
 {
-	if ( m_pBodyMaterial == NULL )
-	{
-		m_pBodyMaterial = materials->FindMaterial( "effects/projected_wall", NULL, false );
+	if ( !InitBridgeMaterial( m_pBodyMaterial, "effects/projected_wall" ) ||
+		 !InitBridgeMaterial( m_pSideRailMaterial, "effects/projected_wall_rail" ) )
+		return false;
 
-		if ( m_pBodyMaterial == NULL )
+	// Reflect currently uses the speed paint textures.
+	static const char *const suffixes[] = { "", "_speed", "_speed", "_portal" };
+	COMPILE_TIME_ASSERT( ARRAYSIZE( suffixes ) >= PAINT_POWER_TYPE_COUNT );
+	for ( int i = 0; i < PAINT_POWER_TYPE_COUNT; ++i )
+	{
+		if ( !InitBridgeMaterial( m_pPaintMaterialsMid[i], "paint/bridge_paint_tile", suffixes[i] ) ||
+			 !InitBridgeMaterial( m_pPaintMaterialsEnd1[i], "paint/bridge_paint_end_right", suffixes[i] ) ||
+			 !InitBridgeMaterial( m_pPaintMaterialsEnd2[i], "paint/bridge_paint_end_left", suffixes[i] ) ||
+			 !InitBridgeMaterial( m_pPaintMaterialsSing[i], "paint/bridge_paint_single", suffixes[i] ) )
 			return false;
 	}
 
-	if ( m_pSideRailMaterial == NULL )
-	{
-		m_pSideRailMaterial = materials->FindMaterial( "effects/projected_wall_rail", NULL, false );
+	if ( !InitBridgeMaterial( m_pPaintMaterialRBounceLSpeed, "paint/bridge_paint_bounce_l_speed" ) ||
+		 !InitBridgeMaterial( m_pPaintMaterialLBounceRSpeed, "paint/bridge_paint_bounce_r_speed" ) ||
+		 !InitBridgeMaterial( m_pPaintMaterialBounceRSpeed, "paint/bridge_paint_end_right_bounce_l_speed" ) ||
+		 !InitBridgeMaterial( m_pPaintMaterialBounceLSpeed, "paint/bridge_paint_end_left_bounce_r_speed" ) ||
+		 !InitBridgeMaterial( m_pPaintMaterialBounceLRSpeed, "paint/bridge_paint_bounce_l_r_speed" ) )
+		return false;
 
-		if ( m_pSideRailMaterial == NULL )
-			return false;
-	}
-
-	//All the paint materials
-	static char * paintMaterialNameStrings[] =
-	{
-		"",
-		"_speed", // FIXME: Bring this back for DLC2 "_reflect",
-		"_speed",
-		"_portal"
-	};
-
-	for( int i = 0; i < PAINT_POWER_TYPE_COUNT; ++i )
-	{
-		char materialName[128] = "";
-
-		if( m_pPaintMaterialsMid[i] == NULL )
-		{
-			V_strcpy( materialName, "paint/bridge_paint_tile" );
-			V_strcat( materialName, paintMaterialNameStrings[i], 128 );
-
-			m_pPaintMaterialsMid[i] = materials->FindMaterial( materialName, NULL, false );
-
-			if( m_pPaintMaterialsMid[i] == NULL )
-			{
-				return false;
-			}
-		}
-
-		if( m_pPaintMaterialsEnd1[i] == NULL )
-		{
-			V_memset( materialName, 0, 128 );
-			V_strcpy( materialName, "paint/bridge_paint_end_right" );
-			V_strcat( materialName, paintMaterialNameStrings[i], 128 );
-
-			m_pPaintMaterialsEnd1[i] = materials->FindMaterial( materialName, NULL, false );
-
-			if( m_pPaintMaterialsEnd1[i] == NULL )
-			{
-				return false;
-			}
-		}
-
-		if( m_pPaintMaterialsEnd2[i] == NULL )
-		{
-			V_memset( materialName, 0, 128 );
-			V_strcpy( materialName, "paint/bridge_paint_end_left" );
-			V_strcat( materialName, paintMaterialNameStrings[i], 128 );
-
-			m_pPaintMaterialsEnd2[i] = materials->FindMaterial( materialName, NULL, false );
-
-			if( m_pPaintMaterialsEnd2[i] == NULL )
-			{
-				return false;
-			}
-		}
-
-		if( m_pPaintMaterialsSing[i] == NULL )
-		{
-			V_memset( materialName, 0, 128 );
-			V_strcpy( materialName, "paint/bridge_paint_single" );
-			V_strcat( materialName, paintMaterialNameStrings[i], 128 );
-
-			m_pPaintMaterialsSing[i] = materials->FindMaterial( materialName, NULL, false );
-
-			if( m_pPaintMaterialsSing[i] == NULL )
-			{
-				return false;
-			}
-		}
-	}
-
-
-	//The 2 paint materials
-	if( m_pPaintMaterialRBounceLSpeed == NULL )
-	{
-		m_pPaintMaterialRBounceLSpeed = materials->FindMaterial( "paint/bridge_paint_bounce_l_speed", NULL, false );
-
-		if( m_pPaintMaterialRBounceLSpeed == NULL )
-		{
-			return false;
-		}
-	}
-
-	if( m_pPaintMaterialLBounceRSpeed == NULL )
-	{
-		m_pPaintMaterialLBounceRSpeed = materials->FindMaterial( "paint/bridge_paint_bounce_r_speed", NULL, false );
-
-		if( m_pPaintMaterialLBounceRSpeed == NULL )
-		{
-			return false;
-		}
-	}
-
-	if( m_pPaintMaterialBounceRSpeed == NULL )
-	{
-		m_pPaintMaterialBounceRSpeed = materials->FindMaterial( "paint/bridge_paint_end_right_bounce_l_speed", NULL, false );
-
-		if( m_pPaintMaterialBounceRSpeed == NULL )
-		{
-			return false;
-		}
-	}
-
-	if( m_pPaintMaterialBounceLSpeed == NULL )
-	{
-		m_pPaintMaterialBounceLSpeed = materials->FindMaterial( "paint/bridge_paint_end_left_bounce_r_speed", NULL, false );
-
-		if( m_pPaintMaterialBounceLSpeed == NULL )
-		{
-			return false;
-		}
-	}
-
-	if( m_pPaintMaterialBounceLRSpeed == NULL )
-	{
-		m_pPaintMaterialBounceLRSpeed = materials->FindMaterial( "paint/bridge_paint_bounce_l_r_speed", NULL, false );
-
-		if( m_pPaintMaterialBounceLRSpeed == NULL )
-		{
-			return false;
-		}
-	}
-
-	/*
-	if ( m_pCapMaterial == NULL )
-	{
-		m_pCapMaterial = materials->FindMaterial( "effects/projected_wall_cap", NULL, false );
-
-		if ( m_pCapMaterial == NULL )
-			return false;
-	}
-	*/
-
-	bool bFound = false;
-	if ( m_pPaintColorMid == NULL )
-	{
-		m_pPaintColorMid = m_pPaintMaterialsMid[0]->FindVar( "$color", &bFound );
-
-		if ( bFound == false )
-			return false;
-	}
-
-	bFound = false;
-	if ( m_pPaintColorEnd1 == NULL )
-	{
-		m_pPaintColorEnd1 = m_pPaintMaterialsEnd1[0]->FindVar( "$color", &bFound );
-
-		if ( bFound == false )
-			return false;
-	}
-
-	bFound = false;
-	if ( m_pPaintColorEnd2 == NULL )
-	{
-		m_pPaintColorEnd2 = m_pPaintMaterialsEnd2[0]->FindVar( "$color", &bFound );
-
-		if ( bFound == false )
-			return false;
-	}
-
-	bFound = false;
-	if ( m_pPaintColorSing == NULL )
-	{
-		m_pPaintColorSing = m_pPaintMaterialsSing[0]->FindVar( "$color", &bFound );
-
-		if ( bFound == false )
-			return false;
-	}
-
-	return true;
+	// Reloading a material can replace its variables even while the material
+	// itself is referenced. Resolve the paint colors for this draw only.
+	bool bFound;
+	m_pPaintColorMid = m_pPaintMaterialsMid[0]->FindVar( "$color", &bFound );
+	if ( !bFound )
+		return false;
+	m_pPaintColorEnd1 = m_pPaintMaterialsEnd1[0]->FindVar( "$color", &bFound );
+	if ( !bFound )
+		return false;
+	m_pPaintColorEnd2 = m_pPaintMaterialsEnd2[0]->FindVar( "$color", &bFound );
+	if ( !bFound )
+		return false;
+	m_pPaintColorSing = m_pPaintMaterialsSing[0]->FindVar( "$color", &bFound );
+	return bFound;
 }
 
 

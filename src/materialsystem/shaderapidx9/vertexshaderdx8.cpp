@@ -590,7 +590,7 @@ public:
 	static void					QueuedLoaderCallback( void *pContext, void *pContext2, const void *pData, int nSize, LoaderError_t loaderError );
 
 	// Destroys all shaders
-	void						DestroyAllShaders();
+	void						DestroyAllShaders( bool shutdown = false );
 
 	virtual void				AddShaderComboInformation( const ShaderComboSemantics_t *pSemantics );
 
@@ -973,7 +973,7 @@ void CShaderManager::Shutdown()
 	}
 #endif
 
-	DestroyAllShaders();
+	DestroyAllShaders( true );
 	DestroyStaticShaders();
 }
 
@@ -4275,10 +4275,12 @@ void CShaderManager::DestroyPixelShader( PixelShader_t pixelShader )
 //-----------------------------------------------------------------------------
 // Destroys all shaders
 //-----------------------------------------------------------------------------
-void CShaderManager::DestroyAllShaders( void )
+void CShaderManager::DestroyAllShaders( bool shutdown )
 {
 #ifdef DX_TO_GL_ABSTRACTION
-	return;
+	// Keep the warm cache on material reloads, release it before the device.
+	if ( !shutdown )
+		return;
 #endif
 
 	for ( VertexShader_t vshIndex = m_VertexShaderDict.Head(); 
@@ -4509,7 +4511,10 @@ void	CShaderManager::DoStartupShaderPreloading()
 {
 	if (mat_autoload_glshaders.GetInt())
 	{
-		// try base file
+#if defined( OSX )
+		// Submit both tables before waiting for the driver to finish linking.
+		Dx9Device()->BeginShaderPreload();
+#endif
 		if ( !LoadShaderCache( "glbaseshaders.cfg" ) )		// factory cache
 		{
 			Warning( "Could not find base GL shader cache file\n" );
@@ -4519,6 +4524,9 @@ void	CShaderManager::DoStartupShaderPreloading()
 		{
 			Warning( "Could not find user GL shader cache file\n" );
 		}
+#if defined( OSX )
+		Dx9Device()->EndShaderPreload();
+#endif
 	}
 }
 #endif

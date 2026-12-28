@@ -10,9 +10,7 @@ import sys
 import tempfile
 
 from build_portal2_macos import GAME_DLLS, MODULES
-from macos_arch import add_arch, package_dir
-
-DEFAULT_GAME = Path.home() / "Library/Application Support/Steam/steamapps/common/Portal 2"
+from macos_arch import DEFAULT_GAME, add_arch, package_dir
 
 
 def architectures(path):

@@ -14,6 +14,7 @@
 #include "prediction.h"
 #include "clientsideeffects.h"
 #include "particlemgr.h"
+#include "particle_parse.h"
 #ifndef NO_STEAM
 #include "steam/steam_api.h"
 #endif
@@ -1542,6 +1543,7 @@ CEG_NOINLINE void CHLClient::Shutdown( void )
 	TermSmokeFogOverlay();
 	view->Shutdown();
 	g_pParticleSystemMgr->UncacheAllParticleSystems();
+	g_pParticleSystemMgr->Shutdown();
 
 	UncacheAllMovies();
 	UncacheAllMaterials();
@@ -2177,6 +2179,9 @@ CEG_NOINLINE void CHLClient::LevelInitPreEntity( char const* pMapName )
 		ACTIVE_SPLITSCREEN_PLAYER_GUARD( hh );
 		GetViewEffects()->LevelInit();
 	}
+
+	// Load per-map particle manifest if present
+	ParseParticleEffectsMap( pMapName, true );
 
 	// Tell mode manager that map is changing
 	modemanager->LevelInit( pMapName );

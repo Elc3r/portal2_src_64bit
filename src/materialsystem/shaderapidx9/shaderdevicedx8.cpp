@@ -2330,6 +2330,11 @@ IDirect3DDevice9* CShaderDeviceDx8::InvokeCreateDevice( void* hWnd, int nAdapter
 	devType =  CommandLine()->FindParm( "-nulldevice" ) ? D3DDEVTYPE_NULLREF: devType;
 #endif
 
+#if defined( DX_TO_GL_ABSTRACTION ) && defined( OSX )
+	// The launcher creates the OpenGL context after ToGLConnectLibraries.
+	gGL = GetOpenGLEntryPoints( nullptr );
+#endif
+
 	HRESULT hr = D3D()->CreateDevice( nAdapter, devType,
 		(VD3DHWND)hWnd, deviceCreationFlags, &m_PresentParameters, &pD3DDevice );
 

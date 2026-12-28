@@ -27,6 +27,9 @@
 #include "con_nprint.h"
 #include "collisionutils.h"
 #include "cache_hints.h"
+#ifdef PORTAL2
+#include "c_baseviewmodel.h"
+#endif
 
 #ifdef PORTAL
 #include "portalrender.h"
@@ -287,6 +290,10 @@ private:
 	// remove renderables from leaves
 	void RemoveFromTree( ClientRenderHandle_t handle );
 	void InsertIntoTree( ClientRenderHandle_t &handle, const Vector &absMins, const Vector &absMaxs );
+
+#ifdef PORTAL2
+	void UpdateViewModelFlashlights( C_BaseViewModel *pViewModel );
+#endif
 
 	// Adds, removes renderables from view model list
 	void AddToViewModelList( ClientRenderHandle_t handle );
@@ -1782,11 +1789,43 @@ inline void AddRenderableToRenderList( CClientRenderablesList &renderList, IClie
 }
 
 
-//-----------------------------------------------------------------------------
-// Purpose: 
-// Input  : renderList - 
-//			renderGroup - 
-//-----------------------------------------------------------------------------
+#ifdef PORTAL2
+// Viewmodels stay outside the BSP tree. Query the leaves at the current pose
+// once for both draw passes, without registering the weapon as world geometry.
+void CClientLeafSystem::UpdateViewModelFlashlights( C_BaseViewModel *pViewModel )
+{
+	// A viewmodel can change weapons or leave a light between frames.
+	const ModelInstanceHandle_t instance = pViewModel->GetModelInstance();
+	if ( instance != MODEL_INSTANCE_INVALID )
+		shadowmgr->RemoveAllShadowsFromModel( instance );
+
+	static ConVarRef r_flashlightmodels( "r_flashlightmodels" );
+	if ( !r_flashlightmodels.GetBool() || !pViewModel->ShouldReceiveProjectedTextures( SHADOW_FLAGS_FLASHLIGHT ) )
+		return;
+
+	Vector mins, maxs;
+	pViewModel->GetRenderBoundsWorldspace( mins, maxs );
+	unsigned short leaves[128];
+	const int nLeaves = engine->GetBSPTreeQuery()->ListLeavesInBox( mins, maxs, leaves, ARRAYSIZE( leaves ) );
+
+	// A light that spans several leaves must contribute only once.
+	++m_ShadowEnum;
+	for ( int i = 0; i < nLeaves; ++i )
+	{
+		for ( unsigned short j = m_ShadowsInLeaf.FirstElement( leaves[i] );
+			j != m_ShadowsInLeaf.InvalidIndex(); j = m_ShadowsInLeaf.NextElement( j ) )
+		{
+			ShadowInfo_t &info = m_Shadows[m_ShadowsInLeaf.Element( j )];
+			if ( !( info.m_Flags & SHADOW_FLAGS_FLASHLIGHT ) || info.m_EnumCount == m_ShadowEnum )
+				continue;
+
+			info.m_EnumCount = m_ShadowEnum;
+			g_pClientShadowMgr->AddShadowToReceiver( info.m_Shadow, pViewModel, SHADOW_RECEIVER_STUDIO_MODEL );
+		}
+	}
+}
+#endif
+
 void CClientLeafSystem::CollateViewModelRenderables( CViewModelRenderablesList *pList )
 {
 	bool bIsSplitScreenActive = engine->IsSplitScreenActive();
@@ -1811,6 +1850,11 @@ void CClientLeafSystem::CollateViewModelRenderables( CViewModelRenderablesList *
 			if ( ( renderable.m_nSplitscreenEnabled & nSlotMask ) == 0 )
 				continue;
 		}
+
+#ifdef PORTAL2
+		if ( C_BaseViewModel *pViewModel = dynamic_cast< C_BaseViewModel * >( renderable.m_pRenderable ) )
+			UpdateViewModelFlashlights( pViewModel );
+#endif
 
 		int nAlpha = renderable.m_pAlphaProperty ? renderable.m_pAlphaProperty->ComputeRenderAlpha( ) : 255;
 		bool bIsTransparent = ( nAlpha != 255 ) || ( renderable.m_nTranslucencyType != RENDERABLE_IS_OPAQUE );

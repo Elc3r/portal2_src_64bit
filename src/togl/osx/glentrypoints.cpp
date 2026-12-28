@@ -1,4 +1,4 @@
-//====== Copyright © 1996-2005, Valve Corporation, All rights reserved. =======//
+//====== Copyright  1996-2005, Valve Corporation, All rights reserved. =======//
 //
 // glentrypoints.cpp
 //
@@ -7,8 +7,8 @@
 
 #include "togl/rendermechanism.h"
 
-#include "appframework/appframework.h"
-#include "appframework/iappsystemgroup.h"
+#include "appframework/AppFramework.h"
+#include "appframework/IAppSystemGroup.h"
 #include "tier0/dbg.h"
 #include "tier0/icommandline.h"
 #include "tier0/dynfunction.h"
@@ -17,10 +17,13 @@
 #include "filesystem_init.h"
 #include "tier1/convar.h"
 #include "vstdlib/cvar.h"
-#include "inputsystem/buttoncode.h"
+#include "inputsystem/ButtonCode.h"
 #include "tier1.h"
 #include "tier2/tier2.h"
 
+#ifdef _LINUX
+#include <GL/glx.h>
+#endif
 // NOTE: This has to be the last file included!
 #include "tier0/memdbgon.h"
 
@@ -28,11 +31,10 @@
 #error
 #endif
 
-#if defined(OSX) || defined(LINUX) || (defined (WIN32) && defined( DX_TO_GL_ABSTRACTION ))
+#if defined( USE_SDL ) || defined(OSX) 
 	#include "appframework/ilaunchermgr.h"
 	ILauncherMgr *g_pLauncherMgr = NULL;
 #endif
-
 
 #define DEBUG_ALL_GLCALLS 0
 
@@ -103,15 +105,15 @@ bool g_bPrintOpenGLCalls = false;
 COpenGLEntryPoints *gGL = NULL;
 GL_GetProcAddressCallbackFunc_t gGL_GetProcAddressCallback = NULL;
 
-void *VoidFnPtrLookup_GlMgr(const char *libname, const char *fn, bool &okay, const bool bRequired, void *fallback)
+void *VoidFnPtrLookup_GlMgr( const char *libname, const char *fn, bool &okay, const bool bRequired, void *fallback)
 {
 	void *retval = NULL;
 	if ((!okay) && (!bRequired))  // always look up if required (so we get a complete list of crucial missing symbols).
 		return NULL;
 	// The SDL path would work on all these platforms, if we were using SDL there, too...
-#ifdef LINUX
+#if defined( LINUX ) || defined( WIN32 )
 	// SDL does the right thing, so we never need to use tier0 in this case.
-	retval = (*gGL_GetProcAddressCallback)(libname, fn, okay, bRequired, fallback); //SDL_GL_GetProcAddress(fn);
+	retval = (*gGL_GetProcAddressCallback)( libname, fn, okay, bRequired, fallback); //SDL_GL_GetProcAddress(fn);
 	//printf("CDynamicFunctionOpenGL: SDL_GL_GetProcAddress(\"%s\") returned %p\n", fn, retval);
 	if ((retval == NULL) && (fallback != NULL))
 	{
@@ -120,15 +122,7 @@ void *VoidFnPtrLookup_GlMgr(const char *libname, const char *fn, bool &okay, con
 	}
 #elif defined OSX
 	// there's no glXGetProcAddress() equivalent for Mac OS X...it's just dlopen(), basically. Let tier0 handle that.
-	retval = VoidFnPtrLookup_Tier0(libname, fn, (void *) fallback);
-#elif WIN32
-	retval = (*gGL_GetProcAddressCallback)(libname, fn, okay, bRequired, fallback); //SDL_GL_GetProcAddress(fn);
-	//printf("CDynamicFunctionOpenGL: SDL_GL_GetProcAddress(\"%s\") returned %p\n", fn, retval);
-	if ((retval == NULL) && (fallback != NULL))
-	{
-		//printf("CDynamicFunctionOpenGL: Using fallback %p for \"%s\"\n", fallback, fn);
-		retval = fallback;
-	}
+    retval = VoidFnPtrLookup_Tier0( libname, fn, (void *) fallback);
 #endif
 
 	// Note that a non-NULL response doesn't mean it's safe to call the function!
@@ -148,11 +142,18 @@ COpenGLEntryPoints *GetOpenGLEntryPoints(GL_GetProcAddressCallbackFunc_t callbac
 		gGL_GetProcAddressCallback = callback;
 		gGL = new COpenGLEntryPoints(LIBGL_SONAME);
 		if (!gGL->m_bHave_OpenGL)
-			Error( "Missing basic required OpenGL functionality." );
+			Error( "Missing basic required OpenGL functionality. %s", LIBGL_SONAME );
 	}
 	return gGL;
 }
 
+void ClearOpenGLEntryPoints()
+{
+	if ( gGL )
+	{
+		gGL->ClearEntryPoints();
+	}
+}
 COpenGLEntryPoints *ToGLConnectLibraries( CreateInterfaceFn factory )
 {
 	ConnectTier1Libraries( &factory, 1 );
@@ -167,12 +168,10 @@ COpenGLEntryPoints *ToGLConnectLibraries( CreateInterfaceFn factory )
 	// NOTE! : Overbright is 1.0 so that Hammer will work properly with the white bumped and unbumped lightmaps.
 	MathLib_Init( 2.2f, 2.2f, 0.0f, 2.0f );
 
-	#if OSX
+	#if defined( USE_SDL )
+		g_pLauncherMgr = (ILauncherMgr *)factory( SDLMGR_INTERFACE_VERSION, NULL );		
+	#elif defined( OSX )
 		g_pLauncherMgr = (ILauncherMgr *)factory( COCOAMGR_INTERFACE_VERSION, NULL );
-	#elif defined(LINUX)
-		g_pLauncherMgr = (ILauncherMgr *)factory( LINUXMGR_INTERFACE_VERSION, NULL );		
-	#elif defined(_WIN32) && defined( DX_TO_GL_ABSTRACTION )
-		g_pLauncherMgr = (ILauncherMgr *)factory( WINMGR_INTERFACE_VERSION, NULL );		
 	#endif
 
 	return gGL;
@@ -185,12 +184,16 @@ void ToGLDisconnectLibraries()
 	DisconnectTier1Libraries();
 }
 
+#if defined(OSX) && !defined(APIENTRY)
+#define APIENTRY
+#endif
+
 #define GLVERNUM(Major, Minor, Patch) (((Major) * 100000) + ((Minor) * 1000) + (Patch))
 
-static void GetOpenGLVersion(const char *libname, int *major, int *minor, int *patch)
+static void GetOpenGLVersion( const char *libname, int *major, int *minor, int *patch)
 {
 	*major = *minor = *patch = 0;
-	static CDynamicFunctionOpenGL< true, const GLubyte *( APIENTRY *)(GLenum name), const GLubyte * > glGetString(libname, "glGetString");
+	static CDynamicFunctionOpenGL< true, const GLubyte *( APIENTRY *)(GLenum name), const GLubyte * > glGetString( libname, "glGetString");
 	if (glGetString)
 	{
 		const char *version = (const char *) glGetString(GL_VERSION);
@@ -265,8 +268,41 @@ static bool CheckOpenGLExtension_internal(const char *libname, const char *ext, 
 	while ((extensions) && (*extensions))
 	{
 		const char *ptr = strstr(extensions, ext);
+#if _WIN32
+		if (!ptr)
+		{
+			static CDynamicFunctionOpenGL< true, const char *( APIENTRY *)( ), const char * > wglGetExtensionsStringEXT(NULL, "wglGetExtensionsStringEXT");
+			if (wglGetExtensionsStringEXT) 
+			{
+				extensions = wglGetExtensionsStringEXT();
+				ptr = strstr(extensions, ext);
+			}
+
+			if (!ptr) 
+			{
+				return false;
+			}
+		}
+#elif defined (OSX)
 		if (!ptr)
 			return false;  // definitely not there.
+#else
+		if (!ptr)
+		{
+			static CDynamicFunctionOpenGL< true, Display *( APIENTRY *)( ), Display* > glXGetCurrentDisplay( NULL, "glXGetCurrentDisplay");
+			static CDynamicFunctionOpenGL< true, const char *( APIENTRY *)( Display*, int ), const char * > glXQueryExtensionsString( NULL, "glXQueryExtensionsString");
+			if (glXQueryExtensionsString && glXGetCurrentDisplay) 
+			{
+				extensions = glXQueryExtensionsString(glXGetCurrentDisplay(), 0);
+				ptr = strstr(extensions, ext);
+			}
+
+			if (!ptr) 
+			{
+				return false;
+			}
+		}
+#endif
 
 		// make sure this matches the entire string, and isn't a substring match of some other extension.
 		// if ( ( (string is at start of extension list) or (the char before the string is a space) ) and
@@ -291,7 +327,7 @@ static bool CheckOpenGLExtension(const char *libname, const char *ext, const int
 COpenGLEntryPoints::COpenGLEntryPoints(const char *libname)
 	: m_nTotalGLCycles(0)
 	, m_nTotalGLCalls(0)
-	, m_strLibName(libname)
+    , m_strLibName(libname)
 	, m_nOpenGLVersionMajor(GetOpenGLVersionMajor(m_strLibName))
 	, m_nOpenGLVersionMinor(GetOpenGLVersionMinor(m_strLibName))
 	, m_nOpenGLVersionPatch(GetOpenGLVersionPatch(m_strLibName))
@@ -304,19 +340,43 @@ COpenGLEntryPoints::COpenGLEntryPoints(const char *libname)
 #undef GL_FUNC
 #undef GL_EXT
 {
+	// Locally cache the copy of the GL device strings, to avoid needing to call these glGet's (which can be extremely slow) more than once.
+	const char *pszString = ( const char * )glGetString(GL_VENDOR);
+	m_pGLDriverStrings[cGLVendorString] = strdup( pszString ? pszString : "" );
+
+	m_nDriverProvider = cGLDriverProviderUnknown;
+	if ( V_stristr( m_pGLDriverStrings[cGLVendorString], "nvidia" ) )
+		m_nDriverProvider = cGLDriverProviderNVIDIA;
+	else if ( V_stristr( m_pGLDriverStrings[cGLVendorString], "amd" ) || V_stristr( m_pGLDriverStrings[cGLVendorString], "ati" ) )
+		m_nDriverProvider = cGLDriverProviderAMD;
+	else if ( V_stristr( m_pGLDriverStrings[cGLVendorString], "intel" ) )
+		m_nDriverProvider = cGLDriverProviderIntelOpenSource;
+	else if ( V_stristr( m_pGLDriverStrings[cGLVendorString], "apple" ) )
+		m_nDriverProvider = cGLDriverProviderApple;
+
+	pszString = ( const char * )glGetString(GL_RENDERER);
+	m_pGLDriverStrings[cGLRendererString] = strdup( pszString ? pszString : "" );
+
+	pszString = ( const char * )glGetString(GL_VERSION);
+	m_pGLDriverStrings[cGLVersionString] = strdup( pszString ? pszString : "" );
+
+	pszString = ( const char * )glGetString(GL_EXTENSIONS);
+	m_pGLDriverStrings[cGLExtensionsString] = strdup( pszString ? pszString : "" );
+
 	// !!! FIXME: Alfred says the original GL_APPLE_fence code only exists to
 	// !!! FIXME:  hint Apple's drivers and not because we rely on the
 	// !!! FIXME:  functionality. If so, just remove this check (and the
 	// !!! FIXME:  GL_NV_fence code entirely).
-	if ((m_bHave_OpenGL) && ((!m_bHave_GL_NV_fence) && (!m_bHave_GL_ARB_sync) && (!m_bHave_GL_APPLE_fence)))
-	{
-		fprintf(stderr, "You don't have GL_NV_fence, GL_ARB_sync, or GL_APPLE_fence, and we need one of those.\n");
-		m_bHave_OpenGL = false;
-	}
+ 	if ((m_bHave_OpenGL) && ((!m_bHave_GL_NV_fence) && (!m_bHave_GL_ARB_sync) && (!m_bHave_GL_APPLE_fence)))
+ 	{
+ 		Error( "Required OpenGL extension \"GL_NV_fence\", \"GL_ARB_sync\", or \"GL_APPLE_fence\" is not supported. Please upgrade your OpenGL driver." );
+ 	}
 
 	// same extension, different name.
 	if (m_bHave_GL_EXT_vertex_array_bgra || m_bHave_GL_ARB_vertex_array_bgra)
+	{
 		m_bHave_GL_EXT_vertex_array_bgra = m_bHave_GL_ARB_vertex_array_bgra = true;
+	}
 
 	// GL_ARB_framebuffer_object is a superset of GL_EXT_framebuffer_object,
 	//  (etc) but if you don't call in through the ARB entry points, you won't
@@ -355,8 +415,81 @@ COpenGLEntryPoints::COpenGLEntryPoints(const char *libname)
 #undef GL_EXT
 #endif
 
+#ifdef OSX
+    m_bHave_GL_NV_bindless_texture = false;
+    m_bHave_GL_AMD_pinned_memory = false;
+#else
+	if ( ( m_bHave_GL_NV_bindless_texture ) && ( !CommandLine()->CheckParm( "-gl_nv_bindless_texturing" ) ) )
+	{
+		m_bHave_GL_NV_bindless_texture = false;
+		glGetTextureHandleNV.Force( NULL );
+		glGetTextureSamplerHandleNV.Force( NULL );
+		glMakeTextureHandleResidentNV.Force( NULL );
+		glMakeTextureHandleNonResidentNV.Force( NULL );
+		glUniformHandleui64NV.Force( NULL );
+		glUniformHandleui64vNV.Force( NULL );
+		glProgramUniformHandleui64NV.Force( NULL );
+		glProgramUniformHandleui64vNV.Force( NULL );
+		glIsTextureHandleResidentNV.Force( NULL );
+	}
+
+	if ( ( m_bHave_GL_AMD_pinned_memory ) && ( !CommandLine()->CheckParm( "-gl_amd_pinned_memory" ) ) )
+	{
+		m_bHave_GL_AMD_pinned_memory = false;
+	}
+#endif
+
+	if ( ( m_bHave_GL_ARB_buffer_storage ) && ( CommandLine()->CheckParm( "-gl_disable_arb_buffer_storage" ) ) )
+	{
+		m_bHave_GL_ARB_buffer_storage = false;
+	}
+
+	char buf[256];
+	V_snprintf(buf, sizeof( buf ), "GL_NV_bindless_texture: %s\n", m_bHave_GL_NV_bindless_texture ? "ENABLED" : "DISABLED" );
+	Plat_DebugString( buf );
+
+	V_snprintf(buf, sizeof( buf ), "GL_AMD_pinned_memory: %s\n", m_bHave_GL_AMD_pinned_memory ? "ENABLED" : "DISABLED" );
+	Plat_DebugString( buf );
+
+	V_snprintf( buf, sizeof(buf), "GL_ARB_buffer_storage: %s\n", m_bHave_GL_ARB_buffer_storage ? "AVAILABLE" : "NOT AVAILABLE" );
+	Plat_DebugString( buf );
+
+	V_snprintf(buf, sizeof( buf ), "GL_EXT_texture_sRGB_decode: %s\n", m_bHave_GL_EXT_texture_sRGB_decode ? "AVAILABLE" : "NOT AVAILABLE" );
+	Plat_DebugString( buf );
+
+	bool bGLCanDecodeS3TCTextures = m_bHave_GL_EXT_texture_compression_s3tc || ( m_bHave_GL_EXT_texture_compression_dxt1 && m_bHave_GL_ANGLE_texture_compression_dxt3 && m_bHave_GL_ANGLE_texture_compression_dxt5 );
+	if ( !bGLCanDecodeS3TCTextures )
+	{
+		Error( "This application requires either the GL_EXT_texture_compression_s3tc or the GL_EXT_texture_compression_dxt1 + GL_ANGLE_texture_compression_dxt3 + GL_ANGLE_texture_compression_dxt5 OpenGL extensions. Please install S3TC texture support.\n" );
+	}
+
+#ifndef OSX
+	if ( !m_bHave_GL_EXT_texture_sRGB_decode )
+ 	{
+ 		Error( "Required OpenGL extension \"GL_EXT_texture_sRGB_decode\" is not supported. Please update your OpenGL driver.\n" );
+ 	}
+#endif
 }
 
+COpenGLEntryPoints::~COpenGLEntryPoints()
+{
+	for ( uint i = 0; i < cGLTotalDriverProviders; ++i )
+	{
+		free( m_pGLDriverStrings[i] );
+		m_pGLDriverStrings[i] = NULL;
+	}
+}
+
+void COpenGLEntryPoints::ClearEntryPoints()
+{
+	#define GL_EXT(x,glmajor,glminor)
+	#define GL_FUNC(ext,req,ret,fn,arg,call) fn.Force( NULL );
+	#define GL_FUNC_VOID(ext,req,fn,arg,call) fn.Force( NULL );
+	#include "togl/glfuncs.inl"
+	#undef GL_FUNC_VOID
+	#undef GL_FUNC
+	#undef GL_EXT
+}
 // Turn off memdbg macros (turned on up top) since this is included like a header
 #include "tier0/memdbgoff.h"
 

@@ -6,9 +6,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $sourceRoot = Split-Path $PSScriptRoot -Parent
-if (@($Targets | Where-Object { $_ -in @('inputsystem', 'launcher') }).Count -and
-    !(Test-Path (Join-Path $sourceRoot 'lib\public\x64\steam_api.lib'))) {
-    throw 'Prepare the local Steam API dependency first with devtools/setup_steam_api_win64.ps1 -SteamApi <path to steam_api64.dll>.'
+$steamTargets = @('inputsystem', 'launcher', 'engine', 'matchmaking', 'server', 'client')
+if (@($Targets | Where-Object { $_ -in $steamTargets }).Count) {
+    $runtime = Join-Path $sourceRoot '..\game\bin\x64\steam_api64.dll'
+    if (!(Test-Path -LiteralPath $runtime) -or !(Test-Path (Join-Path $sourceRoot 'lib\public\x64\steam_api.lib'))) {
+        throw 'Prepare Steamworks SDK 1.53a with devtools/setup_steam_api_win64.ps1 -SteamApi <path to steam_api64.dll>.'
+    }
+    & (Join-Path $PSScriptRoot 'setup_steam_api_win64.ps1') -SteamApi $runtime -ValidateOnly
 }
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vsRoot = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath

@@ -485,13 +485,27 @@ bool CreateDefaultVideoKeyValues( VidMatConfigData_t &configData )
 	configData.pConfigKeys->SetFloat( "setting.mat_monitorgamma", 2.2f );
 	configData.pConfigKeys->SetInt( "setting.mat_queue_mode", -1 );
 
+	// Smarter default video settings (2021-02-18 parity): modern non-Intel GPUs
+	// default to high settings rather than legacy 800x600 low.
+	if ( configData.nVendorID == 0x8086 ) // Intel
+	{
+		configData.pConfigKeys->SetInt( "setting.mat_forceaniso", 1 );
+		configData.pConfigKeys->SetInt( "setting.gpu_level", 0 );
+	}
+	else
+	{
+		configData.pConfigKeys->SetInt( "setting.mat_forceaniso", 16 );
+		configData.pConfigKeys->SetInt( "setting.gpu_level", 3 );
+		configData.pConfigKeys->SetInt( "setting.mat_antialias", 4 );
+	}
+
 	// Get the key value you data from the defined file.
 	if ( !ParseConfigKeys( configData ) )
 		return false;
 
-	// Set the default resolution based on the aspect ratio mode 
-	int nWidth = configData.pConfigKeys->GetInt( "setting.defaultres" );
-	int nHeight = configData.pConfigKeys->GetInt( "setting.defaultresheight" );
+	// Set the default resolution to the nearest fullscreen mode matching desktop resolution.
+	int nWidth = configData.nPhysicalScreenWidth;
+	int nHeight = configData.nPhysicalScreenHeight;
 	if ( GetNearestFullscreenResolution( nWidth, nHeight, configData ) )
 	{
 		configData.pConfigKeys->SetInt( "setting.defaultres", nWidth );
@@ -508,6 +522,9 @@ bool CreateDefaultVideoKeyValues( VidMatConfigData_t &configData )
 #if !defined( _GAMECONSOLE )
 bool VerifyDefaultVideoConfig( VidMatConfigData_t &configData )
 {
+	if ( CommandLine()->ParmValue( "-bench_settings", (const char *)NULL ) )
+		return true;
+
 	// Make sure the file exists to verify.
 	bool bFileExists = g_pFullFileSystem->FileExists( VIDEOCONFIG_DEFAULT_FILENAME, VIDEOCONFIG_PATHID );
 	if ( !bFileExists )
@@ -626,6 +643,9 @@ bool CopyDefaultVideoToCurrentVideoConfig( const char *pszDefaultFileName, const
 #if !defined( _GAMECONSOLE )
 bool CreateDefaultVideoConfig( VidMatConfigData_t &configData )
 {
+	if ( CommandLine()->ParmValue( "-bench_settings", (const char *)NULL ) )
+		return true;
+
 	// Create the default video keys.
 	if ( !CreateDefaultVideoKeyValues( configData ) )
 		return false;
@@ -663,6 +683,14 @@ bool RecommendedVideoConfig( VidMatConfigData_t &configData )
 		VerifyDefaultVideoConfig( configData );
 	}
 
+	const char *pszBenchSettings = CommandLine()->ParmValue( "-bench_settings", (const char *)NULL );
+	if ( pszBenchSettings )
+	{
+		char szBenchConfigFile[256];
+		V_snprintf( szBenchConfigFile, sizeof( szBenchConfigFile ), "cfg/video_bench_%s.txt", pszBenchSettings );
+		return configData.pConfigKeys->LoadFromFile( g_pFullFileSystem, szBenchConfigFile, VIDEOCONFIG_PATHID );
+	}
+
 	// Parse current video file.
 	if ( !configData.pConfigKeys->LoadFromFile( g_pFullFileSystem, VIDEOCONFIG_FILENAME, VIDEOCONFIG_PATHID ) )
 		return false;
@@ -698,6 +726,9 @@ bool RecommendedConfig( VidMatConfigData_t &configData )
 #if !defined( _GAMECONSOLE )
 bool ResetVideoConfigToDefaults( KeyValues *pConfigKeys )
 {
+	if ( CommandLine()->ParmValue( "-bench_settings", (const char *)NULL ) )
+		return true;
+
 	// Copy the defaults settings into the current = Reset.
 	if ( !CopyDefaultVideoToCurrentVideoConfig( VIDEOCONFIG_DEFAULT_FILENAME, VIDEOCONFIG_FILENAME ) )
 		return false;
@@ -718,6 +749,9 @@ bool ResetVideoConfigToDefaults( KeyValues *pConfigKeys )
 #if !defined( _GAMECONSOLE )
 bool UpdateCurrentVideoConfig( int nWidth, int nHeight, int nAspectRatioMode, bool bFullscreen, bool bNoWindow )
 {
+	if ( CommandLine()->ParmValue( "-bench_settings", (const char *)NULL ) )
+		return true;
+
 	// Create and Init the video config block.
 	KeyValues *pVideoConfigKeys = new KeyValues( "VideoConfig" );
 	if ( !pVideoConfigKeys )
@@ -849,6 +883,14 @@ bool ReadCurrentVideoConfig( KeyValues *pConfigKeys, bool bDefault )
 {
 	if ( !pConfigKeys )
 		return false;
+
+	const char *pszBenchSettings = CommandLine()->ParmValue( "-bench_settings", (const char *)NULL );
+	if ( pszBenchSettings )
+	{
+		char szBenchConfigFile[256];
+		V_snprintf( szBenchConfigFile, sizeof( szBenchConfigFile ), "cfg/video_bench_%s.txt", pszBenchSettings );
+		return pConfigKeys->LoadFromFile( g_pFullFileSystem, szBenchConfigFile, VIDEOCONFIG_PATHID );
+	}
 
 	if ( !bDefault )
 	{

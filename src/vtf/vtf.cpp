@@ -1061,18 +1061,15 @@ bool CVTFTexture::Unserialize( CUtlBuffer &buf, bool bHeaderOnly, int nSkipMipLe
 	}
 	m_LowResImageFormat = header.lowResImageFormat;
 
-	// Keep the allocated memory chunks of data
-	if ( int( header.numResources ) < m_arrResourcesData.Count() )
+	// SetCount reconstructs every section, even when the count is unchanged.
+	// Retain the buffers separately until a new resource actually needs data.
+	for ( int i = 0; i < m_arrResourcesData.Count(); ++i )
 	{
-		m_arrResourcesData_ForReuse.EnsureCapacity( m_arrResourcesData_ForReuse.Count() + m_arrResourcesData.Count() - header.numResources );
-		for ( ResourceMemorySection const *pRms = &m_arrResourcesData[ header.numResources ],
-			*pRmsEnd = m_arrResourcesData.Base() + m_arrResourcesData.Count(); pRms < pRmsEnd; ++ pRms )
+		ResourceMemorySection &section = m_arrResourcesData[i];
+		if ( section.m_pData )
 		{
-			if ( pRms->m_pData )
-			{
-				int idxReuse = m_arrResourcesData_ForReuse.AddToTail( *pRms );
-				m_arrResourcesData_ForReuse[ idxReuse ].m_nDataLength = 0; // Data for reuse shouldn't have length set
-			}
+			section.m_nDataLength = 0;
+			m_arrResourcesData_ForReuse.AddToTail( section );
 		}
 	}
 	m_arrResourcesData.SetCount( header.numResources );
@@ -1174,6 +1171,11 @@ bool CVTFTexture::LoadNewResources( CUtlBuffer &buf )
 
 			default:
 				buf.SeekGet( CUtlBuffer::SEEK_HEAD, rei.resData );
+				if ( !rms.m_pData && m_arrResourcesData_ForReuse.Count() )
+				{
+					rms = m_arrResourcesData_ForReuse.Tail();
+					m_arrResourcesData_ForReuse.RemoveMultipleFromTail( 1 );
+				}
 				if ( !rms.LoadData( buf, m_Swap ) )
 					return false;
 			}

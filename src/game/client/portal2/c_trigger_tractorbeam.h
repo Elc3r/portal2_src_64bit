@@ -8,6 +8,7 @@
 
 
 #include "c_baseprojectedentity.h"
+#include "materialsystem/materialsystemutil.h"
 #include "vphysics_interface.h"
 #include "c_triggers.h"
 #include "particle_parse.h"
@@ -102,6 +103,7 @@ public:
 protected:
 	
 	void CreateParticles( void );
+	void InitMaterials();
 
 	void DrawColumn( IMaterial *pMaterial, const Vector &vecStart, const Vector &vDir, float flLength, const Vector &vecXAxis, const Vector &vecYAxis, float flRadius, float flAlpha, bool bPinchIn, bool bPinchOut, float flTextureOffset );
 	void DrawColumnSegment( CMeshBuilder &meshBuilder, Vector &vecStart, const Vector &vDir, float flLength, const Vector &vecXAxis, const Vector &vecYAxis, float flRadius, float flAlpha, float flTextureOffset, int vertexFormat );
@@ -115,9 +117,9 @@ protected:
 	bool		m_bToPortal;
 	bool		m_bDisablePlayerMove;
 
-	IMaterial	*m_pMaterial1;
-	IMaterial	*m_pMaterial2;
-	IMaterial	*m_pMaterial3;
+	CMaterialReference m_pMaterial1;
+	CMaterialReference m_pMaterial2;
+	CMaterialReference m_pMaterial3;
 	bool		m_bRecreateParticles;
 
 	CHandle<C_ProjectedTractorBeamEntity>	m_hProxyEntity;

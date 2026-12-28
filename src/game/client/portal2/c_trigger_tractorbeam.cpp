@@ -133,21 +133,7 @@ void C_Trigger_TractorBeam::Spawn( void )
 {
 	BaseClass::Spawn();
 	
-	if ( m_pMaterial1 == NULL )
-	{
-		m_pMaterial1 = materials->FindMaterial( "effects/tractor_beam", NULL, false );
-	}
-
-	if ( m_pMaterial2 == NULL )
-	{
-		m_pMaterial2 = materials->FindMaterial( "effects/tractor_beam2", NULL, false );
-	}
-
-	if ( m_pMaterial3 == NULL )
-	{
-		m_pMaterial3 = materials->FindMaterial( "effects/tractor_beam3", NULL, false );
-	}
-
+	InitMaterials();
 	SetNextClientThink( CLIENT_THINK_ALWAYS );
 }
 
@@ -514,6 +500,9 @@ void C_Trigger_TractorBeam::DrawColumn( IMaterial *pMaterial,
 										const Vector &vecXAxis, const Vector &vecYAxis,
 										float flRadius, float flAlpha, bool bPinchIn, bool bPinchOut, float flTextureOffset )
 {
+	if ( !pMaterial )
+		return;
+
 	CMatRenderContextPtr pRenderContext( materials );
 	pRenderContext->Bind( pMaterial, GetClientRenderable() );
 	int vertexFormat = pMaterial->GetVertexFormat();
@@ -680,9 +669,14 @@ void C_Trigger_TractorBeam::RestoreToToolRecordedState( KeyValues *pKV )
 
 	SetSize( -Vector( 16384.0f, 16384.0f, 16384.0f ), Vector( 16384.0f, 16384.0f, 16384.0f ) );
 
-	m_pMaterial1 = materials->FindMaterial( "effects/tractor_beam", NULL, false );
-	m_pMaterial2 = materials->FindMaterial( "effects/tractor_beam2", NULL, false );
-	m_pMaterial3 = materials->FindMaterial( "effects/tractor_beam3", NULL, false );
+	InitMaterials();
+}
+
+void C_Trigger_TractorBeam::InitMaterials()
+{
+	m_pMaterial1.Init( "effects/tractor_beam", TEXTURE_GROUP_CLIENT_EFFECTS, false );
+	m_pMaterial2.Init( "effects/tractor_beam2", TEXTURE_GROUP_CLIENT_EFFECTS, false );
+	m_pMaterial3.Init( "effects/tractor_beam3", TEXTURE_GROUP_CLIENT_EFFECTS, false );
 }
 
 class C_Trigger_TractorBeam_NonConformantDataHandler : public CIFM_EntityKeyValuesHandler_RecreateEntities

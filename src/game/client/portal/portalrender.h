@@ -167,6 +167,7 @@ public:
 	// Inherited from IGameSystem
 	virtual void LevelInitPreEntity();
 	virtual void LevelShutdownPreEntity();
+	virtual void LevelShutdownPostEntity();
 
 	// Are we currently rendering a portal?
 	bool IsRenderingPortal() const;

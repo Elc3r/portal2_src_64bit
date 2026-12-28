@@ -347,6 +347,8 @@ void CViewRender::LevelShutdown( void )
 //-----------------------------------------------------------------------------
 void CViewRender::Shutdown( void )
 {
+	extern CMaterialReference g_material_WriteZ;
+	g_material_WriteZ.Shutdown();
 
 	m_TranslucentSingleColor.Shutdown();
 	m_ModulateSingleColor.Shutdown();

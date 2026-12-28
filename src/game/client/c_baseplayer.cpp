@@ -3045,40 +3045,16 @@ CrossPlayPlatform_t C_BasePlayer::GetCrossPlayPlatform( void ) const
 
 bool C_BasePlayer::ShouldRegenerateOriginFromCellBits() const
 {
-	// Don't use cell bits for local players
-	if ( 
 #ifdef PORTAL2
-		// HACK: In Portal 2, when we start recording a demo, the player is removed and recreated.
-		//		 There's a brief window where there is no local player and the non-local data table
-		//		 is sent across for the newly created player, containing the cell origin. This is
-		//		 incorrectly interpreted and copied to the network origin. The new network origin
-		//		 is copied to the local origin, which, among other things, screws up the player's eye
-		//		 position until she moves enough for a network update to fix her position. During this
-		//		 brief time, if we correctly regenerate the origin from the cell bits we received, it
-		//		 prevents this problem. At this point, changing the portal player's network tables
-		//		 could have a significant impact on perf and require a PS3 fix to maintain crossplay
-		//		 compatibility, so this is less risky.
-		//		 - Ted Rivera (2/25/2011)
-		( C_BasePlayer::HasAnyLocalPlayer() ||
-			( !engine->IsPlayingDemo() &&		
-			  !engine->IsRecordingDemo() &&		
-			  !engine->IsPlayingTimeDemo() ) ) &&	
-#endif
-		 (IsLocalPlayer( this ) ||
-		  (!g_pGameRules->IsMultiplayer()) ) ) //SP load fails the IsLocalPlayer() test while creating the player. Resulting in a bad origin until you move
-	{
+	// Both Portal player tables send full origins, including during demo recording.
+	return false;
+#else
+	// Single-player loads can create the player before IsLocalPlayer is true.
+	if ( IsLocalPlayer( this ) || !g_pGameRules->IsMultiplayer() )
 		return false;
-	}
-
-	/*if ( g_pGameRules->IsMultiplayer() &&
-		(GetCreationTick() == gpGlobals->tickcount) &&
-		!C_BasePlayer::HasAnyLocalPlayer() &&
-		(engine->GetLocalPlayer() == index) )
-	{
-		return false;
-	}*/
 
 	return BaseClass::ShouldRegenerateOriginFromCellBits();
+#endif
 }
 
 //-----------------------------------------------------------------------------

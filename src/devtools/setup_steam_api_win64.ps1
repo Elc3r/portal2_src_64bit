@@ -1,4 +1,7 @@
-param([Parameter(Mandatory = $true)][string]$SteamApi)
+param(
+    [Parameter(Mandatory = $true)][string]$SteamApi,
+    [switch]$ValidateOnly
+)
 $ErrorActionPreference = 'Stop'
 $sourceRoot = Split-Path $PSScriptRoot -Parent
 $dll = Get-Item -LiteralPath $SteamApi
@@ -16,9 +19,13 @@ if ($LASTEXITCODE) { throw 'Cannot inspect Steam API exports.' }
 $names = @($exports | ForEach-Object {
     if ($_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\S+)') { $Matches[1] }
 })
-foreach ($required in @('SteamAPI_Init', 'SteamAPI_RunCallbacks', 'SteamAPI_GetSteamInstallPath', 'SteamClient')) {
-    if ($required -notin $names) { throw "Steam API lacks legacy export: $required" }
+$required = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'steamworks_exports.txt'))
+$required += 'SteamAPI_Init', 'SteamAPI_GetSteamInstallPath', 'SteamClient'
+$missing = @($required | Where-Object { $_ -cnotin $names })
+if ($missing.Count) {
+    throw "Incompatible steam_api64.dll (missing $($missing -join ', ')). Run setup_steam_api_win64.ps1 -SteamApi with redistributable_bin\win64\steam_api64.dll from Steamworks SDK 1.53a."
 }
+if ($ValidateOnly) { return }
 $buildRoot = Join-Path $sourceRoot 'build\win64'
 $libRoot = Join-Path $sourceRoot 'lib\public\x64'
 $runtimeRoot = Join-Path $sourceRoot '..\game\bin\x64'
@@ -27,5 +34,8 @@ $definition = Join-Path $buildRoot 'steam_api.def'
 @('LIBRARY steam_api64.dll', 'EXPORTS') + $names | Set-Content -Encoding ASCII $definition
 & (Join-Path $toolRoot 'lib.exe') /nologo /machine:x64 "/def:$definition" "/out:$(Join-Path $libRoot 'steam_api.lib')"
 if ($LASTEXITCODE) { throw 'Steam API import library generation failed.' }
-Copy-Item -LiteralPath $dll.FullName -Destination (Join-Path $runtimeRoot 'steam_api64.dll') -Force
-Write-Host "Prepared local Steam API from $($dll.FullName). Runtime interface compatibility still requires testing."
+$destination = Join-Path $runtimeRoot 'steam_api64.dll'
+if ($dll.FullName -ne [IO.Path]::GetFullPath($destination)) {
+    Copy-Item -LiteralPath $dll.FullName -Destination $destination -Force
+}
+Write-Host "Prepared local Steam API from $($dll.FullName)."

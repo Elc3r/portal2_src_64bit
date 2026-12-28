@@ -2372,8 +2372,6 @@ bool SV_ActivateServer()
 	Steam3Server().SendUpdatedServerDetails();
 	if ( IsUsingMasterLegacyMode() )
 		g_pMaster->Heartbeat_Legacy_f();
-	else
-		Steam3Server().SteamGameServer()->ForceHeartbeat();
 
 	COM_TimestampedLog( "SV_ActivateServer(finished)" );
 
@@ -2506,7 +2504,6 @@ This is called at the start of each level
 bool CGameServer::SpawnServer( char *mapname, char *startspot )
 {
 	int		i;
-	char	szDllName[MAX_QPATH];
 
 	Assert( serverGameClients );
 
@@ -2730,11 +2727,7 @@ bool CGameServer::SpawnServer( char *mapname, char *startspot )
 #endif
 
 		// DLL CRC check.
-#if defined( _WIN64 )
-		Q_snprintf( szDllName, sizeof( szDllName ), "bin\\x64\\client.dll" );
-#else
-		Q_snprintf( szDllName, sizeof( szDllName ), "bin\\client.dll" );
-#endif
+		char szDllName[] = CLIENT_DLL_CRC_PATH;
 		Q_FixSlashes( szDllName );
 		if ( !CRC_File( &clientDllCRC, szDllName ) )
 		{

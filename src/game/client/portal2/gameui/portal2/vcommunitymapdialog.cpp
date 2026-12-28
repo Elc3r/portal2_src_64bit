@@ -984,6 +984,7 @@ CommunityMapDialog::~CommunityMapDialog()
 	// Kill the author avatar
 	if ( m_pAuthorAvatarImage )
 	{
+		m_pAuthorAvatarImage->SetImage( (vgui::IImage *)NULL );
 		if ( m_ulCurrentAvatarPlayerID != 0 )
 		{
 			BaseModUI::CUIGameData::Get()->AccessAvatarImage( m_ulCurrentAvatarPlayerID, BaseModUI::CUIGameData::kAvatarImageRelease );
@@ -1534,9 +1535,15 @@ static int __cdecl CommunityMapListSortFunc( vgui::Panel* const *a, vgui::Panel*
 
 	// Tie-break on our index if the times are equal
 	if ( pfA->GetTimeSubscribed() == pfB->GetTimeSubscribed() )
-		return ( pfA->GetCommunityMapIndex() - pfB->GetCommunityMapIndex() );
+	{
+		if ( pfA->GetCommunityMapIndex() < pfB->GetCommunityMapIndex() )
+			return -1;
+		if ( pfA->GetCommunityMapIndex() > pfB->GetCommunityMapIndex() )
+			return 1;
+		return 0;
+	}
 
-	return ( pfA->GetTimeSubscribed() - pfB->GetTimeSubscribed() );
+	return ( pfA->GetTimeSubscribed() < pfB->GetTimeSubscribed() ) ? -1 : 1;
 }
 
 //-----------------------------------------------------------------------------
@@ -1549,9 +1556,15 @@ static int __cdecl QueueHistoryListSortFunc( vgui::Panel* const *a, vgui::Panel*
 
 	// Tie-break on our index if the times are equal
 	if ( pfA->GetTimeLastPlayed() == pfB->GetTimeLastPlayed() )
-		return ( pfA->GetCommunityMapIndex() - pfB->GetCommunityMapIndex() );
+	{
+		if ( pfA->GetCommunityMapIndex() < pfB->GetCommunityMapIndex() )
+			return -1;
+		if ( pfA->GetCommunityMapIndex() > pfB->GetCommunityMapIndex() )
+			return 1;
+		return 0;
+	}
 
-	return ( pfB->GetTimeLastPlayed() - pfA->GetTimeLastPlayed() );
+	return ( pfB->GetTimeLastPlayed() < pfA->GetTimeLastPlayed() ) ? -1 : 1;
 }
 
 //-----------------------------------------------------------------------------
@@ -2955,6 +2968,7 @@ void CommunityMapDialog::UpdateAvatarImage( uint64 ulSteamID )
 	}
 	else
 	{
+		m_pAuthorAvatarImage->SetImage( (vgui::IImage *)NULL );
 		m_flAvatarRetryTime = gpGlobals->curtime + 1.0f;
 		m_pAvatarSpinner->SetVisible( true );
 	}

@@ -170,35 +170,12 @@ void GenerateSawtoothEffect( RumbleWaveform_t *pWaveform, const WaveGenParams_t 
 //---------------------------------------------------------
 void GenerateSquareWaveEffect( RumbleWaveform_t *pWaveform, const WaveGenParams_t &params )
 {
-	int i = 0;
-	int j;
-
-	int steps = ((float)NUM_WAVE_SAMPLES) / (params.cycles*2.0f);
-
-	while( i < NUM_WAVE_SAMPLES )
+	// A half-cycle need not divide the buffer evenly (e.g. 6 cycles in 30 samples).
+	const int steps = MAX( 1, (int)( NUM_WAVE_SAMPLES / ( params.cycles * 2.0f ) ) );
+	float *samples = params.leftChannel ? pWaveform->amplitude_left : pWaveform->amplitude_right;
+	for ( int i = 0; i < NUM_WAVE_SAMPLES; ++i )
 	{
-		for( j = 0 ; j < steps ; j++ )
-		{
-			if( params.leftChannel )
-			{
-				pWaveform->amplitude_left[i++] = params.minAmplitude;
-			}
-			else
-			{
-				pWaveform->amplitude_right[i++] = params.minAmplitude;
-			}
-		}
-		for( j = 0 ; j < steps ; j++ )
-		{
-			if( params.leftChannel )
-			{
-				pWaveform->amplitude_left[i++] = params.maxAmplitude;
-			}
-			else
-			{
-				pWaveform->amplitude_right[i++] = params.maxAmplitude;
-			}
-		}
+		samples[i] = ( i / steps ) % 2 ? params.maxAmplitude : params.minAmplitude;
 	}
 }
 
@@ -540,6 +517,9 @@ void CRumbleEffects::SetOutputEnabled( bool bEnable )
 //---------------------------------------------------------
 void CRumbleEffects::StartEffect( int userID, unsigned char effectIndex, unsigned char rumbleData, unsigned char rumbleFlags )
 {
+	if ( effectIndex >= NUM_RUMBLE_EFFECTS )
+		return;
+
 	if( effectIndex == RUMBLE_STOP_ALL )
 	{
 		StopAllEffects( userID );
@@ -611,11 +591,11 @@ void CRumbleEffects::StartEffect( int userID, unsigned char effectIndex, unsigne
 		{
 			pChannel->scale = 1.0f;
 		}
-	}
 
-	if( (rumbleFlags & RUMBLE_FLAG_RANDOM_AMPLITUDE) )
-	{
-		pChannel->scale = random->RandomFloat( 0.1f, 1.0f );
+		if ( rumbleFlags & RUMBLE_FLAG_RANDOM_AMPLITUDE )
+		{
+			pChannel->scale = random->RandomFloat( 0.1f, 1.0f );
+		}
 	}
 }
 
@@ -652,13 +632,14 @@ void CRumbleEffects::ComputeAmplitudes( RumbleChannel_t *pChannel, float curtime
 	// How long has this waveform been playing?
 	float elapsed = curtime - pChannel->starttime;
 	
-	if( elapsed >= (NUM_WAVE_SAMPLES/10) )
+	// A level change or a restored save can move the simulation clock back.
+	if ( !( elapsed >= 0.0f ) || elapsed >= NUM_WAVE_SAMPLES / 10.0f )
 	{
 		if( (pChannel->rumbleFlags & RUMBLE_FLAG_LOOP) )
 		{
 			// This effect loops. Just fixup the start time and recompute elapsed.
 			pChannel->starttime = curtime;
-			elapsed = curtime - pChannel->starttime;
+			elapsed = 0.0f;
 		}
 		else
 		{
@@ -678,7 +659,7 @@ void CRumbleEffects::ComputeAmplitudes( RumbleChannel_t *pChannel, float curtime
 	float fraction, left, right;
 	fraction = elapsed - seconds;
 
-	if( sample == m_Waveforms[pChannel->waveformIndex].numSamples )
+	if ( sample >= m_Waveforms[pChannel->waveformIndex].numSamples )
 	{
 		// This effect is done. Send zeroes to the mixer for this
 		// final frame and then turn the channel off. (Unless it loops!)
@@ -799,6 +780,9 @@ void CRumbleEffects::UpdateEffects( int userID, float curtime )
 //---------------------------------------------------------
 void StopAllRumbleEffects( int userID )
 {
+	if ( userID < 0 || userID >= MAX_SPLITSCREEN_PLAYERS )
+		return;
+
 	// Kill all rumble channels that have effects assigned to this userID,
 	// and stop the motors. 
 	g_RumbleEffects.StopAllEffects( userID );
@@ -810,6 +794,9 @@ void StopAllRumbleEffects( int userID )
 //---------------------------------------------------------
 void RumbleEffect( int userID, unsigned char effectIndex, unsigned char rumbleData, unsigned char rumbleFlags )
 {
+	if ( userID < 0 || userID >= MAX_SPLITSCREEN_PLAYERS )
+		return;
+
 	g_RumbleEffects.StartEffect( userID, effectIndex, rumbleData, rumbleFlags );	
 }
 
@@ -817,6 +804,9 @@ void RumbleEffect( int userID, unsigned char effectIndex, unsigned char rumbleDa
 //---------------------------------------------------------
 void UpdateRumbleEffects( int userID )
 {
+	if ( userID < 0 || userID >= MAX_SPLITSCREEN_PLAYERS )
+		return;
+
 	C_BasePlayer *player = C_BasePlayer::GetLocalPlayer( XBX_GetSlotByUserId( userID ) );
 
 	if( !player || !player->IsAlive() )
@@ -832,6 +822,9 @@ void UpdateRumbleEffects( int userID )
 //---------------------------------------------------------
 void UpdateScreenShakeRumble( int userID, float shake, float balance )
 {
+	if ( userID < 0 || userID >= MAX_SPLITSCREEN_PLAYERS )
+		return;
+
 	C_BasePlayer *player = C_BasePlayer::GetLocalPlayer( XBX_GetSlotByUserId( userID ) );
 
 	if( !player || !player->IsAlive() )

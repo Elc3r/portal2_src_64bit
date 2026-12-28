@@ -35,8 +35,6 @@
 
 #define PANEL_COMMENTARY_MODELVIEWER	"commentary_modelviewer"
 
-#define PANEL_SURVEY					"surveypanel"
-
 #ifdef PORTAL2
 #define PANEL_RADIAL_MENU "radialmenupanel"
 #endif // PORTAL2

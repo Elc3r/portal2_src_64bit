@@ -460,6 +460,7 @@ public:
 
 	// Initialize the particle system
 	bool Init( IParticleSystemQuery *pQuery, bool bAllowPrecache );
+	void Shutdown( void );
 
 	// methods to add builtin operators. If you don't call these at startup, you won't be able to sim or draw. These are done separately from Init, so that
 	// the server can omit the code needed for rendering/simulation, if desired.

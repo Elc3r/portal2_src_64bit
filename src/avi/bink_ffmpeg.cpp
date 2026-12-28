@@ -75,14 +75,14 @@ public:
             TEXTUREFLAGS_PROCEDURAL | TEXTUREFLAGS_SINGLECOPY | TEXTUREFLAGS_NOLOD | TEXTUREFLAGS_EIGHTBITALPHA);
         if (!texture || texture->IsError()) return false;
         texture->SetTextureRegenerator(this);
-        KeyValues *keys = new KeyValues("UnlitGeneric");
+        // FFmpeg already supplies display-encoded RGB. Like the Bik shader,
+        // copy it without applying scene exposure or another sRGB conversion.
+        // World-space VGUI panels still need the model/view/projection transform.
+        KeyValues *keys = new KeyValues("screenspace_general");
         keys->SetString("$basetexture", texture->GetName());
-        keys->SetInt("$nofog", 1);
-        keys->SetInt("$ignorez", 1);
-        // FFmpeg outputs display-encoded RGB, as the original Bik shader does.
-        // Keep both sampling and output in that space: an sRGB write alone
-        // applies gamma a second time and washes out the movie's black levels.
-        keys->SetInt("$gammacolorread", 1);
+        keys->SetString("$pixshader", "copy_fp_rt_ps20");
+        keys->SetInt("$vertextransform", 1);
+        keys->SetInt("$linearread_basetexture", 1);
         keys->SetInt("$linearwrite", 1);
         material.Init(name, keys);
         if (!material || material->IsErrorMaterial()) return false;

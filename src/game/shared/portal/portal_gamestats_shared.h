@@ -161,6 +161,22 @@ public:
 	void PrintGamestatMemoryUsage( void );
 
 protected:
+	// Only submitted records pass to the stat table and are deleted by Clear().
+	// Disabled categories still own the events collected during this map.
+	template <typename T>
+	void SubmitMapStats( CUtlVector<T *> &records, bool bEnabled )
+	{
+		if ( !bEnabled )
+		{
+			records.PurgeAndDeleteElements();
+			return;
+		}
+
+		for ( int i = 0; i < records.Count(); ++i )
+			SubmitStat( records[i] );
+		records.Purge();
+	}
+
 	//=============================================================================
 	//
 	// Used as a base interface to store a list of all templatized stat containers

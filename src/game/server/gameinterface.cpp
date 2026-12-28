@@ -937,6 +937,7 @@ void CServerGameDLL::DLLShutdown( void )
 	}
 	g_TextStatsMgr.WriteFile( filesystem );
 
+	g_pParticleSystemMgr->Shutdown();
 	IGameSystem::ShutdownAllSystems();
 
 #ifdef SERVER_USES_VGUI
@@ -1122,6 +1123,8 @@ CEG_NOINLINE bool CServerGameDLL::LevelInit( const char *pMapName, char const *p
 	VPROF("CServerGameDLL::LevelInit");
 	ResetWindspeed();
 	UpdateChapterRestrictions( pMapName );
+
+	ParseParticleEffectsMap( pMapName, false );
 
 	CEG_PROTECT_MEMBER_FUNCTION( CServerGameDLL_LevelInit );
 

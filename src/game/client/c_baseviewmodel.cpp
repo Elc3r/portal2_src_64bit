@@ -22,6 +22,9 @@
 #include "dlight.h"
 #include "clientalphaproperty.h"
 #include "iinput.h"
+#ifdef PORTAL2
+#include "portal/c_weapon_portalgun.h"
+#endif
 #if defined( REPLAY_ENABLED )
 #include "replaycamera.h"
 #endif
@@ -253,6 +256,16 @@ void C_BaseViewModel::ApplyBoneMatrixTransform( matrix3x4_t& transform )
 		// Transform back out of view space.
 		ConcatTransforms( viewMatrixInverse, temp, transform );
 	}
+}
+
+bool C_BaseViewModel::ShouldReceiveProjectedTextures( int flags )
+{
+#ifdef PORTAL2
+	return ( flags & SHADOW_FLAGS_FLASHLIGHT ) && dynamic_cast< C_WeaponPortalgun * >( GetOwningWeapon() )
+		&& BaseClass::ShouldReceiveProjectedTextures( flags );
+#else
+	return false;
+#endif
 }
 
 //-----------------------------------------------------------------------------

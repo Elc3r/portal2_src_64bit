@@ -661,6 +661,7 @@ namespace BaseModUI
 		float							m_flQueueHistoryBaselineRequestTime;// Time that the baseline was requested from the GC
 		bool							m_bReceivedQueueHistoryBaseline;	// Whether or not we've heard back successfully from Steam on our queue history entries
 		int								m_nTotalQueueHistoryEntriesLoaded;	// Number of queue history entries we've received from the Steam server. This may not be the total number available, meaning we need to requery.
+		int								m_nTotalQueueHistoryEntriesOffset;	// Starting offset into Steam's history results so we load the most recent cm_max_history_chambers entries.
 		bool							m_bQueueHistoryReady;
 		
 		// 

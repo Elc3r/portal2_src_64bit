@@ -140,6 +140,12 @@ void CPortal2EconUI::ApplySchemeSettings( vgui::IScheme *pScheme )
 	m_pItemManagementLabel = dynamic_cast<CExLabel*>( FindChildByName( "ItemManagementLabel" ) );
 	m_pEnrichmentImage = dynamic_cast<vgui::ImagePanel*>( FindChildByName( "EnrichmentImage" ) );
 
+	if ( vgui::Panel *pTradingButton = FindChildByName( "TradingButton" ) )
+	{
+		pTradingButton->SetVisible( false );
+		pTradingButton->SetEnabled( false );
+	}
+
 	UpdateSubPanelVisibility();
 }
 
@@ -422,15 +428,7 @@ void CPortal2EconUI::OnCommand( const char *command )
 	}
 	else if ( !Q_strnicmp( command, "trading", 7 ) )
 	{
-// 		if ( IsFreeTrialAccount() )
-// 		{
-// 			ShowMessageBox( "#TF_Trial_CannotTrade_Title",  "#TF_Trial_CannotTrade_Text", "#TF_OK" );
-//			return;
-// 		}
-
-		ShowMessageBox( "#P2Econ_TradingTitle",  "#P2Econ_TradingText", "#P2Econ_CLOSE" );
-
-		OpenTradingStartDialog();
+		// Obsolete "Trading Coming Soon" action removed (2021-02-18 parity).
 	}
 	else if ( !Q_strnicmp( command, "change", 6 ) )
 	{

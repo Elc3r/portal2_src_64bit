@@ -868,7 +868,7 @@ void CUIGameData::FinishPasswordUI( bool bOk )
 	}
 }
 
-IImage *CUIGameData::AccessAvatarImage( XUID playerID, UiAvatarImageAccessType_t eAccess, CGameUiAvatarImage::AvatarSize_t nAvatarSize /*= CGameUiAvatarImage::MEDIUM*/ )
+IImage *CUIGameData::AccessAvatarImage( XUID playerID, UiAvatarImageAccessType_t eAccess, CGameUiAvatarImage::AvatarSize_t nAvatarSize /*= CGameUiAvatarImage::LARGE*/ )
 {
 	if ( eAccess == kAvatarImageNull )
 		return NULL;
@@ -905,13 +905,11 @@ IImage *CUIGameData::AccessAvatarImage( XUID playerID, UiAvatarImageAccessType_t
 	{
 		// Locate an existing image
 		pImage = m_mapUserXuidToAvatar.Element( iIndex );
-		// make sure it is the requested size
-		if ( pImage && pImage->GetAvatarSize() != nAvatarSize )
+		// make sure it is the requested size (only on Request; never delete a live refcounted image)
+		if ( eAccess == kAvatarImageRequest && pImage && pImage->GetAvatarSize() != nAvatarSize )
 		{
 			if ( !pImage->SetAvatarXUID( playerID, nAvatarSize ) )
 			{
-				m_mapUserXuidToAvatar.Remove( playerID );
-				delete pImage;
 				return NULL;
 			}
 		}

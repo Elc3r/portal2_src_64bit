@@ -22,6 +22,9 @@
 #if defined( PORTAL2_PUZZLEMAKER )
 #include "matchmaking/imatchframework.h"
 #include "portal2_research_data_tracker.h"
+#if !defined( NO_STEAM )
+#include "ugc_utils.h"
+#endif
 #endif // PORTAL2_PUZZLEMAKER
 
 #ifdef DOTA_DLL
@@ -433,7 +436,10 @@ bool LoadLocalMapPlayOrder( void )
 	// Load our keyvalues from disk
 	KeyValues *pKV = new KeyValues( "MapPlayOrder" );
 	if ( pKV->LoadFromFile( g_pFullFileSystem, LOCAL_MAP_PLAY_ORDER_FILENAME, "MOD" ) == false )
+	{
+		pKV->deleteThis();
 		return false;
+	}
 
 	// Grab all of our subkeys (should all be maps)
 	for ( KeyValues *sub = pKV->GetFirstSubKey(); sub != NULL; sub = sub->GetNextKey() )
@@ -477,16 +483,14 @@ bool SaveLocalMapPlayOrder( void )
 		pKV->ElideSubKey( pNewKey ); // This strips the outer "map"{ } parent and leaves the sub-keys as peers to one another in the final file
 	}
 
-	// Serialize it
-	if ( pKV->SaveToFile( g_pFullFileSystem, LOCAL_MAP_PLAY_ORDER_FILENAME, "MOD" ) == false )
-	{
-		Assert( 0 );
-		return false;
-	}
+	// Ensure target directory exists and serialize it
+	g_pFullFileSystem->CreateDirHierarchy( "scripts", "MOD" );
+	bool bSaved = pKV->SaveToFile( g_pFullFileSystem, LOCAL_MAP_PLAY_ORDER_FILENAME, "MOD" );
+	Assert( bSaved );
 
 	pSubKeyTemplate->deleteThis();
 	pKV->deleteThis();
-	return true;
+	return bSaved;
 }
 
 //-----------------------------------------------------------------------------
@@ -544,7 +548,11 @@ void RequestMapRating( void )
 
 int GetMapIndexInPlayOrder( void )
 {
-	PublishedFileId_t nMapID = (uint64) atol(cm_current_community_map.GetString());
+#if !defined( NO_STEAM )
+	PublishedFileId_t nMapID = Portal2_GetCurrentCommunityMapID();
+#else
+	PublishedFileId_t nMapID = (PublishedFileId_t)strtoull( cm_current_community_map.GetString(), NULL, 10 );
+#endif
 
 	// Coop maps will NOT play dialog.  The hooks remain in the maps, so we can change this in
 	// the future if we need to.
@@ -570,7 +578,11 @@ int GetNumMapsPlayed( void )
 
 int SetMapAsPlayed( void )
 {
-	PublishedFileId_t nMapID = (uint64) atol(cm_current_community_map.GetString());
+#if !defined( NO_STEAM )
+	PublishedFileId_t nMapID = Portal2_GetCurrentCommunityMapID();
+#else
+	PublishedFileId_t nMapID = (PublishedFileId_t)strtoull( cm_current_community_map.GetString(), NULL, 10 );
+#endif
 	if ( nMapID == 0 )
 		return -2;	// This map isn't a known community map!
 
@@ -657,7 +669,8 @@ bool VScriptServerInit()
 					GameRules()->RegisterScriptFunctions();
 				}
 
-				g_pScriptVM->RegisterInstance( &g_ScriptEntityIterator, "Entities" );
+				// The root table retains the instance. Drop the temporary handle.
+				g_pScriptVM->ReleaseScript( g_pScriptVM->RegisterInstance( &g_ScriptEntityIterator, "Entities" ) );
 
 				if ( scriptLanguage == SL_SQUIRREL )
 				{

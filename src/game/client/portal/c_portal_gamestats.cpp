@@ -118,34 +118,11 @@ void C_CPortalGameStats::AddMapData( void )
 
 	pKV->SetString( "MapID", pzMapName );
 
-	// Add all the vector based stats
-	if ( ogs_ui_data.GetBool() )
-	{
-		for ( int k=0 ; k < m_AchievementData.Count() ; ++k )
-			SubmitStat( m_AchievementData[ k ] );
-	}
-
-	if ( ogs_mic_data.GetBool() )
-	{
-		for ( int k=0 ; k < m_VectorMicUsage.Count() ; ++k )
-			SubmitStat( m_VectorMicUsage[ k ] );
-	}
-	
-	if ( ogs_achievement_data.GetBool() )
-	{
-		for ( int k=0 ; k < m_AchievementData.Count() ; ++k )
-			SubmitStat( m_AchievementData[ k ] );
-	}
-
-	// Performs the actual stat submission
+	SubmitMapStats( m_VectorUIUsage, ogs_ui_data.GetBool() );
+	SubmitMapStats( m_VectorMicUsage, ogs_mic_data.GetBool() );
+	SubmitMapStats( m_AchievementData, ogs_achievement_data.GetBool() );
 	SubmitGameStats( pKV );
-
-	// Clear out the stat data
-	// SubmitGameStats deletes the allocated data, we don't need to delete here
 	m_VectorStuckPlayer.Purge();
-	m_VectorUIUsage.Purge();
-	m_VectorMicUsage.Purge();
-	m_AchievementData.Purge();
 
 	pKV->deleteThis();
 }
