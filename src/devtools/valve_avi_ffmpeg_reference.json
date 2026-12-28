@@ -14,7 +14,7 @@
     "version": "6.1.6",
     "source": "https://ffmpeg.org/releases/ffmpeg-6.1.6.tar.xz",
     "sha256": "d4fcb164028dd3beee5d92c0ac72e46aac6973c75ea12dc14de07bf8f407370a",
-    "configuration_script": "devtools/setup_ffmpeg_macos.py"
+    "configuration_script": "devtools/ffmpeg_build.py"
   },
-  "audio_implementation": "New Portal 2 audio path: FFmpeg Bink DCT/RDFT decode, swresample stereo 48 kHz float PCM, macOS AudioQueue output. The older reference audio path was incomplete and was not copied."
+  "audio_implementation": "New Portal 2 audio path: FFmpeg Bink DCT/RDFT decode, swresample stereo 48 kHz float PCM, macOS AudioQueue and Windows XAudio2 output. The older reference audio path was incomplete and was not copied."
 }

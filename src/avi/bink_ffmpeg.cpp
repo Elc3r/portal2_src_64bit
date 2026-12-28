@@ -2,7 +2,7 @@
 // Compressed movie storage is shared by the preload cache and active readers.
 #include "avi/ibik.h"
 #include "ffmpeg_movie.h"
-#include "macos_movie_audio.h"
+#include "movie_audio.h"
 #include "filesystem.h"
 #include "tier3/tier3.h"
 #include "tier1/utllinkedlist.h"
@@ -24,7 +24,7 @@ class Movie : public ITextureRegenerator
 public:
     FFmpegMovie decoder;
     FFmpegMovieData data;
-    std::unique_ptr<MacOSMovieAudio> audio;
+    std::unique_ptr<MovieAudio> audio;
     CTextureReference texture;
     CMaterialReference material;
     CThreadFastMutex mutex;
@@ -32,7 +32,7 @@ public:
     double deadline = 0, wallStart = 0, origin = 0, pausedTime = 0;
     ~Movie()
     {
-        audio.reset(); // Synchronous AudioQueue disposal joins callbacks first.
+        audio.reset(); // Stop the audio output before releasing the movie.
         material.Shutdown(true);
         if (texture) texture->SetTextureRegenerator(nullptr);
         texture.Shutdown(true);
@@ -62,7 +62,7 @@ public:
         loop = (flags & BIK_LOOP) != 0;
         if (decoder.HasAudio() && !(flags & BIK_NO_AUDIO))
         {
-            audio.reset(new MacOSMovieAudio);
+            audio.reset(new MovieAudio);
             if (!audio->Open(path, 0, data))
             {
                 Warning("VALVE_AVI FFMPEG: audio initialization failed (%d): %s\n", audio->Error(), path);
@@ -254,7 +254,14 @@ public:
         char uniqueName[MAX_PATH];
         Q_snprintf(uniqueName, sizeof(uniqueName), "%s_ffmpeg_%d", baseName, allocations);
         Movie *movie = new Movie;
-        if (!movie->Init(uniqueName, path, flags, bytes)) { delete movie; return BIKMATERIAL_INVALID; }
+        if (!movie->Init(uniqueName, path, flags, bytes))
+        {
+            Warning("VALVE_AVI FFMPEG: cannot open %s\n", path);
+            delete movie;
+            return BIKMATERIAL_INVALID;
+        }
+        DevMsg("VALVE_AVI FFMPEG: %s (%dx%d, %.2f fps, %s)\n", path, movie->decoder.Width(),
+               movie->decoder.Height(), movie->decoder.FrameRate(), movie->audio ? "audio" : "silent");
         ++allocations;
         return movies.AddToTail(movie);
     }
@@ -290,6 +297,11 @@ public:
         AUTO_LOCK(m->mutex);
         if (!m->Seek(static_cast<int>(frame))) Warning("VALVE_AVI FFMPEG: seek failed\n");
     }
+#ifdef _WIN64
+    // Movie audio has its own output. Accept the engine's legacy device hooks.
+    bool SetDirectSoundDevice(void *) override { return true; }
+    bool SetMilesSoundDevice(void *) override { return true; }
+#endif
     void Pause(BIKMaterial_t h) override { if (Get(h)) Get(h)->SetPaused(true); }
     void Unpause(BIKMaterial_t h) override
     { if (Get(h)) Get(h)->SetPaused(false); }

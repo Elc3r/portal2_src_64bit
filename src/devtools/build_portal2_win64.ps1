@@ -24,6 +24,29 @@ $sdk = Get-ChildItem $sdkRoot -Directory | Where-Object { Test-Path (Join-Path $
 if (!$sdk) { throw 'Windows 10/11 SDK was not found.' }
 $logRoot = Join-Path $sourceRoot 'build\win64'
 New-Item -ItemType Directory -Force $logRoot | Out-Null
+if ('valve_avi' -in $Targets) {
+    $ffmpeg = Join-Path $sourceRoot 'build\ffmpeg-win64\install'
+    $setup = Join-Path $PSScriptRoot 'setup_ffmpeg_win64.py'
+    $updated = (Get-Item $setup, (Join-Path $PSScriptRoot 'ffmpeg_build.py') | Sort-Object LastWriteTimeUtc -Descending)[0].LastWriteTimeUtc
+    $dlls = @('avcodec-60', 'avformat-60', 'avutil-58', 'swresample-4', 'swscale-7')
+    $required = @("$ffmpeg\include\libavformat\avformat.h")
+    foreach ($dll in $dlls) {
+        $required += "$ffmpeg\bin\$dll.dll", "$ffmpeg\bin\$($dll.Split('-')[0]).lib"
+    }
+    if ($required | Where-Object { !(Test-Path -LiteralPath $_) -or (Get-Item -LiteralPath $_).LastWriteTimeUtc -lt $updated }) {
+        $log = Join-Path $logRoot 'ffmpeg.log'
+        Write-Host "Building FFmpeg (MSVC x64). Log at $log"
+        & $env:ComSpec /d /c "call `"$vsRoot\VC\Auxiliary\Build\vcvars64.bat`" && python -B `"$setup`" 2>&1" > $log
+        if ($LASTEXITCODE) {
+            Get-Content $log -Tail 16 | Write-Host
+            throw "Failed to prepare FFmpeg. See $log"
+        }
+    }
+    $runtime = New-Item -ItemType Directory -Force (Join-Path $sourceRoot '..\game\bin\x64')
+    foreach ($dll in $dlls) {
+        Copy-Item -LiteralPath "$ffmpeg\bin\$dll.dll" -Destination $runtime.FullName -Force
+    }
+}
 $previousP4 = $env:VALVE_NO_AUTO_P4
 $env:VALVE_NO_AUTO_P4 = '1'
 Push-Location $sourceRoot

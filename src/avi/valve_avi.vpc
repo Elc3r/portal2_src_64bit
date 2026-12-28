@@ -10,7 +10,8 @@
 
 $Macro SRCDIR		".."
 $Macro FFMPEGDIR "ffmpeg-arm64" [$OSXARM64]
-$Macro FFMPEGDIR "ffmpeg-intel" [!$OSXARM64]
+$Macro FFMPEGDIR "ffmpeg-win64" [$WIN64]
+$Macro FFMPEGDIR "ffmpeg-intel" [!$OSXARM64 && !$WIN64]
 $Macro OUTBINDIR	"$SRCDIR\..\game\bin"
 
 $Include "$SRCDIR\vpc_scripts\source_dll_base.vpc"
@@ -20,7 +21,7 @@ $Configuration
 {
 	$Compiler
 	{
-		$AdditionalIncludeDirectories "$BASE;$SRCDIR\build\$FFMPEGDIR\install\include" [$OSX64]
+		$AdditionalIncludeDirectories "$BASE;$SRCDIR\build\$FFMPEGDIR\install\include" [$OSX64||$WIN64]
 		// Win32 - need to point to Quicktime 7 for Win SDK directory so that dependant includes will work
 		$AdditionalIncludeDirectories	"$BASE,..\common\quicktime_win32\"		[$QUICKTIME_WIN32]
 		$AdditionalIncludeDirectories	"$BASE;$SRCDIR\dx9sdk\include"			[$WIN32]
@@ -29,6 +30,8 @@ $Configuration
 	$Linker
 	{
 		$AdditionalLibraryDirectories "$BASE;$SRCDIR\build\$FFMPEGDIR\install\lib" [$OSX64]
+		$AdditionalLibraryDirectories "$BASE;$SRCDIR\build\$FFMPEGDIR\install\bin" [$WIN64]
+		$AdditionalDependencies "$BASE avformat.lib avcodec.lib swscale.lib swresample.lib avutil.lib xaudio2.lib" [$WIN64]
 		$IgnoreImportLibrary				"Yes" [$WIN32||$WIN64]
 		$AdditionalDependencies				"$BASE vfw32.lib" [$WIN32||$WIN64]
 		$SystemFrameworks                    "Quicktime;Carbon" [!$OSX64]
@@ -47,15 +50,17 @@ $Project "valve_avi"
 		$File	"avi.cpp" [$WIN32||$WIN64]
 		$File	"avi_osx.cpp" [$OSXALL]
 		$File	"bink.cpp" [!$OSX64 && !$WIN64]
-		$File	"bink_stub.cpp" [$WIN64]
-		$File "bink_ffmpeg.cpp" [$OSX64]
-		$File "ffmpeg_movie.cpp" [$OSX64]
-		$File "ffmpeg_movie.h" [$OSX64]
-		$File "ffmpeg_input.h" [$OSX64]
-		$File "ffmpeg_audio.cpp" [$OSX64]
-		$File "ffmpeg_audio.h" [$OSX64]
+		$File "bink_ffmpeg.cpp" [$OSX64||$WIN64]
+		$File "ffmpeg_movie.cpp" [$OSX64||$WIN64]
+		$File "ffmpeg_movie.h" [$OSX64||$WIN64]
+		$File "ffmpeg_input.h" [$OSX64||$WIN64]
+		$File "ffmpeg_audio.cpp" [$OSX64||$WIN64]
+		$File "ffmpeg_audio.h" [$OSX64||$WIN64]
+		$File "movie_audio.cpp" [$OSX64||$WIN64]
+		$File "movie_audio.h" [$OSX64||$WIN64]
+		$File "movie_audio_state.h" [$OSX64||$WIN64]
+		$File "windows_movie_audio.cpp" [$WIN64]
 		$File "macos_movie_audio.cpp" [$OSX64]
-		$File "macos_movie_audio.h" [$OSX64]
 		$file   "quicktime.cpp" [$QUICKTIME_VIDEO||$QUICKTIME_WIN32]
 	}
 

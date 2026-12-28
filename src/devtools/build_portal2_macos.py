@@ -36,7 +36,8 @@ def prepare(args, project):
     setup = TOOLS / "setup_ffmpeg_macos.py"
     libraries = [ffmpeg / f"lib/lib{name}.a" for name in
                  ("avcodec", "avformat", "avutil", "swscale", "swresample")]
-    if any(not lib.is_file() or lib.stat().st_mtime < setup.stat().st_mtime for lib in libraries):
+    updated = max(setup.stat().st_mtime, (TOOLS / "ffmpeg_build.py").stat().st_mtime)
+    if any(not lib.is_file() or lib.stat().st_mtime < updated for lib in libraries):
         run(sys.executable, setup, *target)
     os.environ["VPC_JOBS"] = str(args.jobs)
     defines = ["/define:OSXARM64"] if args.arch == "arm64" else []

@@ -1,16 +1,16 @@
-#ifndef MACOS_MOVIE_AUDIO_H
-#define MACOS_MOVIE_AUDIO_H
+#ifndef MOVIE_AUDIO_H
+#define MOVIE_AUDIO_H
 #include <memory>
 #include "ffmpeg_input.h"
 #include <string>
 
-// Control methods run on the movie's owner thread. AudioQueue's callback owns
-// decoding while running; synchronous disposal joins callbacks before seek/close.
-class MacOSMovieAudio
+// The movie owner controls playback. Each output stops its decoder callbacks
+// before releasing the state, including when seeking to a replacement stream.
+class MovieAudio
 {
 public:
-    MacOSMovieAudio();
-    ~MacOSMovieAudio();
+    MovieAudio();
+    ~MovieAudio();
     bool Open(const char *filename, double seconds = 0, FFmpegMovieData data = nullptr);
     void Close();
     bool Start();

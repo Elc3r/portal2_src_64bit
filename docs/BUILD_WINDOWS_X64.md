@@ -34,6 +34,12 @@ the `src/lib` submodule. From the repository root, prepare the 64-bit Steam API
 from Steamworks SDK 1.53a before building. Replace the example SDK path below.
 The older DLL used in the input/launcher checkpoint lacks required exports.
 
+The first `valve_avi` build also needs Python 3.12+, Git for Windows on PATH,
+and a `tar.exe` that reads Zstandard archives. It downloads and verifies the
+FFmpeg source and MSYS2 GNU Make, then builds five x64 DLLs with MSVC.
+The sources, license files and build cache stay in `src/build/ffmpeg-win64/`.
+See `src/build/win64/ffmpeg.log` for the build log.
+
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File src/devtools/setup_steam_api_win64.ps1 -SteamApi "C:\steamworks_sdk\redistributable_bin\win64\steam_api64.dll"
 powershell -NoProfile -ExecutionPolicy Bypass -File src/devtools/build_portal2_win64.ps1
@@ -629,3 +635,28 @@ Stage and launch from PowerShell:
 Full playthroughs, co-op/multiplayer networking, portal rendering edge cases,
 save/load cycles, PuzzleMaker, TrackIR, Bink/FFmpeg video playback, PNG/DXT
 encoding, and Debug builds of the full game remain unverified.
+
+## FFmpeg playback on Windows x64
+
+The Release build now replaces the previous Bink stub with the macOS
+`IBik` adapter, FFmpeg video and audio decoders, cache and texture renderer.
+Both platforms use the same playback clock, seeking and volume controls.
+Windows sends stereo float PCM at 48 kHz to XAudio2, while macOS uses
+AudioQueue. The FFmpeg 6.1.6 configuration is shared in
+`src/devtools/ffmpeg_build.py`. Windows links the five FFmpeg libraries
+dynamically and stages them alongside `valve_avi.dll`.
+
+To try the startup movie and the elevator screens, omit `-novid`, `-console`
+and `-dev` since each suppresses the startup movie.
+
+```powershell
+& ./src/devtools/build_portal2_win64.ps1 -Targets valve_avi,shaderapidx9
+& ./src/devtools/stage_portal2_win64.ps1 -BinariesOnly
+& ./src/build/win64/portal2_runtime/portal2_win64.exe -game portal2 -windowed -w 1280 -h 720 +map sp_a1_intro3
+```
+
+Local checks covered decoding `valve.bik` from disk and memory, XAudio2 timing,
+pause, resume, seek and the end of the audio stream. The Direct3D 9 test
+read back distinct frames of `animalking.bik` and checked looping after cache
+eviction. During shutdown an AMD driver thread sometimes returned into an
+unloaded `d3d9.dll`. Win64 keeps that runtime mapped until process exit.
