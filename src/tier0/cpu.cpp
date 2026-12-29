@@ -32,6 +32,9 @@ static bool cpuid(uint32 function, uint32& out_eax, uint32& out_ebx, uint32& out
 {
 #if defined( _X360 ) || defined( _PS3 ) || defined( __aarch64__ )
 	return false;
+#elif defined(GNUC) && defined(__x86_64__)
+	asm("cpuid" : "=a"(out_eax), "=b"(out_ebx), "=c"(out_ecx), "=d"(out_edx) : "a"(function), "c"(0));
+	return true;
 #elif defined(GNUC)
 	asm("mov %%ebx, %%esi\n\t"
 		"cpuid\n\t"

@@ -420,7 +420,12 @@ void Sys_Error_Internal( bool bMinidump, const char *error, va_list argsList )
 	}
 	else
 	{
+#if defined( LINUX ) && defined( NO_STEAM )
+		// Fatal errors must be visible without a graphical error dialog or -dev.
+		fprintf( stderr, "Engine error: %s\n", text );
+#else
 		Sys_Printf( "%s\n", text );
+#endif
 	}
 
 	g_bInErrorExit = true;
@@ -501,6 +506,8 @@ void Sys_Error_Internal( bool bMinidump, const char *error, va_list argsList )
 	
 	int *p = 0;
 	*p = 0xdeadbeef;
+#elif defined( LINUX ) && defined( NO_STEAM )
+	// No Steam crash handler is installed. Fall through to the normal error exit.
 #elif defined( LINUX )
 	// Doing this doesn't quite work the way we want because there is no "crashing" thread
 	// and we see "No thread was identified as the cause of the crash; No signature could be created because we do not know which thread crashed" on the back end

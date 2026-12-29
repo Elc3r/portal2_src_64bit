@@ -1,12 +1,12 @@
 #include <stdio.h>
 
-#if !defined(POSIX) || defined(_GAMECONSOLE)
+#if !defined(POSIX) || defined(_GAMECONSOLE) || (defined(LINUX) && defined(PLATFORM_64BITS))
 extern "C"
 {
 #endif
 	#include "lua.h"
 	#include "lauxlib.h"
-#if !defined(POSIX) || defined(_GAMECONSOLE)
+#if !defined(POSIX) || defined(_GAMECONSOLE) || (defined(LINUX) && defined(PLATFORM_64BITS))
 }
 #endif
 

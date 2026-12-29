@@ -1669,7 +1669,7 @@ $Project "valvepython_python2.6"
 
 $Project "vaudio_minimp3"
 {
-	"engine/voice_codecs/minimp3/vaudio_minimp3.vpc" [$OSX64||$WIN64]
+	"engine/voice_codecs/minimp3/vaudio_minimp3.vpc" [$OSX64||$WIN64||$LINUX64]
 }
 
 $Project "vaudio_miles"

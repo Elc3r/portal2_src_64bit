@@ -53,7 +53,8 @@ $Configuration
 		$SymbolVisibility				"hidden" 					[$POSIX]
 		$PreprocessorDefinitions		"$BASE;POSIX;_POSIX"		[$POSIX]
 
-		$PreprocessorDefinitions		"$BASE;PLATFORM_64BITS"		[$OSX64]
+		$PreprocessorDefinitions		"$BASE;PLATFORM_64BITS"		[$OSX64 || $LINUX64]
+		$PreprocessorDefinitions		"$BASE;NO_STEAM"			[$LINUX64 && $NO_STEAM]
 		$GCC_ExtraCompilerFlags			"$BASE -arch $OSXARCH"		[$OSX64]
 
 		$Create/UsePCHThroughFile	"stdafx.h"

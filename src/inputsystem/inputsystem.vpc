@@ -21,7 +21,7 @@ $Configuration
 		$AdditionalDependencies			"$BASE Winmm.lib" [$WIN32||$WIN64]
 		$SystemLibraries                "iconv" [$OSXALL]
 		$SystemFrameworks 				"Carbon;ForceFeedback;IOKit;Cocoa;GameController;CoreHaptics"
-		$GCC_ExtraLinkerFlags           "-L$SRCDIR/thirdparty/sdl/build/.libs" [$LINUXALL]
+		$GCC_ExtraLinkerFlags           "-L$SRCDIR/thirdparty/sdl/build/.libs" [$LINUX32]
 		$SystemLibraries                "SDL2" [$LINUXALL]
 	}
 

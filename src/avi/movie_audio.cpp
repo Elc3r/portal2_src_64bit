@@ -114,5 +114,10 @@ double MovieAudio::Clock() const
 }
 bool MovieAudio::Failed() const { return Error() != 0; }
 bool MovieAudio::Finished() const
-{ return state && state->eof.load() && Clock() >= state->origin + double(state->queuedFrames.load()) / FFmpegAudio::Rate; }
+{
+    if (!state) return false;
+    // The SDL output refills its queue when the playback clock is polled.
+    double clock = Clock();
+    return state->eof.load() && clock >= state->origin + double(state->queuedFrames.load()) / FFmpegAudio::Rate;
+}
 int MovieAudio::Error() const { return state ? state->error.load() : 0; }

@@ -984,21 +984,19 @@ void CVideoMode_Common::DrawNullBackground( void *hHDC, int w, int h )
 #if !defined( _WIN32 ) && !defined( _PS3 )
 
 typedef unsigned char BYTE;
-typedef signed int LONG;
-typedef unsigned int ULONG;
 
 typedef char * LPSTR;
 
 typedef struct tagBITMAPINFOHEADER{
     DWORD      biSize;
-    LONG       biWidth;
-    LONG       biHeight;
+    int32      biWidth;
+    int32      biHeight;
     WORD       biPlanes;
     WORD       biBitCount;
     DWORD      biCompression;
     DWORD      biSizeImage;
-    LONG       biXPelsPerMeter;
-    LONG       biYPelsPerMeter;
+    int32      biXPelsPerMeter;
+    int32      biYPelsPerMeter;
     DWORD      biClrUsed;
     DWORD      biClrImportant;
 } BITMAPINFOHEADER;

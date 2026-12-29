@@ -60,6 +60,9 @@ public:
         data = std::move(bytes);
         if (!decoder.Open(path, data)) return false;
         loop = (flags & BIK_LOOP) != 0;
+#ifdef LINUX
+        if (!MovieAudio::HasSDLDevice()) flags |= BIK_NO_AUDIO;
+#endif
         if (decoder.HasAudio() && !(flags & BIK_NO_AUDIO))
         {
             audio.reset(new MovieAudio);
@@ -301,6 +304,11 @@ public:
     // Movie audio has its own output. Accept the engine's legacy device hooks.
     bool SetDirectSoundDevice(void *) override { return true; }
     bool SetMilesSoundDevice(void *) override { return true; }
+#elif defined(LINUX)
+    bool SetSDLDevice(int frequency, uint16 format, int channels) override
+    { return MovieAudio::SetSDLDevice(frequency, format, channels); }
+    bool SDLMixerAudioCallback(void *buffer, int bytes) override
+    { return MovieAudio::MixSDL(buffer, bytes); }
 #endif
     void Pause(BIKMaterial_t h) override { if (Get(h)) Get(h)->SetPaused(true); }
     void Unpause(BIKMaterial_t h) override

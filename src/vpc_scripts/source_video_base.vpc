@@ -40,7 +40,7 @@ $Configuration
 		
 		$PreprocessorDefinitions		"$BASE;GL_GLEXT_PROTOTYPES;DX_TO_GL_ABSTRACTION"			[$GL]
 		$PreprocessorDefinitions		"$BASE;USE_SDL"										[$GL && ( $LINUXALL || $WIN32 ) ]
-		$AdditionalIncludeDirectories		"$BASE;$SRCDIR\thirdparty\SDL2"								[$SDL]
+		$AdditionalIncludeDirectories		"$BASE;$SRCDIR\thirdparty\SDL2"								[$SDL && !$LINUX64]
 
 	}
 }

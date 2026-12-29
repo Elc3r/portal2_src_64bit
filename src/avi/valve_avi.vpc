@@ -25,7 +25,7 @@ $Configuration
 		// Win32 - need to point to Quicktime 7 for Win SDK directory so that dependant includes will work
 		$AdditionalIncludeDirectories	"$BASE,..\common\quicktime_win32\"		[$QUICKTIME_WIN32]
 		$AdditionalIncludeDirectories	"$BASE;$SRCDIR\dx9sdk\include"			[$WIN32]
-		$AdditionalIncludeDirectories	"$BASE;$SRCDIR\thirdparty\sdl\include;$SRCDIR\thirdparty\sdl_mixer"	[$LINUXALL]
+		$AdditionalIncludeDirectories	"$BASE;$SRCDIR\thirdparty\sdl\include;$SRCDIR\thirdparty\sdl_mixer"	[$LINUX32]
 	}
 	$Linker
 	{
@@ -38,8 +38,9 @@ $Configuration
 		$SystemFrameworks "AudioToolbox;CoreAudio;CoreFoundation" [$OSX64]
 		$SystemLibraries                    "iconv" [$OSXALL]
 		$AdditionalLibraryDirectories		"$BASE;$SRCDIR\dx9sdk\lib"	[$WIN32]
-		$GCC_ExtraLinkerFlags				"-z muldefs -L$SRCDIR/thirdparty/sdl/build/.libs" [$LINUXALL]
-		$SystemLibraries					"SDL2" [$LINUXALL]
+		$GCC_ExtraLinkerFlags				"-z muldefs -L$SRCDIR/thirdparty/sdl/build/.libs" [$LINUX32]
+		$SystemLibraries					"SDL2" [$LINUX32]
+		$SystemLibraries "SDL2;avformat;avcodec;avutil;swresample;swscale" [$LINUX64]
 	}
 }
 
@@ -49,18 +50,19 @@ $Project "valve_avi"
 	{
 		$File	"avi.cpp" [$WIN32||$WIN64]
 		$File	"avi_osx.cpp" [$OSXALL]
-		$File	"bink.cpp" [!$OSX64 && !$WIN64]
-		$File "bink_ffmpeg.cpp" [$OSX64||$WIN64]
-		$File "ffmpeg_movie.cpp" [$OSX64||$WIN64]
-		$File "ffmpeg_movie.h" [$OSX64||$WIN64]
-		$File "ffmpeg_input.h" [$OSX64||$WIN64]
-		$File "ffmpeg_audio.cpp" [$OSX64||$WIN64]
-		$File "ffmpeg_audio.h" [$OSX64||$WIN64]
-		$File "movie_audio.cpp" [$OSX64||$WIN64]
-		$File "movie_audio.h" [$OSX64||$WIN64]
-		$File "movie_audio_state.h" [$OSX64||$WIN64]
+		$File	"bink.cpp" [!$OSX64 && !$WIN64 && !$LINUX64]
+		$File "bink_ffmpeg.cpp" [$OSX64||$WIN64||$LINUX64]
+		$File "ffmpeg_movie.cpp" [$OSX64||$WIN64||$LINUX64]
+		$File "ffmpeg_movie.h" [$OSX64||$WIN64||$LINUX64]
+		$File "ffmpeg_input.h" [$OSX64||$WIN64||$LINUX64]
+		$File "ffmpeg_audio.cpp" [$OSX64||$WIN64||$LINUX64]
+		$File "ffmpeg_audio.h" [$OSX64||$WIN64||$LINUX64]
+		$File "movie_audio.cpp" [$OSX64||$WIN64||$LINUX64]
+		$File "movie_audio.h" [$OSX64||$WIN64||$LINUX64]
+		$File "movie_audio_state.h" [$OSX64||$WIN64||$LINUX64]
 		$File "windows_movie_audio.cpp" [$WIN64]
 		$File "macos_movie_audio.cpp" [$OSX64]
+		$File "linux_movie_audio.cpp" [$LINUX64]
 		$file   "quicktime.cpp" [$QUICKTIME_VIDEO||$QUICKTIME_WIN32]
 	}
 
@@ -68,7 +70,7 @@ $Project "valve_avi"
 	{
 		$File	"avi.h"
 		$file   "quicktime.h"
-		$File	"$SRCDIR\BinkSDK\bink.h" [!$OSX64 && !$WIN64]
+		$File	"$SRCDIR\BinkSDK\bink.h" [!$OSX64 && !$WIN64 && !$LINUX64]
 		$File	"$SRCDIR\public\pixelwriter.h"
 	}
 
@@ -84,7 +86,7 @@ $Project "valve_avi"
 		$Lib	tier2
 		$Lib	tier3
 		$File	"$SRCDIR\lib\common\binkw32.lib"  [$WIN32||$X360]
-		$File	"$SRCDIR\lib\common\binklnx.a"						[$LINUXALL]
+		$File	"$SRCDIR\lib\common\binklnx.a"						[$LINUX32]
 		$File   "$SRCDIR\lib\common\quicktime\QTMLClient.lib"		[$QUICKTIME_WIN32]
 		$File	"$SRCDIR\DX9SDK\lib\dsound.lib"				[$QUICKTIME_WIN32]
 		$File	"$SRCDIR\DX9SDK\lib\dxguid.lib"				[$QUICKTIME_WIN32]
@@ -94,7 +96,7 @@ $Project "valve_avi"
 		$File "$SRCDIR\build\$FFMPEGDIR\install\lib\libswscale.a" [$OSX64]
 		$File "$SRCDIR\build\$FFMPEGDIR\install\lib\libswresample.a" [$OSX64]
 		$File "$SRCDIR\build\$FFMPEGDIR\install\lib\libavutil.a" [$OSX64]
-		$File	"$SRCDIR\lib\common\libSDL2_mixer.a"				[$LINUXALL]
+		$File	"$SRCDIR\lib\common\libSDL2_mixer.a"				[$LINUX32]
 	}
 
 

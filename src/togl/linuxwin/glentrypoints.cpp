@@ -255,6 +255,18 @@ static bool CheckOpenGLExtension_internal(const char *ext, const int coremajor, 
 
 	// hacky scanning of this string, because I don't want to spend time breaking it into a vector like I should have.
 	const char *extensions = (const char *) glGetString(GL_EXTENSIONS);
+#if defined( LINUX )
+	// GLX has its own extension list. SDL can also use EGL without a GLX display.
+	if ( !strncmp( ext, "GLX_", 4 ) )
+	{
+		static CDynamicFunctionOpenGL< false, Display *( APIENTRY *)( ), Display* > glXGetCurrentDisplay("glXGetCurrentDisplay");
+		static CDynamicFunctionOpenGL< false, const char *( APIENTRY *)( Display*, int ), const char * > glXQueryExtensionsString("glXQueryExtensionsString");
+		if ( !glXGetCurrentDisplay || !glXQueryExtensionsString )
+			return false;
+		Display *display = glXGetCurrentDisplay();
+		extensions = display ? glXQueryExtensionsString( display, 0 ) : NULL;
+	}
+#endif
 	const size_t extlen = strlen(ext);
 	while ((extensions) && (*extensions))
 	{
@@ -272,17 +284,6 @@ static bool CheckOpenGLExtension_internal(const char *ext, const int coremajor, 
 			if (!ptr) 
 			{
 				return false;
-			}
-		}
-#elif !defined ( OSX )
-		if (!ptr)
-		{
-			static CDynamicFunctionOpenGL< true, Display *( APIENTRY *)( ), Display* > glXGetCurrentDisplay("glXGetCurrentDisplay");
-			static CDynamicFunctionOpenGL< true, const char *( APIENTRY *)( Display*, int ), const char * > glXQueryExtensionsString("glXQueryExtensionsString");
-			if (glXQueryExtensionsString && glXGetCurrentDisplay) 
-			{
-				extensions = glXQueryExtensionsString(glXGetCurrentDisplay(), 0);
-				ptr = strstr(extensions, ext);
 			}
 		}
 #endif

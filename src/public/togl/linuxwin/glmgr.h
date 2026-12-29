@@ -1847,7 +1847,7 @@ FORCEINLINE void GLMContext::DrawRangeElements(	GLenum mode, GLuint start, GLuin
 		if ( pIndexBuf->m_bPseudo )
 		{
 			// you have to pass actual address, not offset
-			indicesActual = (void*)( (int)indicesActual + (int)pIndexBuf->m_pPseudoBuf );
+			indicesActual = pIndexBuf->m_pPseudoBuf + reinterpret_cast<uintptr_t>( indices );
 		}
 
 //#if GLMDEBUG

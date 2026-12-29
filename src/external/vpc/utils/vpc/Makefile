@@ -221,7 +221,10 @@ endif
 endif
 
 ifeq "$(OS)" "Linux"
-CFLAGS+= -DPLATFORM_LINUX -D_LINUX -DLINUX
+CFLAGS+= -DPLATFORM_LINUX -D_LINUX -DLINUX -std=gnu++11
+ifeq ($(shell uname -m),x86_64)
+CFLAGS+= -DPLATFORM_64BITS
+endif
 endif
 
 ifeq ($(CYGWIN),1)

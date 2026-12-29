@@ -298,6 +298,10 @@ void UTIL_ComputeBaseDir()
 {
 #ifndef _PS3
 	g_szBasedir[0] = 0;
+#ifdef LINUX
+	Plat_GetModuleFilename( g_szBasedir, sizeof( g_szBasedir ) );
+	Q_StripFilename( g_szBasedir );
+#endif
 
 	if ( IsX360() )
 	{
@@ -647,6 +651,69 @@ void TryToLoadSteamOverlayDLL()
 //-----------------------------------------------------------------------------
 // Inner loop: initialize, shutdown main systems, load steam to 
 //-----------------------------------------------------------------------------
+#if defined( LINUX ) && defined( NO_STEAM )
+// Exercise module startup and shutdown without mounting game data.
+class CLinuxStartupTest : public CDefaultAppSystemGroup<CSteamAppSystemGroup>
+{
+public:
+	bool Create() override
+	{
+		AddSystem( static_cast<IAppSystem *>( CreateSDLMgr() ), SDLMGR_INTERFACE_VERSION );
+		AppSystemInfo_t systems[] =
+		{
+			{ "inputsystem.so", INPUTSYSTEM_INTERFACE_VERSION },
+			{ "vphysics.so", VPHYSICS_INTERFACE_VERSION },
+			{ "vscript.so", VSCRIPT_INTERFACE_VERSION },
+			{ "", "" }
+		};
+		// Full engine initialization requires search paths from gameinfo.txt.
+		return LoadModule( "engine.so" ) != APP_MODULE_INVALID &&
+			LoadModule( "valve_avi.so" ) != APP_MODULE_INVALID && AddSystems( systems );
+	}
+
+	int Main() override
+	{
+		IFileSystem *fs = static_cast<IFileSystem *>( FindSystem( FILESYSTEM_INTERFACE_VERSION ) );
+		if ( !fs || fs->IsSteam() )
+			return 1;
+
+		printf( "Loaded engine and valve_avi. Initialized filesystem_stdio, SDL/OpenGL, inputsystem, VPhysics and VScript.\n" );
+		if ( !CommandLine()->FindParm( "-checkcontent" ) )
+			return 0;
+
+		if ( !SetupSearchPaths( CommandLine()->ParmValue( "-game", "portal2" ), true, false ) )
+		{
+			fprintf( stderr, "Cannot mount game data: %s\n", FileSystem_GetLastErrorString() );
+			return 1;
+		}
+
+		// The stock intro map is loose, while the texture lives in pak01.
+		struct Sample { const char *path; const char *signature; };
+		const Sample samples[] =
+		{
+			{ "maps/sp_a1_intro1.bsp", "VBSP" },
+			{ "materials/debug/blue4x4.vtf", "VTF" }
+		};
+		for ( const Sample &sample : samples )
+		{
+			FileHandle_t file = fs->Open( sample.path, "rb", "GAME" );
+			char magic[4];
+			bool valid = file && fs->Read( magic, sizeof( magic ), file ) == sizeof( magic ) &&
+				!memcmp( magic, sample.signature, sizeof( magic ) );
+			if ( file )
+				fs->Close( file );
+			if ( !valid )
+			{
+				fprintf( stderr, "Missing or invalid header in %s\n", sample.path );
+				return 1;
+			}
+			printf( "Read %s signature from %s.\n", sample.signature, sample.path );
+		}
+		return 0;
+	}
+};
+#endif
+
 class CSourceAppSystemGroup : public CSteamAppSystemGroup
 {
 public:
@@ -1714,7 +1781,7 @@ extern "C" DLL_EXPORT int LauncherMain( int argc, char **argv )
 #endif
 
 		// If game is not run from Steam then add -insecure in order to avoid client timeout message
-		if ( NULL == CommandLine()->CheckParm( "-steam" ) )
+		if ( !CommandLine()->CheckParm( "-steam" ) && !CommandLine()->CheckParm( "-insecure" ) )
 		{
 			CommandLine()->AppendParm( "-insecure", NULL );
 		}
@@ -1735,6 +1802,15 @@ extern "C" DLL_EXPORT int LauncherMain( int argc, char **argv )
 	}
 
 	g_LeakDump.m_bCheckLeaks = CommandLine()->CheckParm( "-leakcheck" ) ? true : false;
+
+#if defined( LINUX ) && defined( NO_STEAM )
+	if ( CommandLine()->FindParm( "-smoketest" ) || CommandLine()->FindParm( "-checkcontent" ) )
+	{
+		CLinuxStartupTest test;
+		CSteamApplication application( &test );
+		return application.Run();
+	}
+#endif
 
 	int nReturnValue = 0;
 	bool bRestart = true;

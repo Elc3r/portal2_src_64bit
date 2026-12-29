@@ -68,6 +68,39 @@ WARN_FLAGS += -Wno-unknown-pragmas -Wno-unused-parameter -Wno-unused-value -Wno-
 
 
 ifeq ($(OS),Linux)
+ifneq ($(USE_VALVE_BINDIR),1)
+	_WRAP := -Xlinker --wrap=
+	PATHWRAP = $(_WRAP)fopen $(_WRAP)freopen $(_WRAP)open    $(_WRAP)creat    $(_WRAP)access  $(_WRAP)__xstat \
+		   $(_WRAP)stat  $(_WRAP)lstat   $(_WRAP)fopen64 $(_WRAP)open64   $(_WRAP)opendir $(_WRAP)__lxstat \
+		   $(_WRAP)chmod $(_WRAP)chown   $(_WRAP)lchown  $(_WRAP)symlink  $(_WRAP)link    $(_WRAP)__lxstat64 \
+		   $(_WRAP)mknod $(_WRAP)utimes  $(_WRAP)unlink  $(_WRAP)rename   $(_WRAP)utime   $(_WRAP)__xstat64 \
+		   $(_WRAP)mount $(_WRAP)mkfifo  $(_WRAP)mkdir   $(_WRAP)rmdir    $(_WRAP)scandir $(_WRAP)realpath
+endif
+endif
+
+ifeq ($(TARGET_PLATFORM)-$(USE_VALVE_BINDIR),linux64-0)
+	# Native x86-64 client. Use the host toolchain and SDL headers.
+	CC = clang
+	CXX = clang++
+	LINK = $(CXX)
+	AR = ar crs
+	ARCH_FLAGS = -m64 -fPIC -msse3
+	MATH_OPTIMIZATIONS = -fno-math-errno
+	SYSTEM_CFLAGS := $(shell pkg-config --cflags sdl2 freetype2 fontconfig)
+	CPPFLAGS += $(SYSTEM_CFLAGS)
+	CXXFLAGS = $(CFLAGS) -std=gnu++11 -fasm-blocks -fms-extensions -Wno-c++11-narrowing \
+		-Wno-deprecated-register -Wno-expansion-to-defined -Wno-ignored-attributes -Wno-return-type-c-linkage
+	COMPILE_SOURCE = $(if $(filter %.c,$<),$(CC) $(CFLAGS) -std=gnu99,$(CXX) $(CXXFLAGS))
+	LDFLAGS += -Wl,--build-id -Wl,-rpath,'$$ORIGIN'
+	SHLIBLDFLAGS = -shared $(LDFLAGS) -Wl,--no-undefined
+	LIB_START_EXE = -Wl,--start-group
+	LIB_END_EXE = -Wl,--end-group -ldl -lpthread -latomic -luuid
+	LIB_START_SHLIB = $(PATHWRAP) $(LIB_START_EXE)
+	LIB_END_SHLIB = $(LIB_END_EXE) -Wl,--version-script=$(SRCROOT)/devtools/version_script.linux.txt
+	GEN_SYM = true
+	STRIP = true
+	VSIGN = true
+else ifeq ($(OS),Linux)
 	# We should always specify -Wl,--build-id, as documented at:
 	# http://linux.die.net/man/1/ld and http://fedoraproject.org/wiki/Releases/FeatureBuildId.http://fedoraproject.org/wiki/Releases/FeatureBuildId
 	LDFLAGS += -Wl,--build-id
@@ -114,13 +147,6 @@ ifeq ($(OS),Linux)
 		else
 			SSE_GEN_FLAGS = -msse2 -mfpmath=sse
 		endif
-
-		_WRAP := -Xlinker --wrap=
-		PATHWRAP = $(_WRAP)fopen $(_WRAP)freopen $(_WRAP)open    $(_WRAP)creat    $(_WRAP)access  $(_WRAP)__xstat \
-			   $(_WRAP)stat  $(_WRAP)lstat   $(_WRAP)fopen64 $(_WRAP)open64   $(_WRAP)opendir $(_WRAP)__lxstat \
-			   $(_WRAP)chmod $(_WRAP)chown   $(_WRAP)lchown  $(_WRAP)symlink  $(_WRAP)link    $(_WRAP)__lxstat64 \
-			   $(_WRAP)mknod $(_WRAP)utimes  $(_WRAP)unlink  $(_WRAP)rename   $(_WRAP)utime   $(_WRAP)__xstat64 \
-			   $(_WRAP)mount $(_WRAP)mkfifo  $(_WRAP)mkdir   $(_WRAP)rmdir    $(_WRAP)scandir $(_WRAP)realpath
 
 		LIBCPP_EXT = so
 
@@ -342,6 +368,7 @@ PRE_COMPILE_FILE =
 
 POST_COMPILE_FILE = 
 
+COMPILE_SOURCE ?= $(CXX) $(CXXFLAGS)
 ifeq ($(BUILDING_MULTI_ARCH),1)
 	SINGLE_ARCH_CXXFLAGS=$(subst -arch x86_64,,$(CXXFLAGS))
 	COMPILE_FILE = \
@@ -355,10 +382,13 @@ else
 		$(QUIET_PREFIX) \
 		echo "---- $(lastword $(subst /, ,$<)) ----";\
 		mkdir -p $(OBJ_DIR) && \
-		$(CXX) $(CXXFLAGS) $(GENDEP_CXXFLAGS) -o $@ -c $<
+		$(COMPILE_SOURCE) $(GENDEP_CXXFLAGS) -o $@ -c $<
 endif
 
-ifneq "$(origin VALVE_NO_AUTO_P4)" "undefined"
+ifeq ($(TARGET_PLATFORM)-$(USE_VALVE_BINDIR),linux64-0)
+	P4_EDIT_START = true
+	P4_REVERT_START = true
+else ifneq "$(origin VALVE_NO_AUTO_P4)" "undefined"
 	P4_EDIT_START = chmod -R +w
 	P4_EDIT_END = || true
 	P4_REVERT_START = true

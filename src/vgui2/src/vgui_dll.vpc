@@ -26,7 +26,7 @@ $Configuration
 		$SystemFrameworks				"Carbon;CoreGraphics" [$OSX64]
 		$SystemFrameworks				"Carbon" [!$OSX64]
 		$SystemLibraries				"SDL2" [$SDL]
-		$GCC_ExtraLinkerFlags			"-L../../thirdparty/sdl/build/.libs" [$LINUXALL]
+		$GCC_ExtraLinkerFlags			"-L../../thirdparty/sdl/build/.libs" [$LINUX32]
 	}
 }
 

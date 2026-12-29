@@ -127,6 +127,12 @@ void *VoidFnPtrLookup_GlMgr(const char *fn, bool &okay, const bool bRequired, vo
 	// The SDL path would work on all these platforms, if we were using SDL there, too...
 #if defined( USE_SDL )
 	// SDL does the right thing, so we never need to use tier0 in this case.
+#ifdef LINUX
+	// EGL may return non-callable GLX stubs even on a headless driver.
+	const char *driver = SDL_GetCurrentVideoDriver();
+	if ( !strncmp( fn, "glX", 3 ) && ( !driver || Q_strcmp( driver, "x11" ) ) )
+		return NULL;
+#endif
 	retval = SDL_GL_GetProcAddress(fn);
 	//printf("CDynamicFunctionOpenGL: SDL_GL_GetProcAddress(\"%s\") returned %p\n", fn, retval);
 	if ((retval == NULL) && (fallback != NULL))

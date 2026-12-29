@@ -55,3 +55,12 @@
 /src/tier0/ValveETWProviderEvents.rc
 /src/tier0/ValveETWProviderEventsTEMP.BIN
 /src/tier0/ValveETWProviderEvents_MSG*.bin
+
+# Native Linux VPC bootstrap, generated projects and build outputs.
+/src/external/vpc/devtools/bin/vpc_linux
+/src/devtools/bin/vpc_linux
+/src/**/*_linux64.mak
+/src/**/*_linux64.project
+/src/**/obj_*_linux64/
+/src/lib/public/linux64/
+/src/lib/common/linux64/

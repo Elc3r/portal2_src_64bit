@@ -26,13 +26,13 @@
 #include "tier1/utlrbtree.h"
 #include "tier1/utlsymbol.h"
 #include "tier1/utlstring.h"
-#include "UnicodeFileHelpers.h"
+#include "unicodefilehelpers.h"
 #include "tier0/icommandline.h"
 #include "byteswap.h"
 #include "exprevaluator.h"
 #include "tier2/tier2.h"
 #include <vstdlib/vstrtools.h>
-#include "vgui/ISystem.h"
+#include "vgui/isystem.h"
 
 
 #if defined( _X360 )

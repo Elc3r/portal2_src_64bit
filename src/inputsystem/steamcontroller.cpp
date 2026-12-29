@@ -25,6 +25,8 @@
 #if !defined( NO_STEAM )
 static CSteamAPIContext s_SteamAPIContext;	
 CSteamAPIContext *steamapicontext = &s_SteamAPIContext;
+#else
+CSteamAPIContext *steamapicontext = NULL;
 #endif //NO_STEAM
 
 #if defined( PLATFORM_OSX ) && defined( PLATFORM_64BITS )
@@ -795,11 +797,13 @@ bool CInputSystem::IsSteamControllerActive( void ) {
 bool CInputSystem::InitializeSteamControllers()
 {
 	m_flLastSteamControllerInput = -FLT_MAX;
+#ifndef NO_STEAM
 	if ( !steamapicontext )
 	{
 		if ( SteamAPI_InitSafe() && s_SteamAPIContext.Init() && s_SteamAPIContext.SteamController()->Init() )
 			steamapicontext = &s_SteamAPIContext;
 	}
+#endif
 
 	for( int i=0; i<STEAM_CONTROLLER_MAX_COUNT; i++ )
 	{

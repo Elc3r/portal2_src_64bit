@@ -351,23 +351,12 @@ struct RenderTargetState_t
 
 	static inline bool LessFunc( const RenderTargetState_t &lhs, const RenderTargetState_t &rhs ) 
 	{
-		COMPILE_TIME_ASSERT( sizeof( lhs.m_pRenderTargets[0] ) == sizeof( uint32 ) );
-		uint64 lhs0 = reinterpret_cast<const uint64 *>(lhs.m_pRenderTargets)[0];
-		uint64 rhs0 = reinterpret_cast<const uint64 *>(rhs.m_pRenderTargets)[0];
-		if ( lhs0 < rhs0 )
-			return true;
-		else if ( lhs0 == rhs0 )
+		for ( uint i = 0; i < 4; ++i )
 		{
-			uint64 lhs1 = reinterpret_cast<const uint64 *>(lhs.m_pRenderTargets)[1];
-			uint64 rhs1 = reinterpret_cast<const uint64 *>(rhs.m_pRenderTargets)[1];
-			if ( lhs1 < rhs1 )
-				return true;
-			else if ( lhs1 == rhs1 )
-			{
-				return lhs.m_pDepthStencil < rhs.m_pDepthStencil;
-			}
+			if ( lhs.m_pRenderTargets[i] != rhs.m_pRenderTargets[i] )
+				return reinterpret_cast<uintptr_t>( lhs.m_pRenderTargets[i] ) < reinterpret_cast<uintptr_t>( rhs.m_pRenderTargets[i] );
 		}
-		return false;
+		return reinterpret_cast<uintptr_t>( lhs.m_pDepthStencil ) < reinterpret_cast<uintptr_t>( rhs.m_pDepthStencil );
 	}
 
 	inline bool operator < ( const RenderTargetState_t &rhs ) const

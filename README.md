@@ -89,6 +89,12 @@ of your Steam game data without modifying your Steam installation.
 See the [Windows build guide](BUILD_WINDOWS.md) for prerequisites, build and
 launch steps, and [known limitations](BUILD_WINDOWS.md#known-limitations).
 
+## Linux x64 (in development)
+
+The [Linux build guide](BUILD_LINUX.md) covers the native launcher, engine and
+support libraries. A headless startup test runs without Steam or game data.
+The client, server and matchmaking modules are still pending.
+
 ## Credits and contact
 
 Thanks to [nillerusr](https://github.com/nillerusr) for the engine and

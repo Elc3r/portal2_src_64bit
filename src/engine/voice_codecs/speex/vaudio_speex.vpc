@@ -33,7 +33,7 @@ $Project "vaudio_speex"
 
 
 	// Build the bundled Speex 1.0.1 sources for native pointer widths.
-	$Folder "Speex Sources" [$OSX64||$WIN64]
+	$Folder "Speex Sources" [$OSX64||$WIN64||$LINUX64]
 	{
 		$File "source\libspeex\nb_celp.c"
 		$File "source\libspeex\sb_celp.c"
@@ -76,6 +76,6 @@ $Project "vaudio_speex"
 	{
 		$File "source\win32\libspeex\Release\libspeex.lib" [$WIN32]
 		$File "source\osx\libspeex.a" [$OSX32]
-		$File "source\linux\libspeex.a" [$LINUX]
+		$File "source\linux\libspeex.a" [$LINUX32]
 	}
 }

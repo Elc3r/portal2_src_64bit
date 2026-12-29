@@ -635,7 +635,7 @@ void GLMContext::DumpCaps( void )
 	#define	dumpfield_hex( fff )	printf( "\n  %-30s : 0x%08x", #fff, (int) m_caps.fff )
 	#define	dumpfield_str( fff )	printf( "\n  %-30s : %s", #fff, m_caps.fff )
 
-	printf("\n-------------------------------- context caps for context %08x", (uint)this);
+	printf("\n-------------------------------- context caps for context %p", static_cast<void *>( this ));
 
 	dumpfield( m_fullscreen );
 	dumpfield( m_accelerated );
@@ -4341,7 +4341,7 @@ void GLMContext::GenDebugFontTex( void )
 		
 		//-----------------------------------------------------
 		// fetch elements of font data and make texels... we're doing the whole slab so we don't really need the stride info
-		unsigned long *destTexelPtr = (unsigned long *)lockAddress;
+		uint32 *destTexelPtr = reinterpret_cast<uint32 *>( lockAddress );
 
 		for( int index = 0; index < 16384; index++ )
 		{
@@ -4783,7 +4783,7 @@ void GLMContext::DrawRangeElementsNonInline( GLenum mode, GLuint start, GLuint e
 	if ( pIndexBuf->m_bPseudo )
 	{
 		// you have to pass actual address, not offset
-		indicesActual = (void*)( (int)indicesActual + (int)pIndexBuf->m_pPseudoBuf );
+		indicesActual = pIndexBuf->m_pPseudoBuf + reinterpret_cast<uintptr_t>( indices );
 	}
 
 #if GL_ENABLE_INDEX_VERIFICATION
