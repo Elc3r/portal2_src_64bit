@@ -1,0 +1,178 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+class KeyValues;
+
+namespace peti
+{
+struct Cell
+{
+	int32_t x, y, z;
+	Cell( int32_t x = 0, int32_t y = 0, int32_t z = 0 ) : x(x), y(y), z(z) {}
+	bool operator==( Cell b ) const { return x == b.x && y == b.y && z == b.z; }
+	Cell operator+( Cell b ) const { return Cell( x+b.x, y+b.y, z+b.z ); }
+	int32_t Axis( int axis ) const { return axis == 0 ? x : axis == 1 ? y : z; }
+};
+
+// Columns of the Source pitch/yaw/roll rotation. Footprints and attachment
+// surfaces use quarter turns even when the visible model has a finer yaw.
+struct Basis
+{
+	Cell x, y, z;
+	explicit Basis( Cell angles )
+	{
+		auto sine = [](int degrees) {
+			static const int values[] = { 0, 1, 0, -1 };
+			return values[((degrees % 360 + 405) / 90) % 4];
+		};
+		const int sp = sine(angles.x), cp = sine(angles.x % 360 + 90);
+		const int sy = sine(angles.y), cy = sine(angles.y % 360 + 90);
+		const int sr = sine(angles.z), cr = sine(angles.z % 360 + 90);
+		x = Cell(cp*cy, cp*sy, -sp);
+		y = Cell(sr*sp*cy-cr*sy, sr*sp*sy+cr*cy, sr*cp);
+		z = Cell(cr*sp*cy+sr*sy, cr*sp*sy-sr*cy, cr*cp);
+	}
+
+	Cell Apply( Cell p ) const
+	{
+		return Cell( x.x*p.x + y.x*p.y + z.x*p.z,
+		             x.y*p.x + y.y*p.y + z.y*p.z,
+		             x.z*p.x + y.z*p.y + z.z*p.z );
+	}
+};
+
+struct Voxel
+{
+	bool solid = true;
+	bool portal[3] = { true, true, true };
+};
+
+// Negative X/Y/Z faces are stored on the cell. Positive faces share the next
+// cell's bits, hence the extra layer on each axis in the save file.
+class Grid
+{
+public:
+	static const int MaxSize = 25;
+	Grid() { Resize( Cell(8,6,4) ); }
+	bool Resize( Cell size );
+	Cell Size() const { return size; }
+	bool Contains( Cell p ) const;
+	bool Solid( Cell p ) const { return !Contains(p) || At(p).solid; }
+	Voxel &At( Cell p ) { return cells[Index(p)]; }
+	const Voxel &At( Cell p ) const { return cells[Index(p)]; }
+	bool &Portal( Cell p, int face );
+	static Cell Normal( int face );
+private:
+	size_t Index( Cell p ) const { return (size_t(p.z)*(size.y+1)+p.y)*(size.x+1)+p.x; }
+	Cell size;
+	std::vector<Voxel> cells;
+};
+
+struct Instance
+{
+	std::string name;
+	int32_t entities = 0, brushes = 0, sides = 0;
+};
+struct Model
+{
+	std::string mesh, texture;
+};
+struct SubType
+{
+	std::string name, image, tooltip;
+	Cell palette = Cell(-1,-1,-1);
+	std::vector<Model> models;
+	std::map<std::string,std::string> sounds, animations;
+};
+using Fields = std::map<std::string,std::string>;
+struct Surface
+{
+	Cell normal, pos;
+};
+struct OccupiedVoxel
+{
+	Cell pos;
+	uint32_t type, against;
+	std::vector<Surface> surfaces;
+};
+struct ConnectionPoint
+{
+	Cell dir, pos, signageOffset;
+	int32_t priority, group;
+};
+struct EmbedFace
+{
+	Cell center, dimensions;
+	std::string grid;
+};
+struct Overlay
+{
+	Cell center, dimensions;
+	std::string material;
+	int32_t rotation;
+};
+struct Definition
+{
+	std::string type, itemClass, invalidSurface, targetName;
+	std::string subTypeProperty, movementHandle, desiredFacing;
+	bool copyable = true, deletable = true, occupies = true;
+	bool pseudoHandle = false, anchorOnGoo = false, anchorOnBarriers = false;
+	Cell offset;
+	std::vector<SubType> subtypes;
+	std::vector<Instance> instances;
+	std::vector<OccupiedVoxel> occupied;
+	std::vector<Cell> embedded;
+	std::vector<EmbedFace> faces;
+	std::vector<Overlay> overlays;
+	std::vector<ConnectionPoint> points;
+	Fields defaults, variables;
+	std::map<std::string,int32_t> indices;
+	std::map<std::string,Fields> inputs, outputs;
+};
+using Catalog = std::map<std::string,Definition>;
+bool ParseCatalog( KeyValues &root, Catalog &catalog );
+
+struct Item
+{
+	std::string type;
+	Cell pos, angles;
+	float local[3] = {};
+	bool deletable = true;
+	Fields properties;
+};
+struct Connection
+{
+	int32_t sender, receiver;
+	std::string type;
+};
+struct Chamber
+{
+	Grid grid;
+	std::vector<Item> items;
+	std::vector<Connection> connections;
+	float compileTime = 15.0f;
+	void Initialize();
+	bool Place( const Catalog &catalog, Item item, int moving = -1 );
+	bool Copy( const Catalog &catalog, int index, Cell destination );
+	bool Remove( int index );
+	bool Connect( const Catalog &catalog, int sender, int receiver, const std::string &type );
+	bool Valid( const Catalog &catalog ) const;
+	float Budget( const Catalog &catalog ) const;
+	bool OverLimits( const Catalog &catalog ) const;
+};
+
+class History
+{
+public:
+	void Reset();
+	void Record( const Chamber &before );
+	bool Undo( Chamber &current );
+	bool Redo( Chamber &current );
+private:
+	std::vector<Chamber> undo, redo;
+};
+}

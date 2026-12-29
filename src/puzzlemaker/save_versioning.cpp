@@ -1,0 +1,296 @@
+#include "save_versioning.h"
+#include <cmath>
+#include <cstdlib>
+#include "interface.h"
+
+namespace peti
+{
+static const int PuzzleAppID = 644;
+static const char *const planes[] = { "Solid", "Portal0", "Portal1", "Portal2" };
+
+static bool ParseCell( const char *text, Cell &p )
+{
+	int32_t coords[3];
+	for ( int i = 0; i < 3; ++i )
+	{
+		char *end;
+		int64_t n = strtoll( text, &end, 10 );
+		if ( text == end || n < INT32_MIN || n > INT32_MAX )
+			return false;
+		coords[i] = int32_t(n);
+		text = end;
+	}
+	p = Cell( coords[0], coords[1], coords[2] );
+	return !*text;
+}
+
+static void SetCell( KeyValues &key, const char *name, Cell p )
+{
+	char value[48];
+	V_snprintf( value, sizeof(value), "%d %d %d", p.x, p.y, p.z );
+	key.SetString( name, value );
+}
+
+static void WriteGrid( KeyValues &root, const Grid &grid )
+{
+	Cell size = grid.Size();
+	SetCell( root, "ChamberSize", size );
+	KeyValues *voxels = root.FindKey( "Voxels", true );
+	for ( int channel = 0; channel < 4; ++channel )
+	{
+		KeyValues *plane = voxels->FindKey( planes[channel], true );
+		for ( int z = 0; z <= size.z; ++z )
+		{
+			char key[16];
+			V_snprintf( key, sizeof(key), "Z%d", z );
+			KeyValues *slice = plane->FindKey( key, true );
+			for ( int y = size.y; y >= 0; --y )
+			{
+				V_snprintf( key, sizeof(key), "Y%d", y );
+				// The sentinel prevents numeric conversion by KeyValues.
+				std::string bits("f");
+				for ( int x = 0; x <= size.x; ++x )
+				{
+					const Voxel &v = grid.At( {x,y,z} );
+					bits += (channel ? v.portal[channel-1] : v.solid) ? '1' : '0';
+				}
+				slice->SetString( key, bits.c_str() );
+			}
+		}
+	}
+}
+
+static bool ReadGrid( KeyValues &root, Grid &grid )
+{
+	Cell size;
+	if ( !ParseCell(root.GetString("ChamberSize"), size) || !grid.Resize(size) )
+		return false;
+	for ( int channel = 0; channel < 4; ++channel )
+		for ( int z = 0; z <= size.z; ++z )
+			for ( int y = size.y; y >= 0; --y )
+			{
+				char key[64];
+				V_snprintf( key, sizeof(key), "Voxels/%s/Z%d/Y%d", planes[channel], z, y );
+				const char *bits = root.GetString(key);
+				if ( *bits != 'f' || V_strlen(bits) != size.x+2 )
+					return false;
+				for ( int x = 0; x <= size.x; ++x )
+				{
+					Voxel &v = grid.At( {x,y,z} );
+					if ( bits[x+1] != '0' && bits[x+1] != '1' )
+						return false;
+					(channel ? v.portal[channel-1] : v.solid) = bits[x+1] == '1';
+				}
+			}
+	return true;
+}
+
+static KeyValues *Append( KeyValues *parent, const char *name )
+{
+	KeyValues *child = new KeyValues(name);
+	parent->AddSubKey(child);
+	return child;
+}
+
+static bool ConvertVoxels( KeyValues &root )
+{
+	Cell size;
+	Grid grid;
+	KeyValues *old = root.FindKey("Voxels");
+	if ( !old || !ParseCell(root.GetString("ChamberSize"), size) || !grid.Resize(size) )
+		return false;
+	for ( int z = 0; z <= size.z; ++z )
+		for ( int y = 0; y <= size.y; ++y )
+			for ( int x = 0; x <= size.x; ++x )
+			{
+				Voxel &v = grid.At({x,y,z});
+				v.solid = v.portal[0] = v.portal[1] = v.portal[2] = false;
+			}
+	for ( KeyValues *k = old->GetFirstTrueSubKey(); k; k = k->GetNextTrueSubKey() )
+	{
+		if ( V_stricmp(k->GetName(), "Voxel") )
+			continue;
+		Cell p;
+		if ( !ParseCell(k->GetString("Position"), p) )
+			return false;
+		for ( int i = 0; i < 3; ++i )
+			if ( p.Axis(i) < 0 || p.Axis(i) > size.Axis(i) )
+				return false;
+		Voxel &v = grid.At(p);
+		v.solid = k->GetBool("Solid");
+		for ( int i = 0; i < 3; ++i )
+			v.portal[i] = k->GetBool(planes[i+1]);
+	}
+	root.RemoveSubKey(old);
+	old->deleteThis();
+	WriteGrid(root, grid);
+	return true;
+}
+
+static bool AddCoopDoors( KeyValues &root )
+{
+	KeyValues *items = root.FindKey("Items");
+	if ( !items )
+		return false;
+	int indices[] = { -1,-1 };
+	int last = -1;
+	for ( KeyValues *k = items->GetFirstTrueSubKey(); k; k = k->GetNextTrueSubKey() )
+	{
+		int index = k->GetInt("Index",-1);
+		if ( index > last )
+			last = index;
+		if ( !V_stricmp(k->GetString("Type"),"ITEM_ENTRY_DOOR") ) indices[0] = index;
+		if ( !V_stricmp(k->GetString("Type"),"ITEM_EXIT_DOOR") ) indices[1] = index;
+	}
+	if ( indices[0] < 0 || indices[1] < 0 || last > INT32_MAX-2 )
+		return false;
+	for ( int i = 0; i < 2; ++i )
+	{
+		KeyValues *item = Append(items,"Item");
+		item->SetInt("Index",++last);
+		item->SetString("Type",i ? "ITEM_COOP_EXIT_DOOR" : "ITEM_COOP_ENTRY_DOOR");
+		item->SetInt("Deletable",0);
+		for ( const char *key : { "VoxelPos", "LocalPos", "Angles", "Facing" } )
+			item->SetString(key,"0 0 0");
+		item->SetInt("ITEM_PROPERTY_CONNECTION_COUNT",0);
+		item->SetInt("ITEM_PROPERTY_START_OPEN",1);
+		item->SetInt("DoorInstanceID",0);
+		item->SetInt("Enabled",0);
+		KeyValues *link = Append(root.FindKey("Connections",true),"Connection");
+		link->SetInt("Sender",indices[i]);
+		link->SetInt("Receiver",last);
+		link->SetString("Type","CONNECTION_BARRIER_ANCHOR_TO_EXTENT");
+	}
+	return true;
+}
+
+bool Upgrade( KeyValues &root )
+{
+	int version = root.GetInt("Version");
+	if ( version < 9 || version > SAVE_FILE_VERSION_NUMBER || root.GetInt("AppID") != PuzzleAppID )
+		return false;
+	if ( version <= 11 )
+	{
+		KeyValues *items = root.FindKey("Items");
+		for ( KeyValues *k = items ? items->GetFirstTrueSubKey() : nullptr; k; k = k->GetNextTrueSubKey() )
+		{
+			std::string type = k->GetString("Type");
+			if ( version == 9 )
+			{
+				if ( type == "ITEM_BUTTON_WEIGHTED" || type == "ITEM_BUTTON_CUBE" || type == "ITEM_BUTTON_SPHERE" )
+					k->SetString("Type","ITEM_BUTTON_FLOOR");
+				if ( type == "ITEM_CUBE_WEIGHTED" || type == "ITEM_CUBE_COMPANION" || type == "ITEM_CUBE_SPHERE" || type == "ITEM_CUBE_REFLECTOR" )
+					k->SetString("Type","ITEM_CUBE");
+				if ( type == "ITEM_PAINT_BOUNCE" || type == "ITEM_PAINT_SPEED" || type == "ITEM_PAINT_PORTAL" || type == "ITEM_PAINT_WATER" )
+					k->SetString("Type","ITEM_PAINT_SPLAT");
+			}
+			if ( type == "ITEM_GLASS" )
+				k->SetString("Type","ITEM_BARRIER");
+		}
+		if ( version <= 10 )
+		{
+			if ( KeyValues *k = root.FindKey("TimeStamp") ) k->SetName("Timestamp_Created");
+			if ( KeyValues *k = root.FindKey("UGCHandle") ) k->SetName("FileID");
+		}
+	}
+	if ( version <= 12 && !ConvertVoxels(root) )
+		return false;
+	if ( version <= 13 && !AddCoopDoors(root) )
+		return false;
+	root.SetInt("Version",SAVE_FILE_VERSION_NUMBER);
+	return true;
+}
+
+void WritePuzzle( KeyValues &root, const Chamber &c, const PuzzleFilesInfo_t &info, bool dirty )
+{
+	root.SetName("portal2_puzzle");
+	root.SetInt("AppID",PuzzleAppID);
+	root.SetInt("Version",SAVE_FILE_VERSION_NUMBER);
+	root.SetString("Title",info.m_strPuzzleTitle.Get());
+	root.SetString("Description",info.m_strDescription.Get());
+	root.SetUint64("FileID",info.m_uFileID);
+	root.SetUint64("Timestamp_Created",info.m_uTimeStamp_Created);
+	root.SetUint64("Timestamp_Modified",info.m_uTimeStamp_Modified);
+	root.SetInt("Coop",info.m_bIsCoop);
+	root.SetFloat("CompileTime",c.compileTime);
+	root.SetInt("PreviewDirty",dirty);
+	WriteGrid(root,c.grid);
+	KeyValues *items = Append(&root,"Items");
+	int index = 0;
+	for ( const Item &item : c.items )
+	{
+		KeyValues *k = Append(items,"Item");
+		k->SetInt("Index",index++);
+		k->SetString("Type",item.type.c_str());
+		k->SetInt("Deletable",item.deletable);
+		SetCell(*k,"VoxelPos",item.pos);
+		SetCell(*k,"Angles",item.angles);
+		char vec[64];
+		V_snprintf(vec,sizeof(vec),"%.9g %.9g %.9g",item.local[0],item.local[1],item.local[2]);
+		k->SetString("LocalPos",vec);
+		for ( const auto &field : item.properties )
+			k->SetString(field.first.c_str(),field.second.c_str());
+	}
+	KeyValues *links = Append(&root,"Connections");
+	for ( const Connection &link : c.connections )
+	{
+		KeyValues *k = Append(links,"Connection");
+		k->SetInt("Sender",link.sender);
+		k->SetInt("Receiver",link.receiver);
+		k->SetString("Type",link.type.c_str());
+	}
+}
+
+bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &dirty )
+{
+	Chamber c;
+	if ( V_stricmp(root.GetName(),"portal2_puzzle") || !Upgrade(root) || !ReadGrid(root,c.grid) )
+		return false;
+	std::map<int,int> indices;
+	KeyValues *items = root.FindKey("Items");
+	if ( !items )
+		return false;
+	for ( KeyValues *k = items->GetFirstTrueSubKey(); k; k = k->GetNextTrueSubKey() )
+	{
+		int index = k->GetInt("Index",-1);
+		Item item;
+		item.type = k->GetString("Type");
+		if ( item.type.empty() || index < 0 || !indices.emplace(index,int(c.items.size())).second ||
+		     !ParseCell(k->GetString("VoxelPos"),item.pos) || !c.grid.Contains(item.pos) ||
+		     !ParseCell(k->GetString("Angles"),item.angles) )
+			return false;
+		item.deletable = k->GetBool("Deletable",true);
+		if ( sscanf(k->GetString("LocalPos","0 0 0"),"%f %f %f",&item.local[0],&item.local[1],&item.local[2]) != 3 )
+			return false;
+		for ( float f : item.local )
+			if ( !std::isfinite(f) ) return false;
+		for ( KeyValues *v = k->GetFirstValue(); v; v = v->GetNextValue() )
+		{
+			bool reserved = false;
+			for ( const char *key : { "Index", "Type", "VoxelPos", "LocalPos", "Angles", "Deletable" } )
+				reserved |= !V_stricmp(key,v->GetName());
+			if ( !reserved )
+				item.properties[v->GetName()] = v->GetString();
+		}
+		c.items.push_back(item);
+	}
+	KeyValues *links = root.FindKey("Connections");
+	for ( KeyValues *k = links ? links->GetFirstTrueSubKey() : nullptr; k; k = k->GetNextTrueSubKey() )
+	{
+		auto a = indices.find(k->GetInt("Sender",-1)), b = indices.find(k->GetInt("Receiver",-1));
+		if ( a == indices.end() || b == indices.end() || a == b || !*k->GetString("Type") )
+			return false;
+		c.connections.push_back({a->second,b->second,k->GetString("Type")});
+	}
+	c.compileTime = root.GetFloat("CompileTime",15.0f);
+	info.m_strPuzzleTitle = root.GetString("Title");
+	info.m_strDescription = root.GetString("Description");
+	info.m_uFileID = root.GetUint64("FileID");
+	info.m_uTimeStamp_Created = root.GetUint64("Timestamp_Created");
+	info.m_uTimeStamp_Modified = root.GetUint64("Timestamp_Modified");
+	info.m_bIsCoop = root.GetBool("Coop");
+	dirty = root.GetBool("PreviewDirty",true);
+	out = std::move(c);
+	return true;
+}
+}

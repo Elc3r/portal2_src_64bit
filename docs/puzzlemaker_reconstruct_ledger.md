@@ -110,3 +110,10 @@ The corresponding source stem is the object stem. Count is the number of named M
 | utils.obj | 44 |
 | vbsp_test.obj | 13 |
 | viewport.obj | 164 |
+
+## Data and assets milestone
+
+- Static Linux library compiled through VPC. Grid indexing and portal planes follow ELF 0x65920. History uses a local limit of 64 snapshots. No original limit established.
+- The global row prefix at ELF 0x28d40c is initialized to "f" at 0x36bd1. REA `ev_31d13ac477bfb92833c7b13a9e57e0834f1a558d3ca47aa48e9c11f393cf785b` and direct disassembly identify the version table 0x113490, 0x1133c0, 0x113720, 0x113930 and 0x114590. The 64-bit KeyValues test passed a text round trip with high-bit IDs, all four 26-bit voxel planes, a synthetic v9 upgrade, bad row rejection and undo/redo. Retail saves still need comparison.
+- Standalone 3DS and PNG tests passed on 188 meshes (476197 triangles) and 192 images (25022393 pixels), including negative cases. Reader handles geometry and UVs, no animation tracks, smoothing or material groups. PNG dimensions limited to 4096. Original uses selection meshes separately from MDL props (ELF 0x109f50).
+- REA Linux session closed and investigation saved to rea-linux.json. Ghidra created a temporary private ELF copy automatically on open. It was moved to the persistent input directory and the temporary project was cleaned up on close.
