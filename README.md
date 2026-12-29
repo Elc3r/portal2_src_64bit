@@ -89,11 +89,14 @@ of your Steam game data without modifying your Steam installation.
 See the [Windows build guide](BUILD_WINDOWS.md) for prerequisites, build and
 launch steps, and [known limitations](BUILD_WINDOWS.md#known-limitations).
 
-## Linux x64 (in development)
+## Linux x64 (experimental)
 
-The [Linux build guide](BUILD_LINUX.md) covers the native launcher, engine and
-support libraries. A headless startup test runs without Steam or game data.
-The client, server and matchmaking modules are still pending.
+An experimental 64-bit Linux build compiles all 58 targets (including `engine`,
+`matchmaking`, `client` and `server`) using `/no_steam`, SDL2, ToGL and FFmpeg.
+It supports headless offscreen startup and map loading without Steam.
+
+See the [Linux build guide](BUILD_LINUX.md) for prerequisites, build steps and
+current limitations.
 
 ## Credits and contact
 

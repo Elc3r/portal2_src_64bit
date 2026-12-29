@@ -592,7 +592,7 @@ public:
 	virtual void SetJobIDSource( JobID_t jobId ) { Hdr().set_job_id_source( jobId ); }
 	virtual void SetSourceAppID( AppId_t appId ) { Hdr().set_source_app_id( appId ); }
 
-	virtual CSteamID GetClientSteamID() const { return ConstHdr().client_steam_id(); }
+	virtual CSteamID GetClientSteamID() const { return CSteamID( static_cast<uint64>( ConstHdr().client_steam_id() ) ); }
 private:
 
 	// Pointer to message hdr and whether we allocated it

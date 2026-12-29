@@ -595,7 +595,7 @@ void CMaterialSystem::CleanUpDebugMaterials()
 //-----------------------------------------------------------------------------
 CMaterialSystem::CMaterialSystem()
 {
-	m_nRenderThreadID = 0xFFFFFFFF;
+	m_nRenderThreadID = (ThreadId_t)-1;
 	m_ShaderHInst = 0;
 	m_pMaterialProxyFactory = NULL;
 	m_pClientMaterialSystemInterface = NULL;
@@ -3580,7 +3580,7 @@ void CMaterialSystem::ThreadExecuteQueuedContext( CMatQueuedRenderContext *pCont
 	}
 
 	m_pRenderContext =  NULL;
-	m_nRenderThreadID = 0xFFFFFFFF; 
+	m_nRenderThreadID = (ThreadId_t)-1;
 }
 
 IThreadPool *CMaterialSystem::CreateMatQueueThreadPool()

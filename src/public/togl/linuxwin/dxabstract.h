@@ -227,7 +227,7 @@ struct TOGL_CLASS IDirect3DQuery9 : public IDirect3DResource9	//was IUnknown
 	GLMContext				*m_ctx;
 	CGLMQuery				*m_query;
 	
-	uint					m_nIssueStartThreadID, m_nIssueEndThreadID;
+	ThreadId_t				m_nIssueStartThreadID, m_nIssueEndThreadID;
 	uint					m_nIssueStartDrawCallIndex, m_nIssueEndDrawCallIndex;
 	uint					m_nIssueStartFrameIndex, m_nIssueEndFrameIndex;
 	uint					m_nIssueStartQueryCreationCounter, m_nIssueEndQueryCreationCounter;
@@ -523,7 +523,7 @@ struct TOGL_CLASS IDirect3DDevice9 : public IUnknown
 
 	void TOGLMETHODCALLTYPE AcquireThreadOwnership( );
 	void TOGLMETHODCALLTYPE ReleaseThreadOwnership( );
-	inline DWORD TOGLMETHODCALLTYPE GetCurrentOwnerThreadId() const { return m_ctx->m_nCurOwnerThreadId; }
+	inline ThreadId_t TOGLMETHODCALLTYPE GetCurrentOwnerThreadId() const { return m_ctx->m_nCurOwnerThreadId; }
 
 	FORCEINLINE void TOGLMETHODCALLTYPE SetMaxUsedVertexShaderConstantsHint( uint nMaxReg );
 	void TOGLMETHODCALLTYPE SetMaxUsedVertexShaderConstantsHintNonInline( uint nMaxReg );

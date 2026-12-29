@@ -435,7 +435,7 @@ static ConVar host_ShowIPCCallCount( "host_ShowIPCCallCount", "0", 0, "Print # o
 ConVar vprof_server_spike_threshold( "vprof_server_spike_threshold", "999.0" );
 ConVar vprof_server_thread( "vprof_server_thread", "0" );
 
-static unsigned g_MainThreadId = ThreadGetCurrentId();
+static ThreadId_t g_MainThreadId = ThreadGetCurrentId();
 
 extern bool gfBackground;
 

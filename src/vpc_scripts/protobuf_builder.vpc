@@ -10,8 +10,10 @@ $CustomBuildStep "proto"
 					"$SRCDIR/devtools/bin/osx32/protoc --proto_path=$SRCDIR\thirdparty\protobuf-2.3.0\src --proto_path=$(InputDir) --proto_path=$SRCDIR\gcsdk --cpp_out=$GENERATED_PROTO_DIR $(InputPath)" [$OSX32]
 	$CommandLine "mkdir -p $GENERATED_PROTO_DIR;" \
 					"$SRCDIR/devtools/bin/protoc_macos --proto_path=$SRCDIR/thirdparty/protobuf-2.3.0/src --proto_path=$(InputDir) --proto_path=$SRCDIR/gcsdk --cpp_out=$GENERATED_PROTO_DIR $(InputPath)" [$OSX64]
+	$CommandLine	"mkdir -p $GENERATED_PROTO_DIR;" \
+					"$SRCDIR/devtools/bin/protoc_linux --proto_path=$SRCDIR/thirdparty/protobuf-2.3.0/src --proto_path=$(InputDir) --proto_path=$SRCDIR/gcsdk --cpp_out=$GENERATED_PROTO_DIR $(InputPath)" [$LINUX64]
 	$CommandLine	"mkdir $GENERATED_PROTO_DIR 2> /dev/null;"  \
-					"$SRCDIR/gcsdk/bin/linux/protoc --proto_path=$SRCDIR\thirdparty\protobuf-2.3.0\src --proto_path=$(InputDir) --proto_path=$SRCDIR\gcsdk --cpp_out=$GENERATED_PROTO_DIR $(InputPath)" [$LINUX]
+					"$SRCDIR/gcsdk/bin/linux/protoc --proto_path=$SRCDIR\thirdparty\protobuf-2.3.0\src --proto_path=$(InputDir) --proto_path=$SRCDIR\gcsdk --cpp_out=$GENERATED_PROTO_DIR $(InputPath)" [$LINUX32]
 	$Outputs		"$GENERATED_PROTO_DIR\$(InputName).pb.cc;$GENERATED_PROTO_DIR\$(InputName).pb.h"
 }
 

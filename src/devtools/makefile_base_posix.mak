@@ -88,8 +88,8 @@ ifeq ($(TARGET_PLATFORM)-$(USE_VALVE_BINDIR),linux64-0)
 	MATH_OPTIMIZATIONS = -fno-math-errno
 	SYSTEM_CFLAGS := $(shell pkg-config --cflags sdl2 freetype2 fontconfig)
 	CPPFLAGS += $(SYSTEM_CFLAGS)
-	CXXFLAGS = $(CFLAGS) -std=gnu++11 -fasm-blocks -fms-extensions -Wno-c++11-narrowing \
-		-Wno-deprecated-register -Wno-expansion-to-defined -Wno-ignored-attributes -Wno-return-type-c-linkage
+	CXXFLAGS = $(CFLAGS) -std=gnu++11 -fasm-blocks -fms-extensions -fno-delete-null-pointer-checks \
+		-Wno-c++11-narrowing -Wno-deprecated-register -Wno-expansion-to-defined -Wno-ignored-attributes -Wno-return-type-c-linkage
 	COMPILE_SOURCE = $(if $(filter %.c,$<),$(CC) $(CFLAGS) -std=gnu99,$(CXX) $(CXXFLAGS))
 	LDFLAGS += -Wl,--build-id -Wl,-rpath,'$$ORIGIN'
 	SHLIBLDFLAGS = -shared $(LDFLAGS) -Wl,--no-undefined

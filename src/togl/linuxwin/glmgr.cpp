@@ -478,7 +478,7 @@ void GLMContext::MakeCurrent( bool bRenderThread )
 		}
 	}
 #else
-	uint32 dwThreadId = ThreadGetCurrentId();
+	ThreadId_t dwThreadId = ThreadGetCurrentId();
 
 	if ( bRenderThread || dwThreadId == m_dwRenderThreadId )
 	{

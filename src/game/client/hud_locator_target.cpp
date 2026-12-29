@@ -627,10 +627,12 @@ void CLocatorTarget::SetBinding( const char *pszBinding )
 	// Get our steam controller handles ready
 	uint64 nSteamControllerHandles[STEAM_CONTROLLER_MAX_COUNT];
 	int nSteamControllerCount = 0;
+#if !defined( NO_STEAM )
 	if ( nBindingLookupFlags == BINDINGLOOKUP_STEAMCONTROLLER_ONLY && steamapicontext && steamapicontext->SteamController() )
 	{
 		nSteamControllerCount = steamapicontext->SteamController()->GetConnectedControllers( nSteamControllerHandles );
 	}
+#endif
 
 // 	Msg("    m_bWasControllerLast     : %s\n", m_bWasControllerLast ? "TRUE" : "FALSE" );
 // 	Msg("    m_bWasSteamControllerLast: %s\n", m_bWasSteamControllerLast ? "TRUE" : "FALSE" );
@@ -638,6 +640,7 @@ void CLocatorTarget::SetBinding( const char *pszBinding )
 
 	while ( pchToken )
 	{
+#if !defined( NO_STEAM )
 		if ( nBindingLookupFlags == BINDINGLOOKUP_STEAMCONTROLLER_ONLY && nSteamControllerCount > 0 )
 		{
 			int index = g_pInputSystem->GetSteamControllerIndexForSlot( nSlot );
@@ -671,6 +674,7 @@ void CLocatorTarget::SetBinding( const char *pszBinding )
 			}
 		}
 		else
+#endif
 		{
 			// Get the first parameter
 			int iTokenBindingCount = 0;
@@ -782,8 +786,10 @@ void CLocatorTarget::SetSteamControllerBindingToOrigin( EControllerActionOrigin 
 		// The HUD font covers Steam Controller origins only. Map newer pads
 		// back to that layout before looking up their localization tokens.
 		EControllerActionOrigin origin = pOrigins[i];
+#if !defined( NO_STEAM )
 		if ( (unsigned)origin >= ARRAYSIZE( g_SteamControllerOriginStrings ) )
 			origin = steamapicontext->SteamController()->TranslateActionOrigin( k_ESteamInputType_SteamController, origin );
+#endif
 		if ( origin == k_EControllerActionOrigin_None || (unsigned)origin >= ARRAYSIZE( g_SteamControllerOriginStrings ) )
 			continue;
 		if ( m_iBindingChoicesCount >= MAX_LOCATOR_BINDINGS_SHOWN )

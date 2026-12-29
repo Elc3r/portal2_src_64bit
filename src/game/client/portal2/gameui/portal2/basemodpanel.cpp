@@ -458,7 +458,7 @@ CBaseModPanel::CBaseModPanel(): BaseClass(0, "CBaseModPanel"),
 
 #endif // !NO_STEAM
 
-#if !defined(_GAMECONSOLE )
+#if !defined(_GAMECONSOLE ) && !defined( NO_STEAM )
 	m_eCurrentQuickPlayEnumerationType = k_EWorkshopEnumerationTypeRankedByVote;
 #endif 
 }

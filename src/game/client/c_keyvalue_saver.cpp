@@ -60,7 +60,10 @@ void C_KeyValueSaver::Shutdown( void )
 
 	for ( int i = 0; i < m_KeyValueData.Count(); ++i )
 	{
-		m_KeyValueData[ i ].pKeyValues->deleteThis();
+		if ( m_KeyValueData[ i ].pKeyValues )
+		{
+			m_KeyValueData[ i ].pKeyValues->deleteThis();
+		}
 		m_KeyValueData[ i ].pKeyValues = NULL;
 	}
 

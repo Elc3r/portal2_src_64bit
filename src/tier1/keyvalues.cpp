@@ -1954,7 +1954,10 @@ KeyValues::types_t KeyValues::GetDataType(const char *keyName)
 //-----------------------------------------------------------------------------
 void KeyValues::deleteThis()
 {
-	delete this;
+	if ( this )
+	{
+		delete this;
+	}
 }
 
 //-----------------------------------------------------------------------------

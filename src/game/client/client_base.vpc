@@ -67,7 +67,7 @@ $Configuration
 	$Linker [!$PS3]
 	{
 		$SystemLibraries				"iconv" [$OSXALL]
-		$SystemFrameworks				"Carbon"
+		$SystemFrameworks				"Carbon" [$OSXALL]
 		$IgnoreImportLibrary			"TRUE"
 		$AdditionalDependencies			"$BASE winmm.lib"	[$WIN32]
 		$AdditionalDependencies			"$BASE winmm.lib rpcrt4.lib ws2_32.lib"	[$WIN64]

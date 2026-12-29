@@ -199,6 +199,7 @@ static ControllerDigitalActionState g_ControllerDigitalActionState[STEAM_CONTROL
 static ControllerAnalogActionHandle_t g_ControllerMoveHandle;
 static ControllerAnalogActionHandle_t g_ControllerCameraHandle;
 
+#if !defined( NO_STEAM )
 static bool InitControllerTables()
 {
 	for ( int i = 0; i < ARRAYSIZE( g_ControllerDigitalGameActions ); ++i )
@@ -228,6 +229,7 @@ static bool InitControllerTables()
 
 	return true;
 }
+#endif // !NO_STEAM
 
 //-----------------------------------------------------------------------------
 // Purpose: SteamControllerMove -- main entry point for applying Steam Controller Movements
@@ -235,6 +237,9 @@ static bool InitControllerTables()
 //-----------------------------------------------------------------------------
 void CInput::SteamControllerMove( int nSlot, float flFrametime, CUserCmd *cmd )
 {
+#if defined( NO_STEAM )
+	return;
+#else
 	static bool bWasUIVisible = true;
 
 	if ( enginevgui->IsGameUIVisible() )
@@ -419,4 +424,5 @@ void CInput::SteamControllerMove( int nSlot, float flFrametime, CUserCmd *cmd )
 	}
 
 	engine->SetViewAngles( viewangles );
+#endif
 }

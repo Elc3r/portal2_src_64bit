@@ -60,7 +60,9 @@
 /src/external/vpc/devtools/bin/vpc_linux
 /src/devtools/bin/vpc_linux
 /src/**/*_linux64.mak
+/src/**/*_linux64_*.mak
 /src/**/*_linux64.project
+/src/**/*_linux64_*.project
 /src/**/obj_*_linux64/
 /src/lib/public/linux64/
 /src/lib/common/linux64/

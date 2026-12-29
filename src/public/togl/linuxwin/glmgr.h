@@ -1485,7 +1485,7 @@ class GLMContext
 #endif
 
 		FORCEINLINE void SetMaxUsedVertexShaderConstantsHint( uint nMaxConstants );
-		FORCEINLINE DWORD GetCurrentOwnerThreadId() const { return m_nCurOwnerThreadId; }
+		FORCEINLINE ThreadId_t GetCurrentOwnerThreadId() const { return m_nCurOwnerThreadId; }
 								
 	protected:
 		friend class GLMgr;				// only GLMgr can make GLMContext objects
@@ -1602,7 +1602,7 @@ class GLMContext
 		// members------------------------------------------
 						
 		// context
-		DWORD							m_nCurOwnerThreadId;
+		ThreadId_t						m_nCurOwnerThreadId;
 		uint							m_nThreadOwnershipReleaseCounter;
 
 		bool							m_bUseSamplerObjects;
@@ -1777,7 +1777,7 @@ class GLMContext
 												
 		int							    m_nMaxUsedVertexProgramConstantsHint;
 		
-		uint32							m_dwRenderThreadId;
+		ThreadId_t						m_dwRenderThreadId;
 		volatile bool					m_bIsThreading;
 
 		uint m_nCurFrame;

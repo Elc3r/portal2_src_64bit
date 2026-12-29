@@ -24,8 +24,8 @@ $Configuration
 		// $PreprocessorDefinitions		"$BASE;PUZZLEMAKER_DLL_IMPORT"				[ $WIN32 ]
 		// Keep Workshop browsing and play independent of PORTAL2_PUZZLEMAKER.
 		// The editor library is unavailable on 64-bit macOS, but Steamworks is available.
-		$PreprocessorDefinitions		"$BASE;PORTAL2_WORKSHOP"						[ $WIN32 || $WIN64 || $OSXALL || $LINUX ]
-		$PreprocessorDefinitions		"$BASE;PORTAL2_PUZZLEMAKER"					[ ($WIN32 || $OSXALL || $LINUX) && !$OSX64 ]
+		$PreprocessorDefinitions		"$BASE;PORTAL2_WORKSHOP"						[ ($WIN32 || $WIN64 || $OSXALL || $LINUX) && !$NO_STEAM ]
+		$PreprocessorDefinitions		"$BASE;PORTAL2_PUZZLEMAKER"					[ ($WIN32 || $OSXALL || $LINUX) && !$OSX64 && !$LINUX64 ]
 	}
 
 	$Linker
@@ -468,10 +468,10 @@ $Project "Client (Portal 2)"
 								"portal2\gameui\portal2\vdownloads.cpp" \
 								"portal2\gameui\portal2\vgetlegacydata.cpp" \
 								"portal2\gameui\portal2\vkeyboardmouse.cpp" \
-								"portal2\gameui\portal2\vcommunitymapdialog.cpp" \
-								"portal2\gameui\portal2\vquickplay.cpp" \
+								"portal2\gameui\portal2\vcommunitymapdialog.cpp" [!$NO_STEAM] \
+								"portal2\gameui\portal2\vquickplay.cpp" [!$NO_STEAM] \
 								"portal2\gameui\portal2\vplaytestdemosdialog.cpp" \
-								"portal2\gameui\portal2\vratemapdialog.cpp" \
+								"portal2\gameui\portal2\vratemapdialog.cpp" [!$NO_STEAM] \
 								"portal2\gameui\portal2\vsteamcloudconfirmation.cpp"
 						{
 							$Configuration
@@ -810,6 +810,6 @@ $Project "Client (Portal 2)"
 
 		// The PuzzleMaker is loaded as a DLL during development (on WIN32), but for public builds it is linked as a static LIB:
 		// $Lib	"$LIBCOMMON\puzzlemaker_dll"		[  $WIN32 ]
-		$Lib	"$LIBCOMMON\puzzlemaker_lib"		[ ($WIN32 || $OSXALL || $LINUX) && !$OSX64 ]
+		$Lib	"$LIBCOMMON\puzzlemaker_lib"		[ ($WIN32 || $OSXALL || $LINUX) && !$OSX64 && !$LINUX64 ]
 	}
 }

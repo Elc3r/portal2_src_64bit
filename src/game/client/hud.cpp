@@ -78,7 +78,10 @@ void LoadHudTextures( CUtlDict< CHudTexture *, int >& list, char *szFilenameWith
 	}
 
 	// Failed for some reason. Delete the Key data and abort.
-	pKeyValuesData->deleteThis();
+	if ( pKeyValuesData )
+	{
+		pKeyValuesData->deleteThis();
+	}
 }
 
 //-----------------------------------------------------------------------------

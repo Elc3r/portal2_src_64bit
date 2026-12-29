@@ -838,7 +838,7 @@ void CShaderDeviceBase::SetCurrentThreadAsOwner()
 
 void CShaderDeviceBase::RemoveThreadOwner()
 {
-	m_dwThreadId = 0xFFFFFFFF;
+	m_dwThreadId = (ThreadId_t)-1;
 }
 
 bool CShaderDeviceBase::ThreadOwnsDevice()

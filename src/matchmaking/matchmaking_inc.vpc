@@ -59,6 +59,6 @@ $Project
 		$Lib	tier3
 		$ImpLib steam_api [ ( $WIN32 || $WIN64 || $POSIX || $PS3 ) && !$NO_STEAM ]
 		$Lib	gcsdk  [!$X360 && !$PS3]
-		$Lib	libprotobuf [$OSX64||$WIN64]
+		$Lib	libprotobuf [$OSX64||$WIN64||$LINUX64]
 	}
 }

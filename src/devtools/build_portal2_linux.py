@@ -34,8 +34,10 @@ def main():
     subprocess.run(["pkg-config", "--print-errors", "--exists", "sdl2", "freetype2", "fontconfig", "uuid", "gl",
                     "libavformat", "libavcodec", "libavutil", "libswscale", "libswresample"], check=True)
 
-    for directory in (ROOT / "lib/public/linux64", ROOT / "lib/common/linux64", GAME / "bin"):
+    for directory in (ROOT / "lib/public/linux64", ROOT / "lib/common/linux64", GAME / "bin", GAME / "portal2/bin"):
         directory.mkdir(parents=True, exist_ok=True)
+    subprocess.run([sys.executable, ROOT / "devtools/setup_protobuf_linux.py", "-j", str(args.jobs)],
+                   cwd=ROOT, check=True)
     subprocess.run([ROOT / "devtools/bin/vpc", "/linux64", "/no_steam", "/portal2",
                     "+portal2_linux", "/mksln", "portal2_linux64"],
                    cwd=ROOT, env=dict(os.environ, VPC_JOBS=str(args.jobs)), check=True)
