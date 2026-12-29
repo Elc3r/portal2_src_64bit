@@ -943,7 +943,7 @@ $Project "particle_import"
 
 $Project "png"
 {
-	"thirdparty/libpng-1.5.2/png.vpc" [$OSX64]
+	"thirdparty/libpng-1.5.2/png.vpc" [$OSX64 || $LINUX64]
 }
 
 $Project "particles"

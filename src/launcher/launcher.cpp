@@ -1932,5 +1932,12 @@ extern "C" DLL_EXPORT int LauncherMain( int argc, char **argv )
 
 #endif
 
+#if defined( LINUX )
+	if ( nReturnValue == RUN_OK )
+	{
+		nReturnValue = 0;
+	}
+#endif
+
 	return nReturnValue;
 }

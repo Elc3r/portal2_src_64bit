@@ -91,9 +91,10 @@ launch steps, and [known limitations](BUILD_WINDOWS.md#known-limitations).
 
 ## Linux x64 (experimental)
 
-An experimental 64-bit Linux build compiles all 58 targets (including `engine`,
-`matchmaking`, `client` and `server`) using `/no_steam`, SDL2, ToGL and FFmpeg.
-It supports headless offscreen startup and map loading without Steam.
+An experimental 64-bit Linux build compiles all 59 targets (including `engine`,
+`matchmaking`, `client`, `server` and `png`) using SDL2, ToGL and FFmpeg, with
+`/no_steam` by default and optional `--steam-api` support. Headless map loading,
+rendering, audio initialization, Bink playback and save/load have been verified.
 
 See the [Linux build guide](BUILD_LINUX.md) for prerequisites, build steps and
 current limitations.

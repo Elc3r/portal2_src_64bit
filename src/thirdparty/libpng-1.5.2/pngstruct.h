@@ -24,7 +24,7 @@
  * in this structure and is required for decompressing the LZ compressed
  * data in PNG files.
  */
-#if defined(OSX)
+#if defined(OSX) || defined(LINUX)
 #include <zlib.h>
 #else
 #include "../zlib-1.2.5/zlib.h"

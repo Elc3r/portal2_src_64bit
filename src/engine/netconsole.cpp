@@ -198,19 +198,24 @@ void CNetConsoleMgr::RunFrame( void )
 		}
 
 		// find out how much we have to read
-		unsigned long readLen;
-		ioctlsocket( hSocket, FIONREAD, &readLen );
+#ifdef POSIX
+		int readLen = 0;
+#else
+		unsigned long readLen = 0;
+#endif
+		if ( ioctlsocket( hSocket, FIONREAD, &readLen ) != 0 )
+			continue;
 		while( readLen > 0  )
 		{
 			char recvBuf[256];
-			int recvLen = recv( hSocket, recvBuf , MIN( sizeof( recvBuf ) , readLen ), 0 );
+			int recvLen = recv( hSocket, recvBuf , MIN( sizeof( recvBuf ) , (size_t)readLen ), 0 );
 			if ( recvLen == 0 ) // socket was closed
 			{
 				CloseConnection( i );
 				break;
 			}
 				
-			if ( recvLen < 0 && !SocketWouldBlock() )
+			if ( recvLen < 0 )
 			{
 				break;
 			}

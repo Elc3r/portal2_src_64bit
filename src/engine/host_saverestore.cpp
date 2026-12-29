@@ -388,8 +388,11 @@ const char *CSaveRestore::GetSaveDir(void)
 		Q_strncpy( szDirectory, "SAVE/", sizeof( szDirectory ) );
 		#else
 		Q_snprintf( szDirectory, sizeof( szDirectory ), "SAVE/%llu/", Steam3Client().SteamUser() ? Steam3Client().SteamUser()->GetSteamID().ConvertToUint64() : 0ull );
-		g_pFileSystem->CreateDirHierarchy( szDirectory, MOD_DIR );
 		#endif
+		if ( !IsGameConsole() )
+		{
+			g_pFileSystem->CreateDirHierarchy( szDirectory, MOD_DIR );
+		}
 	}
 	return szDirectory;
 #endif
