@@ -1,5 +1,6 @@
 """Build and exercise the Linux NO_STEAM editor using a private test script."""
 from pathlib import Path
+import argparse
 import os
 import re
 import shutil
@@ -7,17 +8,25 @@ import subprocess
 import sys
 import tempfile
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
+preview = parser.parse_args().preview
 tests = Path(__file__).resolve().parent
 repo = tests.parents[2]
 game = repo / "game"
 mod = game / "portal2"
+if preview:
+    for resource in ("bin/portal2.fgd", "sdk_content/maps/instances/p2editor/door_entrance_1.vmf"):
+        if not (game / resource).is_file():
+            raise SystemExit(f"Preview needs {game / resource}")
 artifacts = Path.home() / "puzzlemaker_bins"
 artifacts.mkdir(exist_ok=True)
 run = Path(tempfile.mkdtemp(prefix="offscreen_", dir=artifacts))
 prefix = run.name.lower()
 script = mod / "testscripts" / (prefix + ".txt")
 script.parent.mkdir(exist_ok=True)
-text = (tests / "peti_reconstruct.txt").read_text().replace("peti_reconstruct", prefix)
+scenario = "peti_preview.txt" if preview else "peti_reconstruct.txt"
+text = (tests / scenario).read_text().replace("peti_reconstruct", prefix)
 log = mod / "console.log"
 start = log.stat().st_size if log.exists() else 0
 print(f"Results in {run}", flush=True)
@@ -32,14 +41,17 @@ try:
              "-language", os.environ.get("PETI_LANGUAGE", "english"),
              "-dev", "-condebug", "+mat_autoload_glshaders", "0",
              "+map", "puzzlemaker/newchamber", "-testscript", script.name],
-            cwd=repo, check=True, stdout=out, stderr=subprocess.STDOUT,
+            cwd=repo, check=True, stdout=out, stderr=subprocess.STDOUT, timeout=300 if preview else None,
             env=dict(os.environ, TMPDIR=str(run), SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy"),
         )
 finally:
     script.unlink()
     if log.exists():
         (run / "console.log").write_bytes(log.read_bytes()[start:])
-    for folder in (mod / "screenshots", game / "sdk_content/maps", game / "sdk_content/puzzles"):
+    folders = [mod / "screenshots", game / "sdk_content/maps", game / "sdk_content/puzzles"]
+    if preview:
+        folders.extend(game.glob("*/maps/puzzlemaker/0"))
+    for folder in folders:
         for result in folder.glob(prefix + "_*"):
             shutil.move(result, run / result.name)
 
@@ -50,6 +62,21 @@ def check(condition, message):
 
 
 console = (run / "console.log").read_text(errors="replace")
+if preview:
+    name = prefix + "_preview"
+    check((run / (name + ".bsp")).read_bytes()[:4] == b"VBSP", "Missing compiled map")
+    check((run / (name + ".prt")).is_file() and not (run / (name + ".lin")).exists(), "Leaking chamber")
+    check(f"Host_NewGame on map puzzlemaker/0/{name}" in console, "Client never loaded the preview")
+    for stage in ("vbsp", "vvis", "vrad"):
+        check(f"Valve Software - {stage}.exe" in console, f"Missing {stage} output")
+    for event in ("doorexit1-counter.Add(1)", "@exit_door.Open()", "doorexit1-counter.Subtract(1)", "@exit_door.Close()"):
+        check(event in console, f"Missing button or door event {event}")
+    for state in ("closed", "opened", "timeout"):
+        shot = run / f"{prefix}_{state}.jpg"
+        check(shot.is_file() and shot.read_bytes().startswith(b"\xff\xd8"), f"Missing {state} screenshot")
+    print("Editor, compiler pipeline, map load, button, exit opening and timed reset passed")
+    sys.exit(0)
+
 for event in ("Editor visible", "Saved ../sdk_content/puzzles/", "Loaded ../sdk_content/puzzles/",
               "Exported ../sdk_content/maps/", "Editor hidden"):
     check("[PuzzleMaker] " + event in console, f"Missing event {event}")

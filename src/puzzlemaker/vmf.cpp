@@ -199,7 +199,8 @@ private:
 
 	bool Prepare();
 	bool World();
-	void Brush( Cell low, Cell high, const Sides &sides, int panelFace = -1, bool quarterUnits = false );
+	void EmbeddingHull( const Object &obj );
+	void Brush( Cell low, Cell high, const Sides &sides, int bevelFace = -1, bool quarterUnits = false, int inset = 2 );
 	Sides Uniform( const string &material );
 	void Lights();
 	void Goo( Cell p );
@@ -363,7 +364,7 @@ bool Exporter::Prepare()
 
 // CMapFile::PlaneFromPoints uses (p0-p1) cross (p2-p1). The cyclic
 // permutation of axes keeps the normal pointing away from the solid.
-void Exporter::Brush( Cell low, Cell high, const Sides &sides, int panelFace, bool quarterUnits )
+void Exporter::Brush( Cell low, Cell high, const Sides &sides, int bevelFace, bool quarterUnits, int inset )
 {
 	++brushCount;
 	if ( (!counting && brushCount > 8192) || low.x >= high.x || low.y >= high.y || low.z >= high.z )
@@ -385,14 +386,14 @@ void Exporter::Brush( Cell low, Cell high, const Sides &sides, int panelFace, bo
 			base = base + Times(Grid::Normal(axis+3),delta.Axis(axis));
 		Cell a = base + Times(Grid::Normal(u+3),delta.Axis(u));
 		Cell b = base + Times(Grid::Normal(v+3),delta.Axis(v));
-		// The panel top meets its arm with a 2-unit rear bevel. Leave
-		// the exposed square at full size (ELF 0xbbd70).
-		if ( panelFace >= 0 && axis != panelFace%3 )
+		// Keep the outer face at full size. The panel top has a 2-unit
+		// rear bevel (ELF 0xbbd70), embedding hulls a 4-unit bevel.
+		if ( bevelFace >= 0 && axis != bevelFace%3 )
 		{
-			const int depth = panelFace%3;
-			const int rear = (panelFace < 3 ? low : high).Axis(depth);
+			const int depth = bevelFace%3;
+			const int rear = (bevelFace < 3 ? low : high).Axis(depth);
 			for ( Cell *p : { &base,&a,&b } )
-				if ( p->Axis(depth) == rear ) *p = *p + Times(Grid::Normal(i),2);
+				if ( p->Axis(depth) == rear ) *p = *p + Times(Grid::Normal(i),inset);
 		}
 		if ( i >= 3 ) std::swap(a,b);
 		Begin("side");
@@ -425,6 +426,48 @@ Sides Exporter::Uniform( const string &material )
 	Sides sides;
 	for ( Side &s : sides ) s = {0,material};
 	return sides;
+}
+
+// GenerateEmbeddingHull and GenerateEmbeddingHullSolid (Mach-O 0xbf40,
+// 0xc670). Seal the recess behind an item on every external voxel face
+// except the openings into the space occupied by the item itself.
+void Exporter::EmbeddingHull( const Object &obj )
+{
+	const Definition &def = *obj.def;
+	if ( def.embedded.empty() ) return;
+	const Item &item = *obj.item;
+	Basis basis(item.angles);
+	std::set<Point> volume;
+	auto include = [&](Cell p) { volume.insert({{p.x,p.y,p.z}}); };
+	for ( Cell local : def.embedded )
+		include(item.pos + basis.Apply(local + Cell(0,0,-1)));
+	for ( const OccupiedVoxel &voxel : def.occupied )
+		include(item.pos + basis.Apply(voxel.pos));
+	// The piston generates its occupied voxels dynamically.
+	if ( def.occupied.empty() ) include(item.pos);
+	for ( Cell local : def.embedded )
+	{
+		Cell p = item.pos + basis.Apply(local + Cell(0,0,-1));
+		for ( int i = 0; i < 6; ++i )
+		{
+			Cell normal = Grid::Normal((i+3)%6);
+			Cell next = p + normal;
+			if ( volume.count({{next.x,next.y,next.z}}) ) continue;
+			Cell low = Times(p,Scale), high = low+Cell(Scale,Scale,Scale);
+			if ( i < 3 ) low = low + Times(normal,Scale-4);
+			else high = high + Times(normal,Scale-4);
+			Sides walls = Uniform("anim_wp/framework/squarebeams");
+			walls[(i+3)%6].material = "anim_wp/framework/backpanels_cheap";
+			if ( !grid.Solid(next) )
+			{
+				Cell boundary = i < 3 ? next : p;
+				walls[i] = { FaceID(boundary,i%3), Tile(i,grid.At(boundary).portal[i%3]) };
+			}
+			else walls[i].material = NoDraw;
+			Brush(low,high,walls,i,false,4);
+			if ( failed ) return;
+		}
+	}
 }
 
 bool Exporter::World()
@@ -487,27 +530,7 @@ bool Exporter::World()
 			center = center + Times(basis.z,-face.dimensions.z/2);
 			Brush(center + Times(extent,-1), center + extent,walls);
 		}
-		// The door clears a 3x3 volume. Its exit overlays still need a
-		// brush side in this VMF (instance side IDs are remapped by VBSP).
-		// The backing panel in newchamber.bsp is four units deep.
-		if ( obj.def->type == "ITEM_EXIT_DOOR" && !basis.z.z )
-		{
-			Cell above = item.pos + Cell(0,0,1);
-			Cell panel = above + Times(basis.z,-1);
-			if ( !grid.Solid(above) && grid.Solid(panel) &&
-			     cutouts.count({{panel.x,panel.y,panel.z}}) )
-			{
-				int axis = basis.z.x ? 0 : 1;
-				int side = axis + (basis.z.Axis(axis) < 0 ? 3 : 0);
-				Cell boundary = side < 3 ? above : panel;
-				Sides walls = Uniform(NoDraw);
-				walls[side] = { FaceID(boundary,axis), Tile(side,grid.At(boundary).portal[axis]) };
-				Cell low = Times(panel,Scale), high = low + Cell(128,128,128);
-				if ( side < 3 ) low = low + Times(basis.z,124);
-				else high = high + Times(basis.z,124);
-				Brush(low,high,walls);
-			}
-		}
+		EmbeddingHull(obj);
 		if ( item.type == "ITEM_GOO" )
 		{
 			Sides liquid = Uniform(NoDraw);
@@ -994,7 +1017,9 @@ bool Exporter::ExportItem( const Object &obj )
 		size_t tail = entry ? (coop ? 4 : 5) : 2;
 		if ( def.instances.size() <= tail || index >= def.instances.size()-tail ) return false;
 		size_t frame = def.instances.size() - tail + (!white && !(coop && entry));
-		if ( !InstanceAt(def,frame,obj.origin,item.angles,"") ) return false;
+		// Hallways are anchored at the floor. The frame surrounds a
+		// 128-unit aperture and is authored around its center.
+		if ( !InstanceAt(def,frame,obj.origin+Cell(0,0,64),item.angles,"") ) return false;
 		End();
 		if ( entry ) return Elevators(def);
 		if ( !coop ) ExitSigns(obj);

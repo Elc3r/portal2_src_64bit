@@ -48,10 +48,15 @@ static void CheckBrushes( const string &text )
 		if ( ++side != 6 ) continue;
 		for ( int i = 0; i < 6; ++i )
 		{
-			int axis = i%3, u = (axis+1)%3, v = (axis+2)%3;
-			assert(a[i][axis] == b[i][axis] && b[i][axis] == c[i][axis]);
-			int normal = (a[i][u]-b[i][u])*(c[i][v]-b[i][v]) - (a[i][v]-b[i][v])*(c[i][u]-b[i][u]);
-			assert(normal*(b[i][axis]-b[(i+3)%6][axis]) > 0);
+			int64_t distance = 0;
+			for ( int axis = 0; axis < 3; ++axis )
+			{
+				int u = (axis+1)%3, v = (axis+2)%3;
+				int normal = (a[i][u]-b[i][u])*(c[i][v]-b[i][v]) - (a[i][v]-b[i][v])*(c[i][u]-b[i][u]);
+				int twiceCenter = b[axis][axis]+b[axis+3][axis];
+				distance += int64_t(normal)*(2*b[i][axis]-twiceCenter);
+			}
+			assert(distance > 0);
 		}
 		side = 0;
 	}
@@ -60,7 +65,7 @@ static void CheckBrushes( const string &text )
 
 int main( int argc, char **argv )
 {
-	assert(argc == 2);
+	assert(argc == 2 || argc == 3);
 	std::ifstream file(argv[1]);
 	string source((std::istreambuf_iterator<char>(file)),std::istreambuf_iterator<char>());
 	KeyValues *data = new KeyValues("ItemData");
@@ -73,19 +78,23 @@ int main( int argc, char **argv )
 	string text, dev;
 	assert(ExportVMF(chamber,catalog,false,false,text));
 	CheckBrushes(text);
-	// Cross-checked with the axis-aligned 128-unit brushes and overlay
-	// backing panel of portal2_dlc2/maps/puzzlemaker/newchamber.bsp.
-	assert(Count(text,"\tsolid\n") == 189);
-	assert(Count(text,"\t\tside\n") == 189*6);
+	// The first 368 world brushes of newchamber.bsp contain 188 solid
+	// tiles plus 65 hull faces per door and 50 around the observation room.
+	assert(Count(text,"\tsolid\n") == 368);
+	assert(Count(text,"\t\tside\n") == 368*6);
+	assert(Count(text,"anim_wp/framework/backpanels_cheap") == 180);
+	assert(Count(text,"anim_wp/framework/squarebeams") == 180*4);
 	assert(Count(text,"instances/p2editor/point_light.vmf") == 4);
 	assert(Count(text,"\"sides\" \"13616\"") == 2);
 	assert(text.find("\"origin\" \"784 768 144\"") != string::npos);
 	assert(text.find("\"origin\" \"192 64 0\"") != string::npos);
 	assert(text.find("\"origin\" \"832 704 0\"") != string::npos);
+	assert(text.find("door_frame_black.vmf\"\n\t\"origin\" \"192 64 64\"") != string::npos);
+	assert(text.find("door_frame_white.vmf\"\n\t\"origin\" \"832 704 64\"") != string::npos);
 	assert(Count(text,"$no_player_start 0") == 2);
 	int64_t entities, brushes, sides, overlays;
 	assert(CountVMF(chamber,catalog,false,entities,brushes,sides,overlays));
-	assert(entities > 4 && brushes >= 189 && sides >= 189*6 && overlays == 2);
+	assert(entities > 4 && brushes >= 368 && sides >= 368*6 && overlays == 2);
 	MapBudget usage = chamber.MeasureBudget(catalog);
 	assert(usage.fractions[0] == entities/1750.0f && usage.fractions[1] == brushes/8192.0f);
 	assert(usage.fractions[2] == sides/65536.0f && usage.fractions[3] == overlays/512.0f);
@@ -110,6 +119,13 @@ int main( int argc, char **argv )
 	chamber.items.push_back(button);
 	chamber.connections.push_back({int32_t(chamber.items.size()-1),1,"CONNECTION_STANDARD"});
 	assert(ExportVMF(chamber,catalog,false,true,text));
+	if ( argc == 3 )
+	{
+		std::ofstream out(argv[2]);
+		out << text;
+		out.close();
+		assert(out.good());
+	}
 	assert(text.find("instance:relay_activated;OnTrigger") != string::npos);
 	assert(text.find("doorexit1\x1binstance:counter;Add\x1b\x1b" "0\x1b-1") != string::npos);
 	assert(text.find("doorexit1\x1binstance:counter;Subtract") != string::npos);

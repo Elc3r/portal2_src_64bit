@@ -2474,6 +2474,15 @@ void CMapFile::CheckForInstances( const char *pszFileName )
 		CMapFile::SetInstancePath( InstancePath );
 	}
 
+	// Retail PuzzleMaker installs the instance library alongside the mod.
+	// Preview maps are written to maps/puzzlemaker/<user> in a writable
+	// search path, so resolving relative to the source map alone is insufficient.
+	char sdkContent[MAX_PATH];
+	V_ExtractFilePath( GameInfoPath, sdkContent, sizeof( sdkContent ) );
+	V_strncat( sdkContent, "../sdk_content", sizeof( sdkContent ) );
+	if ( V_RemoveDotSlashes( sdkContent ) && g_pFullFileSystem->IsDirectory( sdkContent ) )
+		g_pFullFileSystem->AddSearchPath( sdkContent, "CONTENT", PATH_ADD_TO_TAIL );
+
 	const char *GameDataFile = GameInfoKV->GetString( "GameData", NULL );
 	if ( !GameDataFile )
 	{

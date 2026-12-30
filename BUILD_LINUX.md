@@ -122,6 +122,25 @@ python3 src/puzzlemaker/tests/run_offscreen.py
 PETI_LANGUAGE=czech python3 src/puzzlemaker/tests/run_offscreen.py
 ```
 
+For a full compile and in-game test, make the stock files from your Portal 2
+installation available under `game/`. VBSP reads `portal2.fgd`, `portal.fgd`,
+`halflife2.fgd` and `base.fgd` from `game/bin/`. It also searches
+`game/sdk_content/maps/instances/p2editor/` for the VMFs, including nested
+instances. Symlinks to an external installation work. The Linux tests check
+stock instance assembly automatically when the data is present.
+
+```sh
+python3 src/puzzlemaker/tests/run_offscreen.py --preview
+```
+
+This separate scenario places and wires a timed button, saves and reloads
+the puzzle, then launches the three compilers through the editor. It waits
+for the compiled map to load and checks for a leak file. It moves the test
+player into the chamber and sends the button a Press input on the local
+server. The test records the door opening and closing and saves the BSP,
+compiler logs and screenshots alongside the P2C and VMF. The scenario uses
+a fixed simulation step during the interaction to allow time for the reset.
+
 For manual testing, start a map before opening the editor. The main menu
 otherwise covers the editor on this build.
 

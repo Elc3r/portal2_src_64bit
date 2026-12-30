@@ -23,7 +23,21 @@ for test in save wheel items rail piston panel vmf assets barrier shell; do
     echo "Running $test"
     case "$test" in
         save|wheel) "$TMPDIR/$test" ;;
-        items|rail|piston|panel|vmf) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
+        items|rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
+        vmf)
+            "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/full.vmf"
+            if [[ -f ../../game/bin/portal2.fgd && -d ../../game/sdk_content/maps/instances/p2editor ]]; then
+                (
+                    cd ../../game
+                    bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/full.vmf"
+                    test -s "$TMPDIR/full.prt"
+                    test ! -e "$TMPDIR/full.lin"
+                    grep -aq 'doorexit1-counter' "$TMPDIR/full.bsp"
+                    echo "Stock chamber instance assembly passed"
+                )
+            else
+                echo "Skipping stock instance assembly (Portal 2 FGD or p2editor missing)"
+            fi ;;
         barrier)
             "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/brushes.vmf"
             (

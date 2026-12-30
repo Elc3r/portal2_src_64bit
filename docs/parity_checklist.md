@@ -171,7 +171,8 @@ Changes shipped for Windows/Linux after macOS support ended that are still relev
 
 - [x] Link the native static editor into the Linux x86-64 client and run an offscreen editing, save, load and export test.
 - [x] Check all palette entries, noncopyable items, boundary portalability and the light strip, laser catcher and fizzler combination in model tests.
-- [ ] Verify a complete chamber with the stock instance set, controller switching, animated fizzlers, localized UI and live Steam avatar handling.
+- [x] Compile a chamber with stock instances, load the BSP and exercise a timed button and exit through server I/O on Linux x86-64.
+- [ ] Verify controller switching, animated fizzlers, localized UI and live Steam avatar handling.
 - [ ] Build and playtest the editor on macOS arm64, macOS x86-64 and Windows x64. See the [reconstruction ledger](puzzlemaker_reconstruct_ledger.md).
   - Encompasses PeTI fixes from `2020-05-01`, `2021-02-18`, `2021-03-02`, and `2022-01-31` (faster compiles, controller input, light strip + laser catcher + fizzler crash, fizzler retract animation, uncopyable item copy bug, boundary expand portalability, missing avatar crash, PeTI map selection text, game ↔ PuzzleMaker action set switching).
 
