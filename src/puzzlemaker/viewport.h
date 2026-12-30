@@ -19,7 +19,7 @@ public:
 	void Glow();
 	bool Shadow( FlashlightState_t & );
 	void Orbit( int dx, int dy );
-	void Zoom( int delta );
+	void Zoom( int delta, int x, int y, int mode, bool control );
 	void Pan( int dx, int dy );
 	void ResetCamera();
 	bool Pick( int x, int y, Cell &cell, int &face, int &item );

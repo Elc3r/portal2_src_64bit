@@ -5,6 +5,7 @@
 #include "itempistonplatform.h"
 #include "itemangledpanel.h"
 #include "viewport.h"
+#include "wheelzoom.h"
 #include "assets.h"
 #include "materialsystem/imaterial.h"
 #include "materialsystem/imesh.h"
@@ -212,6 +213,7 @@ struct Viewport::Scene
 	IMaterialSystem *materials;
 	vgui::ISurface *surface;
 	Camera camera;
+	WheelZoom wheel;
 	float yaw = 55, pitch = 31, zoom = 1;
 	Cell size;
 	bool highlight[Grid::MaxSize][Grid::MaxSize] = {};
@@ -578,10 +580,21 @@ void Viewport::ResetCamera()
 	scene->camera.offset.Init();
 }
 
-void Viewport::Zoom( int delta )
+void Viewport::Zoom( int delta, int x, int y, int mode, bool control )
 {
-	if ( scene )
-		scene->zoom = clamp(scene->zoom * powf(1.12f,float(delta)), 0.4f, 4.0f);
+	if ( !scene || !delta ) return;
+	Camera &camera = scene->camera;
+	if ( camera.width <= 0 || camera.height <= 0 ) return;
+	// Source passes notches. The original clamps the Qt delta / 120
+	// to one step and scales camera distance by 0.85 per step.
+	const float oldZoom = scene->zoom;
+	scene->zoom = clamp(delta > 0 ? oldZoom/0.85f : oldZoom*0.85f,0.4f,4.0f);
+	if ( scene->wheel.FollowCursor(mode,x,y,delta,control) )
+	{
+		camera.Fit(scene->size,scene->yaw,scene->pitch,oldZoom);
+		const float distance = DotProduct(Point(scene->size)*0.5f+camera.offset-camera.eye,camera.forward);
+		camera.offset += (camera.Ray(x,y)-camera.forward)*(distance*(1-oldZoom/scene->zoom));
+	}
 }
 
 void Viewport::Highlight( const std::vector<Cell> &selection, int face )

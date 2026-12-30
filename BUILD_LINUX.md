@@ -109,8 +109,9 @@ chamber map, places a button, changes its timer, exercises undo and redo,
 connects the button to the exit, then saves, reloads and exports the chamber.
 It also disables a cube dispenser, moves six wall tiles and checks that undo
 restores the chamber dimensions while retaining the previous tile colors.
-It adjusts a rail, a piston and an angled panel, then resizes a glass barrier
-and reloads it as a grating. Screenshots, logs and exports go under
+It adjusts a rail, a piston and an angled panel, resizes glass and grating,
+and exports three rows of both hazard variants. It also captures the map
+limits and the two wheel zoom targets. Screenshots, logs and exports go under
 `~/puzzlemaker_bins/`.
 
 ```sh
@@ -140,6 +141,13 @@ brackets enable or disable portals. Press - to expand the room or + to add solid
 WASD pans the view, Q/E and R/F orbit it and Home or H resets it. Shift
 with a middle or right drag also pans. Ctrl+Z undoes an edit and Ctrl+Shift+Z
 redoes it. F9 starts the compiler.
+
+Set `puzzlemaker_zoom_to_mouse` to 0 for centered zoom, 1 for smart zoom
+or 2 to follow the cursor in both directions. Ctrl temporarily reverses the
+target. In smart mode, scrolling back at the same spot retraces your zoom.
+Move the cursor at least 20 pixels before scrolling out to use the center.
+Use `puzzlemaker_enable_budget_bar 1` for the map budget and
+`puzzlemaker_show_budget_numbers 1` for each resource fraction.
 
 ## Current limitations
 

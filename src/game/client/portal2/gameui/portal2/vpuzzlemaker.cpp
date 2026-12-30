@@ -288,6 +288,15 @@ CON_COMMAND_F( Test_PuzzleMakerDrag, "Test_PuzzleMakerDrag x0 y0 x1 y1", FCVAR_C
 	g_pPuzzleMaker->OnMouseReleased( MOUSE_LEFT );
 }
 
+CON_COMMAND_F( Test_PuzzleMakerWheel, "Test_PuzzleMakerWheel x y delta", FCVAR_CLIENTDLL | FCVAR_HIDDEN )
+{
+	if ( args.ArgC() != 4 || !CommandLine()->FindParm( "-testscript" ) || !g_pPuzzleMaker->IsVisible() )
+		return;
+	g_pPuzzleMaker->OnCursorMoved( V_atoi( args[1] ), V_atoi( args[2] ) );
+	const int delta = V_atoi( args[3] );
+	if ( delta ) g_pPuzzleMaker->OnMousePressed( delta > 0 ? MOUSE_WHEEL_UP : MOUSE_WHEEL_DOWN );
+}
+
 CON_COMMAND_F( Test_PuzzleMakerKey, "Test_PuzzleMakerKey button", FCVAR_CLIENTDLL | FCVAR_HIDDEN )
 {
 	if ( args.ArgC() != 2 || !CommandLine()->FindParm( "-testscript" ) || !g_pPuzzleMaker->IsVisible() )

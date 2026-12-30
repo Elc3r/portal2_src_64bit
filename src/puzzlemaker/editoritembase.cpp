@@ -738,21 +738,29 @@ bool Chamber::Valid( const Catalog &catalog ) const
 	return true;
 }
 
-float Chamber::Budget( const Catalog &catalog ) const
+void MapBudget::Calculate( int64_t entities, int64_t brushes, int64_t sides, int64_t overlays )
+{
+	// CEditorUIBudgetBar::FrameUpdate (ELF 0xa4c70, Mach-O 0x609a0).
+	fractions[0] = entities/1750.0f;
+	fractions[1] = brushes/8192.0f;
+	fractions[2] = sides/65536.0f;
+	fractions[3] = overlays/512.0f;
+	peak = *std::max_element(fractions,fractions+4);
+	mean = ((fractions[0]+fractions[1])+(fractions[2]+fractions[3]))*0.25f;
+	progress = peak > 1.0f ? peak : peak*peak + (1.0f-peak)*mean;
+}
+
+MapBudget Chamber::MeasureBudget( const Catalog &catalog ) const
 {
 	int64_t entities = 0, brushes = 0, sides = 0, overlays = 0;
-	bool coop = Cooperative();
 	// Use precisely the same geometry, variant and helper instance selection
 	// as export. An incomplete chamber reports validation errors separately.
-	if ( !CountVMF(*this,catalog,coop,entities,brushes,sides,overlays) )
-		return 0.0f;
-
-	// ELF 0xa4c70, CEditorUIBudgetBar::FrameUpdate. The limiting
-	// resource dominates as its fraction approaches 100 percent.
-	float fractions[] = { entities/1750.0f, brushes/8192.0f, sides/65536.0f, overlays/512.0f };
-	float peak = *std::max_element(fractions,fractions+4);
-	float mean = (fractions[0]+fractions[1]+fractions[2]+fractions[3])*0.25f;
-	return peak > 1.0f ? peak : peak*peak + (1.0f-peak)*mean;
+	MapBudget usage;
+	if ( CountVMF(*this,catalog,Cooperative(),entities,brushes,sides,overlays) )
+		usage.Calculate(entities,brushes,sides,overlays);
+	else
+		usage.progress = 0;
+	return usage;
 }
 
 bool Chamber::OverLimits( const Catalog &catalog ) const

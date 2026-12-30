@@ -86,6 +86,17 @@ int main( int argc, char **argv )
 	int64_t entities, brushes, sides, overlays;
 	assert(CountVMF(chamber,catalog,false,entities,brushes,sides,overlays));
 	assert(entities > 4 && brushes >= 189 && sides >= 189*6 && overlays == 2);
+	MapBudget usage = chamber.MeasureBudget(catalog);
+	assert(usage.fractions[0] == entities/1750.0f && usage.fractions[1] == brushes/8192.0f);
+	assert(usage.fractions[2] == sides/65536.0f && usage.fractions[3] == overlays/512.0f);
+	usage.Calculate(875,0,0,0);
+	assert(usage.peak == 0.5f && usage.mean == 0.125f && usage.progress == 0.3125f);
+	usage.Calculate(0,8192,0,0);
+	assert(usage.peak == 1 && usage.progress == 1);
+	usage.Calculate(0,0,65537,0);
+	assert(usage.progress > 1 && usage.progress == usage.peak);
+	usage.Calculate(0,0,0,513);
+	assert(usage.progress > 1 && usage.progress == usage.peak);
 	assert(ExportVMF(chamber,catalog,false,true,dev));
 	assert(Count(dev,"$no_player_start 1") == 2);
 	assert(Count(dev,"$no_player_start 0") == 1);

@@ -103,7 +103,7 @@ private:
 	bool selecting = false;
 	bool rotating = false, dragging = false, copying = false;
 	int connectFrom = -1;
-	float budget = -1;
+	MapBudget budget;
 	int pressX = 0, pressY = 0;
 
 	IProcess *process = nullptr;

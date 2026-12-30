@@ -390,8 +390,32 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 		}
 	}
 	rect(0,h-30,w,30,ink);
-	if ( budget < 0 ) budget = chamber.Budget(catalog);
-	rect(0,h-33,int(w*MIN(1.0f,budget)),3,budget > 1 ? orange : blue);
+	ConVar *bar = cvars ? cvars->FindVar("puzzlemaker_enable_budget_bar") : nullptr;
+	ConVar *numbers = cvars ? cvars->FindVar("puzzlemaker_show_budget_numbers") : nullptr;
+	const bool showBar = bar && bar->GetBool(), showNumbers = numbers && numbers->GetBool();
+	if ( (showBar || showNumbers) && budget.progress < 0 ) budget = chamber.MeasureBudget(catalog);
+	if ( showBar )
+	{
+		rect(0,h-34,w,4,ink);
+		const Color fill = budget.peak > 1 ? Color(235,65,57,255) : budget.peak > 0.7f ? orange : blue;
+		rect(0,h-34,int(w*MIN(1.0f,budget.progress)),4,fill);
+	}
+	if ( showNumbers )
+	{
+		// The diagnostic labels are normalized fractions, including the
+		// unweighted average and the weighted progress used by the bar.
+		const char *names[] = { "Edict", "Brush", "BrushSide", "Overlay", "Average", "Progress" };
+		const int row = surface->GetFontTall(font)+4;
+		const int top = h-34-2*row;
+		rect(0,top,w,2*row,ink);
+		for ( int i = 0; i < 6; ++i )
+		{
+			float value = i < 4 ? budget.fractions[i] : i == 4 ? budget.mean : budget.progress;
+			char text[64];
+			V_snprintf(text,sizeof(text),"%s: %g",names[i],value);
+			label(10+(i%3)*w/3,top+2+(i/3)*row,w/3-14,Translate(localize,"",text));
+		}
+	}
 	std::wstring hint = CaptionText(localize,{"Hint_Edit_26","Right drag to orbit"});
 	if ( selected >= 0 )
 	{
@@ -433,7 +457,7 @@ void CPuzzleMaker::Changed()
 	dirty = previewDirty = true;
 	info.m_bIsCoop = chamber.Cooperative();
 	viewport.InvalidateRoutes();
-	budget = -1;
+	budget.progress = -1;
 	statusUntil = 0;
 }
 
@@ -639,7 +663,14 @@ void CPuzzleMaker::OnMouseDoublePressed( ButtonCode_t code )
 	}
 }
 
-void CPuzzleMaker::OnMouseWheeled( int delta ) { if ( visible ) viewport.Zoom(delta); }
+void CPuzzleMaker::OnMouseWheeled( int delta )
+{
+	if ( !visible || !assets || IsCompiling() ) return;
+	ConVar *mode = cvars ? cvars->FindVar("puzzlemaker_zoom_to_mouse") : nullptr;
+	bool control = input->IsKeyDown(KEY_LCONTROL) || input->IsKeyDown(KEY_RCONTROL)
+		|| input->IsKeyDown(KEY_LWIN) || input->IsKeyDown(KEY_RWIN);
+	viewport.Zoom(delta,mouseX,mouseY,mode ? mode->GetInt() : 1,control);
+}
 
 void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 {

@@ -7,8 +7,13 @@ Test_PuzzleMakerDrag 22 60 370 303
 Test_RunFrame
 Test_PuzzleMakerDrag 618 56 618 56
 Test_RunFrame
+puzzlemaker_enable_budget_bar 1
+puzzlemaker_show_budget_numbers 1
+Test_RunFrame
 jpeg peti_reconstruct_selection
 Test_Wait 1
+puzzlemaker_enable_budget_bar 0
+puzzlemaker_show_budget_numbers 0
 Test_PuzzleMakerDrag 160 18 160 18
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_undo
@@ -28,6 +33,22 @@ puzzlemaker_export peti_reconstruct_test
 Test_Wait 1
 jpeg peti_reconstruct_frame
 Test_Wait 1
+puzzlemaker_zoom_to_mouse 0
+Test_PuzzleMakerWheel 500 300 1
+Test_Wait 0.4
+jpeg peti_reconstruct_center
+Test_Wait 0.5
+Test_PuzzleMakerKey h
+Test_RunFrame
+puzzlemaker_zoom_to_mouse 1
+Test_PuzzleMakerWheel 500 300 1
+Test_Wait 0.4
+jpeg peti_reconstruct_pointer
+Test_Wait 0.5
+Test_PuzzleMakerWheel 500 300 -1
+Test_Wait 0.4
+jpeg peti_reconstruct_return
+Test_Wait 0.5
 Test_PuzzleMakerKey w
 Test_PuzzleMakerKey e
 Test_RunFrame

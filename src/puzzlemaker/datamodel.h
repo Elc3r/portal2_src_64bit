@@ -162,6 +162,13 @@ struct LineSegment
 };
 std::vector<LineSegment> RouteConnection( const Grid &grid, const Item &sender, const Item &receiver );
 
+struct MapBudget
+{
+	float fractions[4] = {};
+	float mean = 0, peak = 0, progress = -1;
+	void Calculate( int64_t entities, int64_t brushes, int64_t sides, int64_t overlays );
+};
+
 struct Chamber
 {
 	Grid grid;
@@ -180,7 +187,8 @@ struct Chamber
 	bool EditPortalability( const std::vector<Cell> &selection, int face, PortalEdit edit );
 	bool Cooperative() const;
 	bool Valid( const Catalog &catalog ) const;
-	float Budget( const Catalog &catalog ) const;
+	MapBudget MeasureBudget( const Catalog &catalog ) const;
+	float Budget( const Catalog &catalog ) const { return MeasureBudget(catalog).progress; }
 	bool OverLimits( const Catalog &catalog ) const;
 };
 
