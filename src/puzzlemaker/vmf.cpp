@@ -1,7 +1,9 @@
+#include "itembarrieranchor.h"
 #include "itemrailplatform.h"
 #include "itempistonplatform.h"
 #include "itemangledpanel.h"
 #include "vmf.h"
+#include "tier1/strtools.h"
 
 #include <algorithm>
 #include <array>
@@ -72,6 +74,7 @@ struct Object
 	Rail rail;
 	string name;
 	Cell origin;
+	std::vector<Cell> panes;
 	Fields values;
 	std::vector<int32_t> faceIDs;
 	std::vector<std::pair<string,string>> outputs;
@@ -194,11 +197,12 @@ private:
 
 	bool Prepare();
 	bool World();
-	void Brush( Cell low, Cell high, const Sides &sides, int panelFace = -1 );
+	void Brush( Cell low, Cell high, const Sides &sides, int panelFace = -1, bool quarterUnits = false );
 	Sides Uniform( const string &material );
 	void Lights();
 	void Goo( Cell p );
 	bool Hazard( const Object &obj );
+	bool BarrierTiles( const Object &obj );
 	void Catapult( const Object &obj );
 	bool ExportItem( const Object &obj );
 	bool InstanceAt( const Definition &def, size_t index, Cell origin, Cell angles, const string &name );
@@ -253,6 +257,12 @@ bool Exporter::Prepare()
 		obj.values = def.defaults;
 		for ( const auto &p : item.properties )
 			obj.values[p.first] = p.second;
+		if ( type == "ITEM_BARRIER" )
+		{
+			Barrier span;
+			if ( !span.Read(chamber,int(i)) ) return false;
+			obj.panes = span.Tiles(item);
+		}
 		if ( type == "ITEM_RAIL_PLATFORM" )
 		{
 			if ( !obj.rail.Read(chamber,int(i)) ) return false;
@@ -350,7 +360,7 @@ bool Exporter::Prepare()
 
 // CMapFile::PlaneFromPoints uses (p0-p1) cross (p2-p1). The cyclic
 // permutation of axes keeps the normal pointing away from the solid.
-void Exporter::Brush( Cell low, Cell high, const Sides &sides, int panelFace )
+void Exporter::Brush( Cell low, Cell high, const Sides &sides, int panelFace, bool quarterUnits )
 {
 	++brushCount;
 	if ( (!counting && brushCount > 8192) || low.x >= high.x || low.y >= high.y || low.z >= high.z )
@@ -384,7 +394,13 @@ void Exporter::Brush( Cell low, Cell high, const Sides &sides, int panelFace )
 		if ( i >= 3 ) std::swap(a,b);
 		Begin("side");
 		Key("id",to_string(sides[i].id ? sides[i].id : ++nextID));
-		Key("plane","(" + VectorText(a) + ") (" + VectorText(base) + ") (" + VectorText(b) + ")");
+		auto point = [quarterUnits](Cell p) {
+			if ( !quarterUnits ) return VectorText(p);
+			char vector[64];
+			V_snprintf(vector,sizeof(vector),"%g %g %g",p.x*0.25,p.y*0.25,p.z*0.25);
+			return string(vector);
+		};
+		Key("plane","(" + point(a) + ") (" + point(base) + ") (" + point(b) + ")");
 		Key("material",sides[i].material);
 		Key("uaxis",axis == 0 ? "[0 1  0 0] 0.25" : axis == 1 ? "[1 0  0 0] 0.25" : "[1  0 0 0] 0.25");
 		Key("vaxis",axis == 2 ? "[0 -1 0 0] 0.25" : "[0 0 -1 0] 0.25");
@@ -667,6 +683,50 @@ void Exporter::Replacements( const Object &obj )
 		Key((pair.first < 10 ? "replace0" : "replace") + to_string(pair.first),pair.second);
 }
 
+bool Exporter::BarrierTiles( const Object &obj )
+{
+	// ELF 0xc04d0 emits the clip instance per voxel. The surface brush
+	// at 0xbf900 is offset 63 units along the negative forward axis.
+	const Item &item = *obj.item;
+	const Cell normal = Basis(item.angles).x;
+	const int axis = normal.x ? 0 : normal.y ? 1 : 2;
+	const bool grate = Field(obj.values,"ITEM_PROPERTY_BARRIER_TYPE") == "1";
+	for ( Cell p : obj.panes )
+	{
+		if ( grid.Solid(p) ) return false;
+		const Cell origin = Times(p,Scale)+obj.def->offset;
+		if ( !InstanceAt(*obj.def,0,origin,item.angles,"") ) return false;
+		End();
+		Entity(grate ? "func_brush" : "func_detail");
+		if ( grate )
+		{
+			Key("origin",VectorText(origin));
+			Key("disablereceiveshadows","0");
+			Key("disableshadows","0");
+			Key("InputFilter","0");
+			Key("invert_exclusion","0");
+			Key("renderamt","255");
+			Key("rendercolor","255 255 255");
+			Key("renderfx","14");
+			Key("rendermode","0");
+			Key("solidbsp","0");
+			Key("Solidity","1");
+			Key("spawnflags","2");
+			Key("StartDisabled","0");
+			Key("vrad_brush_cast_shadows","0");
+		}
+		Sides walls = Uniform(NoDraw);
+		walls[axis].material = walls[axis+3].material =
+			grate ? "metal/metalgrate018" : "glass/glasswindow007a_less_shiny";
+		// 128 x 128 x 0.5. Keep exact quarter-unit planes until serialization.
+		const Cell center = Times(origin+Times(normal,-63),4);
+		const Cell radius = Cell(256,256,256)+Times(Grid::Normal(axis),255);
+		Brush(center+Times(radius,-1),center+radius,walls,-1,true);
+		End();
+	}
+	return true;
+}
+
 bool Exporter::Hazard( const Object &obj )
 {
 	// Both model relays and the field brush listen to the base instance.
@@ -851,6 +911,7 @@ bool Exporter::ExportItem( const Object &obj )
 	const Item &item = *obj.item;
 	const Definition &def = *obj.def;
 	const string &type = def.type;
+	if ( type == "ITEM_BARRIER" ) return BarrierTiles(obj);
 	if ( type == "ITEM_GOO" )
 	{
 		Goo(item.pos);

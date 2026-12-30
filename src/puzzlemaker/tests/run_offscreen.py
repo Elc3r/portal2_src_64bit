@@ -84,7 +84,11 @@ for expected in ("lift_track_bottom.vmf", "lift_track_top.vmf", "$travel_distanc
                  "$animation ramp_30_deg_open", "SetParentAttachmentMaintainOffset"):
     check(expected in platforms, f"Missing platform value {expected}")
 check(platforms.count("lift_track_middle.vmf") == 2, "Wrong rail length")
-for name in ("selection", "frame", "shadows", "cube", "wall", "platforms"):
+for name, material in (("glass", "glass/glasswindow007a_less_shiny"), ("grate", "metal/metalgrate018")):
+    panes = (run / f"{prefix}_{name}.vmf").read_text()
+    check(panes.count("glass_128x128.vmf") == 4 and panes.count(material) == 8,
+          f"Incorrect {name} dimensions or material")
+for name in ("selection", "frame", "shadows", "cube", "wall", "platforms", "glass", "grate"):
     shots = list(run.glob(f"{prefix}_{name}*.jpg"))
     check(len(shots) == 1 and shots[0].read_bytes().startswith(b"\xff\xd8"), f"Missing {name} JPEG")
-print("Editor input, undo/redo, save, load, VMF wiring, disabled dropper, wall editing, platforms and screenshots passed")
+print("Editor input, undo/redo, save, load, VMF wiring, disabled dropper, wall editing, platforms, barriers and screenshots passed")

@@ -109,7 +109,8 @@ chamber map, places a button, changes its timer, exercises undo and redo,
 connects the button to the exit, then saves, reloads and exports the chamber.
 It also disables a cube dispenser, moves six wall tiles and checks that undo
 restores the chamber dimensions while retaining the previous tile colors.
-Screenshots, logs and the exported files go to a new directory under
+It adjusts a rail, a piston and an angled panel, then resizes a glass barrier
+and reloads it as a grating. Screenshots, logs and exports go under
 `~/puzzlemaker_bins/`.
 
 ```sh

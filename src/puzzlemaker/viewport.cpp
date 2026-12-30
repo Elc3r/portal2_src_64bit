@@ -1,3 +1,4 @@
+#include "itembarrieranchor.h"
 #include "itemrailplatform.h"
 #include "itempistonplatform.h"
 #include "itemangledpanel.h"
@@ -121,7 +122,7 @@ void Draw( IMatRenderContext *ctx, IMaterial *material, const Triangles &vertice
 			builder.Position3fv(v.point.Base());
 			if ( normals )
 				builder.Normal3fv(v.normal.Base());
-			builder.Color4ub( v.color.r(), v.color.g(), v.color.b(), 255 );
+			builder.Color4ub( v.color.r(), v.color.g(), v.color.b(), v.color.a() );
 			builder.TexCoord2f( 0, v.u, v.v );
 			builder.AdvanceVertex();
 		}
@@ -213,7 +214,7 @@ struct Viewport::Scene
 	std::map<std::string,Mesh> meshes;
 	std::map<std::string,SurfaceMaterial> materialsByName;
 	std::map<IMaterial *,Triangles> batches;
-	Triangles glow;
+	Triangles glow, panes;
 	std::vector<Hit> hits;
 	std::map<size_t,std::vector<LineSegment>> routes;
 
@@ -224,7 +225,8 @@ struct Viewport::Scene
 			return found->second.material;
 		SurfaceMaterial &entry = materialsByName[name];
 		std::string id = "__peti_" + name.substr(0,name.find_last_of('.'));
-		if ( !name.empty() )
+		const bool glass = name == "barrier_preview";
+		if ( !name.empty() && !glass )
 		{
 			CUtlBuffer data;
 			Image image;
@@ -246,6 +248,11 @@ struct Viewport::Scene
 		}
 		KeyValues *params = new KeyValues("UnlitGeneric");
 		params->SetString( "$basetexture", IsErrorTexture(entry.texture) ? "white" : id.c_str() );
+		if ( glass )
+		{
+			params->SetInt("$translucent",1);
+			params->SetInt("$vertexalpha",1);
+		}
 		params->SetInt( "$vertexcolor", 1 );
 		params->SetInt( "$nocull", 1 );
 		params->SetInt( "$receiveflashlight", 1 );
@@ -350,11 +357,45 @@ struct Viewport::Scene
 		}
 	}
 
+	void BuildBarrier( const Chamber &chamber, int index, bool selected )
+	{
+		Barrier span;
+		if ( !span.Read(chamber,index) ) return;
+		const Item &item = chamber.items[index];
+		const Basis basis(item.angles);
+		const Vector normal = Point(basis.x);
+		const Vector u = Point(basis.y)*0.5f, v = Point(basis.z)*0.5f;
+		const auto property = item.properties.find("ITEM_PROPERTY_BARRIER_TYPE");
+		const bool grate = property != item.properties.end() && property->second == "1";
+		Triangles &frame = batches[Material("")];
+		const Color edge = selected ? Color(31,177,242) : Color(63,79,91);
+		int face = 0;
+		while ( face < 6 && !(Grid::Normal(face) == basis.Apply({0,0,-1})) ) ++face;
+		if ( face == 6 ) return;
+		for ( Cell p : span.Tiles(item) )
+		{
+			const Vector center = Point(p)+Vector(0.5f,0.5f,0.5f)-normal*(63.0f/128);
+			if ( !grate )
+				Quad(panes,center,u,v,normal,selected ? Color(22,165,251,110) : Color(86,186,222,72));
+			const int steps = grate ? 7 : 1;
+			for ( int i = 0; i <= steps; ++i )
+			{
+				float t = i*2.0f/steps-1.0f;
+				float width = (i == 0 || i == steps) ? 0.022f : 0.008f;
+				Quad(frame,center+u*t,u*width,v,normal,edge);
+				Quad(frame,center+v*t,u,v*width,normal,edge);
+			}
+			hits.push_back({p,face,index,center-u-v,center+u-v,center+u+v});
+			hits.push_back({p,face,index,center-u-v,center+u+v,center-u+v});
+		}
+	}
+
 	void BuildItem( const Chamber &chamber, const Definition &def, int index, bool selected )
 	{
 		const Item &item = chamber.items[index];
 		if ( !item.Active() || item.type == "ITEM_RAIL_PLATFORM_EXTENT" ||
-		     item.type == "ITEM_PISTON_PLATFORM_EXTENT" ) return;
+		     item.type == "ITEM_PISTON_PLATFORM_EXTENT" || item.type == "ITEM_BARRIER_EXTENT" ) return;
+		if ( item.type == "ITEM_BARRIER" ) BuildBarrier(chamber,index,selected);
 		if ( item.type == "ITEM_PISTON_PLATFORM" )
 		{
 			std::vector<PistonModel> parts;
@@ -562,6 +603,7 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 		batch.second.clear();
 	scene->hits.clear();
 	scene->glow.clear();
+	scene->panes.clear();
 	scene->BuildWalls(chamber.grid);
 	for ( size_t i = 0; i < chamber.items.size(); ++i )
 	{
@@ -599,6 +641,7 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 		scene->DrawScene(ctx);
 		ctx->SetFlashlightMode(false);
 	}
+	if ( !scene->panes.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->panes);
 }
 
 void Viewport::Glow()

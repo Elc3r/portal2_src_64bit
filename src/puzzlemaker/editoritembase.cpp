@@ -1,3 +1,4 @@
+#include "itembarrieranchor.h"
 #include "itemrailplatform.h"
 #include "itempistonplatform.h"
 #include "itemangledpanel.h"
@@ -143,6 +144,24 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 {
 	std::map<int,std::vector<Footprint>> occupied;
 	std::set<int> goo;
+	std::set<std::tuple<int,int,int,int>> panes;
+	std::set<int> supports;
+	for ( size_t i = 0; i < chamber.items.size(); ++i )
+	{
+		const Item &item = chamber.items[i];
+		if ( item.type != "ITEM_BARRIER" || !item.Active() ) continue;
+		Barrier span;
+		if ( !span.Read(chamber,int(i)) ) return false;
+		const Cell normal = Basis(item.angles).x;
+		for ( Cell p : span.Tiles(item) )
+		{
+			if ( chamber.grid.Solid(p) ) return false;
+			const Cell center = p+p+Cell(1-normal.x,1-normal.y,1-normal.z);
+			const int axis = normal.x ? 0 : normal.y ? 1 : 2;
+			if ( !panes.emplace(center.x,center.y,center.z,axis).second ) return false;
+			if ( normal.z ) supports.insert(Index(normal.z > 0 ? p : p+Cell(0,0,1)));
+		}
+	}
 	for ( const Item &item : chamber.items )
 		if ( item.type == "ITEM_GOO" && chamber.grid.Contains(item.pos) )
 			goo.insert(Index(item.pos));
@@ -172,12 +191,7 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 			return false;
 		if ( def.occupies && !chamber.grid.Solid(item.pos + back) )
 		{
-			bool supported = false;
-			if ( def.anchorOnBarriers )
-				for ( const Item &anchor : chamber.items )
-					if ( anchor.type == "ITEM_BARRIER" && anchor.pos == item.pos )
-						supported = true;
-			if ( !supported )
+			if ( !def.anchorOnBarriers || back.z != -1 || !supports.count(Index(item.pos)) )
 				return false;
 		}
 		if ( !def.subTypeProperty.empty() )
@@ -193,6 +207,23 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 
 		std::vector<OccupiedVoxel> generated;
 		const std::vector<OccupiedVoxel> *volume = &def.occupied;
+		if ( item.type == "ITEM_BARRIER" )
+		{
+			Barrier span;
+			if ( !span.Read(chamber,int(i)) ) return false;
+			const auto prop = item.properties.find("ITEM_PROPERTY_BARRIER_TYPE");
+			const uint32_t mask = prop != item.properties.end() && prop->second == "1" ? 64 : 32;
+			for ( int y = -span.right; y <= span.left; ++y )
+				for ( int z = 0; z <= span.height; ++z )
+				{
+					OccupiedVoxel pane = {{0,y,z},mask,1,{}};
+					for ( int u = 0; u < 4; ++u )
+						for ( int v = 0; v < 4; ++v )
+							pane.surfaces.push_back({{1,0,0},{0,u,v}});
+					generated.push_back(std::move(pane));
+				}
+			volume = &generated;
+		}
 		if ( item.type == "ITEM_RAIL_PLATFORM" )
 		{
 			Rail rail;
@@ -289,6 +320,7 @@ bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
 	for ( int i = 0; i < count; ++i )
 		if ( !append( item.type + "_EXTENT", Extent, item.pos, Cell() ) )
 			return false;
+	if ( item.type == "ITEM_BARRIER" ) return Barrier().Write(chamber,parent);
 	if ( item.type == "ITEM_PISTON_PLATFORM" ) return SetPistonExtents(chamber,parent);
 	if ( item.type == "ITEM_RAIL_PLATFORM" ) return Rail().Write(chamber,parent);
 	return true;
@@ -347,7 +379,7 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 	}
 	if ( !InRange(*this,moving) || items[moving].type != item.type || !grid.Contains(items[moving].pos) )
 		return false;
-	if ( item.type == "ITEM_RAIL_PLATFORM" || item.type == "ITEM_PISTON_PLATFORM" )
+	if ( item.type == "ITEM_RAIL_PLATFORM" || item.type == "ITEM_PISTON_PLATFORM" || item.type == "ITEM_BARRIER" )
 	{
 		Chamber next = *this;
 		next.items[moving] = item;
@@ -355,6 +387,11 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 		{
 			Rail rail;
 			if ( !rail.Read(*this,moving) || !rail.Write(next,moving) ) return false;
+		}
+		else if ( item.type == "ITEM_BARRIER" )
+		{
+			Barrier span;
+			if ( !span.Read(*this,moving) || !span.Write(next,moving) ) return false;
 		}
 		else if ( !SetPistonExtents(next,moving) ) return false;
 		if ( !CheckPlacement(next,catalog) ) return false;
@@ -416,11 +453,21 @@ bool Chamber::Copy( const Catalog &catalog, int index, Cell destination, const C
 	if ( angles ) item.angles = *angles;
 	item.properties.erase(Count);
 	item.properties.erase(CountPolarity);
-	if ( item.type != "ITEM_RAIL_PLATFORM" ) return Place(catalog,std::move(item));
+	if ( item.type != "ITEM_RAIL_PLATFORM" && item.type != "ITEM_BARRIER" ) return Place(catalog,std::move(item));
 	Chamber next = *this;
-	Rail rail;
-	if ( !rail.Read(*this,index) || !next.Place(catalog,std::move(item)) ||
-	     !rail.Write(next,int(items.size())) || !CheckPlacement(next,catalog) ) return false;
+	if ( !next.Place(catalog,std::move(item)) ) return false;
+	const int copy = int(items.size());
+	if ( items[index].type == "ITEM_RAIL_PLATFORM" )
+	{
+		Rail rail;
+		if ( !rail.Read(*this,index) || !rail.Write(next,copy) ) return false;
+	}
+	else
+	{
+		Barrier span;
+		if ( !span.Read(*this,index) || !span.Write(next,copy) ) return false;
+	}
+	if ( !CheckPlacement(next,catalog) ) return false;
 	*this = std::move(next);
 	return true;
 }

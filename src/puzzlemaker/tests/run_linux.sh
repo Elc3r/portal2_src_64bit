@@ -9,7 +9,7 @@ TMPDIR=$(mktemp -d "$HOME/puzzlemaker_bins/tests.XXXXXXXX")
 trap 'rm -rf "$TMPDIR"' EXIT
 export LD_LIBRARY_PATH="$PWD/../../game/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 data=../../game/portal2_dlc2
-for test in save items rail piston panel vmf assets shell; do
+for test in save items rail piston panel vmf assets barrier shell; do
     "${CXX:-clang++}" -std=gnu++11 -m64 -msse3 -DGNUC -DCOMPILER_GCC -D_LINUX -DLINUX \
         -DPOSIX -D_POSIX -DPLATFORM_64BITS -DNO_STEAM -DPORTAL2 -DPORTAL2_PUZZLEMAKER \
         -DSOURCE1=1 -DVPROF_LEVEL=1 -D_DLL_EXT=.so -fms-extensions -fasm-blocks \
@@ -24,12 +24,21 @@ for test in save items rail piston panel vmf assets shell; do
     case "$test" in
         save) "$TMPDIR/$test" ;;
         items|rail|piston|panel|vmf) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
+        barrier)
+            "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/brushes.vmf"
+            (
+                cd ../../game
+                bin/vbsp_linux -game "$PWD/portal2" "$TMPDIR/brushes.vmf"
+                test -s "$TMPDIR/brushes.bsp"
+                test ! -e "$TMPDIR/brushes.lin"
+            ) ;;
         shell)
             map="$TMPDIR/chamber.vmf"
             "$TMPDIR/$test" "$map" "$TMPDIR/limit.vmf"
             (
                 cd ../../game
                 bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$map"
+                test ! -e "$TMPDIR/chamber.lin"
                 bin/vvis_linux -game "$PWD/portal2" "$map"
                 bin/vrad_linux -final -staticproppolys -staticproplighting -textureshadows -hdr -game "$PWD/portal2" "$map"
                 test -s "$TMPDIR/chamber.bsp"

@@ -1,3 +1,4 @@
+#include "itembarrieranchor.h"
 #include "itemrailplatform.h"
 #include "itemangledpanel.h"
 #include "puzzlemaker_internal.h"
@@ -34,6 +35,7 @@ static const Option options[] = {
 	{ "ITEM_PROPERTY_PAINT_TYPE", "Gel type", 0, 3 },
 	{ "ITEM_PROPERTY_PAINT_FLOW_TYPE", "Gel flow", 0, 4 },
 	{ "ITEM_PROPERTY_ALLOW_STREAK_PAINT", "Allow streaks", 0, 1 },
+	{ "ITEM_PROPERTY_BARRIER_TYPE", "Grating", 0, 1 },
 	{ "ITEM_PROPERTY_BARRIER_HAZARD_TYPE", "Laser field", 0, 1 },
 	{ "ITEM_PROPERTY_PISTON_LIFT_BOTTOM_LEVEL", "Bottom level", 0, 3 },
 	{ "ITEM_PROPERTY_PISTON_LIFT_TOP_LEVEL", "Top level", 1, 4 },
@@ -50,6 +52,12 @@ static const Option railOptions[] = {
 	{ nullptr, "Track ahead", 0, Grid::MaxSize-1 }
 };
 
+static const Option barrierOptions[] = {
+	{ nullptr, "Extend left", 0, Grid::MaxSize-1 },
+	{ nullptr, "Extend right", 0, Grid::MaxSize-1 },
+	{ nullptr, "Extend up", 0, Grid::MaxSize-1 }
+};
+
 static std::vector<const Option *> Options( const Definition &def )
 {
 	std::vector<const Option *> result;
@@ -60,13 +68,34 @@ static std::vector<const Option *> Options( const Definition &def )
 	}
 	if ( def.type == "ITEM_RAIL_PLATFORM" )
 		for ( const auto &option : railOptions ) result.push_back(&option);
+	if ( def.type == "ITEM_BARRIER" )
+		for ( const auto &option : barrierOptions ) result.push_back(&option);
 	return result;
 }
 
-static int &RailValue( Rail &rail, const Option &option )
+struct ExtentOptions
 {
-	return &option == railOptions ? rail.axis : &option == railOptions+1 ? rail.behind : rail.ahead;
-}
+	Rail rail;
+	Barrier barrier;
+	bool isRail;
+
+	bool Read( const Chamber &room, int index )
+	{
+		isRail = room.items[index].type == "ITEM_RAIL_PLATFORM";
+		return isRail ? rail.Read(room,index) : barrier.Read(room,index);
+	}
+
+	int &Field( const Option &option )
+	{
+		if ( isRail ) return &option == railOptions ? rail.axis : &option == railOptions+1 ? rail.behind : rail.ahead;
+		return &option == barrierOptions ? barrier.left : &option == barrierOptions+1 ? barrier.right : barrier.height;
+	}
+
+	bool Apply( Chamber &room, const Catalog &catalog, int index )
+	{
+		return isRail ? ResizeRail(room,catalog,index,rail) : ResizeBarrier(room,catalog,index,barrier);
+	}
+};
 
 static int Value( const Item &item, const Definition &def, const Option &option )
 {
@@ -100,15 +129,15 @@ bool CPuzzleMaker::ClickOption()
 	auto fields = Options(def);
 	if ( index >= fields.size() ) return false;
 	const Option &option = *fields[index];
-	Rail rail;
-	if ( !option.key && !rail.Read(chamber,selected) ) { Message("Incomplete rail"); return true; }
-	int value = (option.key ? Value(item,def,option) : RailValue(rail,option)) + (x < 24 ? -1 : 1);
+	ExtentOptions extents;
+	if ( !option.key && !extents.Read(chamber,selected) ) { Message("Incomplete item"); return true; }
+	int value = (option.key ? Value(item,def,option) : extents.Field(option)) + (x < 24 ? -1 : 1);
 	if ( value > option.last ) value = option.first;
 	if ( value < option.first ) value = option.last;
 	Chamber next = chamber;
-	if ( !option.key ) RailValue(rail,option) = value;
+	if ( !option.key ) extents.Field(option) = value;
 	if ( option.key ? next.SetProperty(catalog,selected,option.key,std::to_string(value)) :
-	                  ResizeRail(next,catalog,selected,rail) )
+	                  extents.Apply(next,catalog,selected) )
 	{
 		history.Record(chamber);
 		chamber = std::move(next);
@@ -246,13 +275,13 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 		const Item &item = chamber.items[selected];
 		const Definition &def = catalog.at(item.type);
 		int x = w-optionWidth-8, y = 44;
-		Rail rail;
-		if ( item.type == "ITEM_RAIL_PLATFORM" ) rail.Read(chamber,selected);
+		ExtentOptions extents = {};
+		if ( item.type == "ITEM_RAIL_PLATFORM" || item.type == "ITEM_BARRIER" ) extents.Read(chamber,selected);
 		for ( const Option *option : Options(def) )
 		{
 			bool over = mouseX >= x && mouseX < x+optionWidth && mouseY >= y && mouseY < y+optionHeight;
 			rect(x,y,optionWidth,optionHeight-1,over ? blue : ink);
-			int value = option->key ? Value(item,def,*option) : RailValue(rail,*option);
+			int value = option->key ? Value(item,def,*option) : extents.Field(*option);
 			if ( option->key && !V_strcmp(option->key,"ITEM_PROPERTY_ANGLED_PANEL_TYPE") )
 				value = AngledPanelDegrees(value);
 			std::string text = option->last == 1 ? (value ? "On" : "Off") : std::to_string(value);
