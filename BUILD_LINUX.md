@@ -110,8 +110,10 @@ connects the button to the exit, then saves, reloads and exports the chamber.
 It also disables a cube dispenser, moves six wall tiles and checks that undo
 restores the chamber dimensions while retaining the previous tile colors.
 It adjusts a rail, a piston and an angled panel, resizes glass and grating,
-and exports three rows of both hazard variants. It also captures the map
-limits and the two wheel zoom targets. Screenshots, logs and exports go under
+and exports three rows of both hazard variants. It moves a speed gel
+dispenser onto a wall, drags the target along the floor and checks the
+reloaded trajectory. It also captures the map limits and the two wheel
+zoom targets. Screenshots, logs and exports go under
 `~/puzzlemaker_bins/`.
 
 ```sh

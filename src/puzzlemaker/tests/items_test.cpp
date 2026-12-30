@@ -259,6 +259,36 @@ int main( int argc, char **argv )
 			}
 	}
 
+	Chamber paint;
+	paint.Initialize();
+	CHECK( paint.Place(catalog,Make("ITEM_PAINT_SPLAT",{3,3,0})) );
+	Item nozzle = paint.items[4];
+	nozzle.pos = {0,2,1};
+	nozzle.angles = {-90,180,0};
+	CHECK( !paint.Place(catalog,nozzle,4) );
+	nozzle.pos.y = 3;
+	CHECK( paint.Place(catalog,nozzle,4) && paint.Valid(catalog) );
+	Item splat = paint.items[3];
+	splat.pos.x = 2;
+	CHECK( paint.Place(catalog,splat,3) );
+	CHECK( paint.items[4].pos == nozzle.pos && paint.items[4].angles == nozzle.angles );
+	// A blocked ceiling fallback must also restore the wall orientation.
+	CHECK( paint.Place(catalog,Make("ITEM_LASER_EMITTER_CENTER",{2,2,3},{0,180,180})) );
+	splat.pos.y = 2;
+	CHECK( !paint.Place(catalog,splat,3) );
+	CHECK( paint.items[3].pos == Cell(2,3,0) && paint.items[4].pos == nozzle.pos &&
+	       paint.items[4].angles == nozzle.angles && paint.Valid(catalog) );
+	CHECK( paint.Remove(5) && paint.Place(catalog,splat,3) );
+	CHECK( paint.items[4].pos == Cell(2,2,3) && Basis(paint.items[4].angles).z.z == -1 );
+	nozzle.pos.y = 2;
+	CHECK( paint.Place(catalog,nozzle,4) );
+	splat.pos = {7,2,1};
+	splat.angles = {-90,0,0};
+	CHECK( !paint.Place(catalog,splat,3) );
+	splat.pos.z = 0;
+	CHECK( paint.Place(catalog,splat,3) && paint.Valid(catalog) );
+	CHECK( paint.items[4].pos == nozzle.pos && paint.items[4].angles == nozzle.angles );
+
 	std::set<int> palette;
 	for ( const auto &pair : catalog )
 	{

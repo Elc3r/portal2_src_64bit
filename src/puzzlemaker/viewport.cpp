@@ -465,9 +465,37 @@ struct Viewport::Scene
 			}
 		}
 		int model = IsAngledPanel(item) ? AngledPanelModel(item) : 0;
+		if ( item.type == "ITEM_DROPPER_PAINT" )
+		{
+			auto paint = item.properties.find("ITEM_PROPERTY_PAINT_TYPE");
+			if ( paint != item.properties.end() && paint->second.size() == 1 &&
+			     paint->second[0] >= '0' && paint->second[0] <= '3' )
+				model = paint->second[0]-'0';
+		}
 		if ( IsExitDoor(item) && ExitOpen(item) ) model = 1;
 		if ( item.type == "ITEM_PANEL_CLEAR" && model >= 8 ) model -= 8;
 		BuildModel(item,def,index,selected,model < 0 ? 0 : model);
+	}
+
+	void PaintArc( Triangles &lines, const Item &dropper, const Item &splat, Color color )
+	{
+		// ELF 0xdf810 draws alternating segments of a 21-step arc. The
+		// guide starts at the mounting plane, but the launch speed is
+		// measured from the nozzle, 48 map units in front of that plane.
+		Vector normal = Point(Basis(dropper.angles).z);
+		Vector start = Point(dropper.pos)+Vector(0.5f,0.5f,0.5f)-normal*0.5f;
+		Vector target = Point(splat.pos)+Vector(0.5f,0.5f,0.5f)-Point(Basis(splat.angles).z)*0.5f;
+		float travel = DotProduct(target-start,normal)-48.0f/128.0f;
+		auto at = [&]( float t ) {
+			return start + normal*(travel*t) + Vector(0,0,(target.z-start.z)*t*t);
+		};
+		for ( int i = 0; i < 21; i += 2 )
+		{
+			Vector a = at(i/21.0f), b = at((i+1)/21.0f);
+			Vector width = CrossProduct(b-a,camera.forward);
+			VectorNormalize(width);
+			Quad(lines,(a+b)*0.5f,(b-a)*0.5f,width*0.029f,-camera.forward,color);
+		}
 	}
 
 	void BuildLinks( const Chamber &chamber, int selected )
@@ -485,6 +513,11 @@ struct Viewport::Scene
 			if ( !active && link.type != "CONNECTION_STANDARD" && link.type != "CONNECTION_TBEAM_POLARITY" )
 				continue;
 			Color color = active ? Color(255,176,35) : Color(65,194,249);
+			if ( link.type == "CONNECTION_PAINT_DROPPER" && !Basis(chamber.items[link.receiver].angles).z.z )
+			{
+				PaintArc(lines,chamber.items[link.receiver],chamber.items[link.sender],color);
+				continue;
+			}
 			if ( link.type == "CONNECTION_STANDARD" || link.type == "CONNECTION_TBEAM_POLARITY" )
 			{
 				if ( !routes.count(i) )

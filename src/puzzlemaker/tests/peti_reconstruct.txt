@@ -181,6 +181,22 @@ puzzlemaker_export peti_reconstruct_grate
 Test_Wait 1
 jpeg peti_reconstruct_grate
 Test_Wait 1
+puzzlemaker_load_dev peti_reconstruct_test
+Test_RunFrame
+Test_PuzzleMakerDrag 56 292 341 303
+Test_RunFrame
+Test_PuzzleMakerDrag 339 172 288 182
+Test_RunFrame
+Test_PuzzleMakerDrag 341 303 363 322
+Test_RunFrame
+jpeg peti_reconstruct_gel
+Test_Wait 1
+puzzlemaker_save_dev peti_reconstruct_gel
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_gel
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_gel
+Test_RunFrame
 puzzlemaker_show 0
 Test_Wait 0.4
 quit

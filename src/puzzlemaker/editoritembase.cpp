@@ -59,6 +59,18 @@ Cell FindSupport( const Grid &grid, Cell p, int dz )
 	return p;
 }
 
+// ELF 0xe0870 and 0xe1250 compare the two mounting faces. Use half
+// voxels so an exact one-voxel separation stays outside the valid range.
+bool WallDropperInRange( const Item &dropper, const Item &splat )
+{
+	const Cell n = Basis(dropper.angles).z, s = Basis(splat.angles).z;
+	if ( n.z ) return false;
+	const int dx = 2*(splat.pos.x-dropper.pos.x) + n.x-s.x;
+	const int dy = 2*(splat.pos.y-dropper.pos.y) + n.y-s.y;
+	const int dz = 2*(splat.pos.z-dropper.pos.z) - s.z;
+	return dz < 0 && n.x*dx+n.y*dy > 2 && n.x*dy == n.y*dx;
+}
+
 bool IsPartner( const Connection &link )
 {
 	return link.type == Target || link.type == CubeDropper || link.type == PaintDropper;
@@ -285,6 +297,18 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 					return false;
 			}
 	}
+	for ( const Connection &link : chamber.connections )
+	{
+		if ( link.type != PaintDropper ) continue;
+		if ( !InRange(chamber,link.sender) || !InRange(chamber,link.receiver) ) return false;
+		const Item &dropper = chamber.items[link.receiver], &splat = chamber.items[link.sender];
+		if ( !dropper.Active() ) continue;
+		if ( !Basis(dropper.angles).z.z )
+		{
+			if ( !WallDropperInRange(dropper,splat) ) return false;
+		}
+		else if ( !Basis(splat.angles).z.z ) return false;
+	}
 	return true;
 }
 
@@ -423,7 +447,8 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 	}
 	// A move is one edit. If any attached item would collide, restore all
 	// positions, including the dropper across the chamber (ELF 0xd5070).
-	std::map<int,Cell> original;
+	struct TransformSnapshot { Cell pos, angles; };
+	std::map<int,TransformSnapshot> original;
 	for ( const Connection &link : connections )
 	{
 		// Dragging the ceiling dispenser also moves its partner to the
@@ -434,7 +459,7 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 			Item &parent = items[link.sender];
 			if ( link.type == CubeDropper || Basis(parent.angles).z.z == 1 )
 			{
-				original.emplace(link.sender,parent.pos);
+				original.emplace(link.sender,TransformSnapshot{parent.pos,parent.angles});
 				parent.pos = FindSupport(grid,item.pos,-1);
 			}
 		}
@@ -445,12 +470,18 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 			continue;
 		if ( link.type == CubeDropper || link.type == PaintDropper )
 		{
-			original.emplace(link.receiver,child.pos);
+			// GetPredictedDropperPosition (Mach-O 0xc78a0) keeps a wall
+			// dispenser in range, otherwise looks across from the splat.
+			if ( link.type == PaintDropper &&
+			     (WallDropperInRange(child,item) || !Basis(item.angles).z.z) ) continue;
+			original.emplace(link.receiver,TransformSnapshot{child.pos,child.angles});
+			if ( link.type == PaintDropper && Basis(child.angles).z.z == 0 )
+				child.angles = Cell(0,180,180);
 			child.pos = FindSupport(grid,item.pos,1);
 		}
 		else if ( link.type == Extent && ExtentCount(item.type) > 0 )
 		{
-			original.emplace(link.receiver,child.pos);
+			original.emplace(link.receiver,TransformSnapshot{child.pos,child.angles});
 			const Cell p = items[moving].pos;
 			child.pos = child.pos + Cell(item.pos.x-p.x,item.pos.y-p.y,item.pos.z-p.z);
 		}
@@ -459,7 +490,10 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 	if ( CheckPlacement(*this,catalog) )
 		return true;
 	for ( const auto &entry : original )
-		items[entry.first].pos = entry.second;
+	{
+		items[entry.first].pos = entry.second.pos;
+		items[entry.first].angles = entry.second.angles;
+	}
 	std::swap(items[moving],item);
 	return false;
 }

@@ -15,7 +15,7 @@ Run `python3 src/devtools/puzzlemaker_inventory.py ~/puzzlemaker_bins` with GNU 
 - REA Linux overview `ev_261a73a92fe5ee1db16186428e763f52a4688eb7ab25c66f22de7139ce368bb8`. Add 0x10000 to ELF addresses below in Ghidra. REA debug link `ev_e8590b0a360e200c6257a9b5427276719989423bb2170738d8aa40e17a9c54c7`. The ELF has .symtab but lacks internal method names. Its separate puzzlemaker_dll.so.dbg is absent from both adjacent locations on the Mac.
 - linux.nm includes local and external symbols. linux-ranges.tsv has 5895 FDE ranges including dependencies. linux-rtti.tsv has 123 type candidates. linux-vtables.tsv maps 2605 contiguous code slots to candidate Mach-O names by class and ordinal. Unnamed functions, secondary tables and compiler differences require further review. windows.nm preserves decorated definitions by object. mac-symbols.tsv includes STABS source provenance and globals. No claim of full recovery of stripped names.
 - CPuzzleMaker address point 0x2873f4 matches Mach-O 0x1e2df8 by slot. 54 interface entries followed by two destructor entries. REA `ev_ecf9b7e6dfad6e67d1e985b497bf30fdcaf0e8d32ac6917575871102b833c1d0` covers default chamber 0x664f0, load 0x720b0, save 0x72e40, dev methods and version dispatch. AppID 644, version 14, Z layers, descending Y rows and ascending X bits including the positive boundary.
-- REA `ev_c9e28dc18e67f47ab4248f7329f978daa345df3023da060985f054fe6b15b09b` covers items 0x92140, version dispatch 0x114330 and compile paths 0xf99d0 and 0xfb270. Linux names use bin/linux32 and _linux. Mach-O contains _osx at 0x1947d7. GetKeyboardModifiers at 0xfd790 polls key codes 79–86. Shortcut behavior needs runtime comparison.
+- REA `ev_c9e28dc18e67f47ab4248f7329f978daa345df3023da060985f054fe6b15b09b` covers items 0x92140, version dispatch 0x114330 and compile paths 0xf99d0 and 0xfb270. Linux names use bin/linux32 and _linux. Mach-O contains _osx at 0x1947d7. GetKeyboardModifiers at 0xfd790 polls key codes 79–86. The default key tables are compared below. Physical input needs runtime comparison.
 - REA obligation ledger `ev_00dc262cfc93838bdc114f160af0757660cdb94ef27da7386eba64d460838337` saved as rea-ledger.json. Initial status open, ten obligations. Local verification is recorded below. Full binary parity remains open.
 
 ## Progress
@@ -28,7 +28,8 @@ Run `python3 src/devtools/puzzlemaker_inventory.py ~/puzzlemaker_bins` with GNU 
 - [ ] Rendering, shadows, glow, input, actions, UI and sounds
 - [ ] VMF geometry, wiring, instances and compiler processes
 - [ ] Screenshots and publishing
-- [ ] Linux build, runtime, macOS and Windows checks
+- [x] Linux x86-64 build, SDL offscreen editor, stock instance assembly and in-game preview
+- [ ] Physical input and hardware rendering, macOS and Windows checks
 - [ ] Part 3 regressions in parity_checklist.md including controller switching, invalid copies, expansion portalability, fizzler connections and missing Steam avatars
 
 ## Archive map
@@ -147,10 +148,10 @@ The following table tracks local progress against the REA obligation IDs. The or
 | peti-items | 42 definitions, 32 palette slots, collision, linked dropper properties, timer, polarity, disconnect, rotation | Per-class handles, automatic item adjustments, coop editing and complete property ranges |
 | peti-assets | 188 3DS and 192 PNG files, malformed chunks and truncated textures | MDL animation, material groups, Win64 WIC |
 | peti-p2c | Escaped text, 64-bit IDs, version 14, synthetic v9 upgrade, autosave JPEG | Original saves for every version, platform interchange and cloud sync |
-| peti-input | Scripted pointer input, selection, editing and toolbar actions | OS mouse delivery, keyboard, controller, audio and original shortcuts |
-| peti-renderer | 3D meshes, procedural textures, picking, both shadow settings and VGUI text | Hardware shadows, glow parity, transitions, localization, original menus and effects |
-| peti-vmf | Geometry, side references, I/O, droppers, catapults, triggers, sign overlays and wall routes | Original antline aesthetics, platform tracks, grating and barrier geometry, retail instance assembly |
-| peti-compile | VBSP, VVIS, VRAD on a stock chamber and instance-free shell, timed exit I/O in game and actual VBSP status 2 | Process cancellation, progress on other platforms and full playthrough |
+| peti-input | 64 default bindings compared, scripted VGUI pointer, wheel and keyboard actions | OS input, controller, audio, continuous camera movement and remaining shortcuts |
+| peti-renderer | 3D meshes, procedural textures, picking, both shadow settings and Czech VGUI text | Hardware shadows, glow parity, transitions, remaining localization, original menus and effects |
+| peti-vmf | Stock instances, all 32 palette slots, chamber hulls, platform tracks, glass and fields, I/O, gel bombs and sign overlays | Original antline routing, frame variants, complex intersections and lighting parity |
+| peti-compile | VBSP, VVIS, VRAD on a stock chamber, wall bomb and instance-free shell, timed exit I/O in game and actual VBSP status 2 | Process cancellation, progress on other platforms and full playthrough |
 | peti-publish | Tag generation and existing Workshop dialog integration in source, syntax checks on selected files | Live Steam publishing, avatar handling, updates and Steam Cloud metadata |
 
 Linux GetKeyboardModifiers at 0x104210 and Mach-O at 0xfd790 both map key codes 83/84 and 85/86 to 0x04000000. Both Shift keys are accepted. OSX uses bin/ and _osx at 0x1947cd and 0x1947d7. The newer ELF uses bin/linux32 and _linux. Native Linux tools in bin/ take priority. Both references opt out of the launcher requirement for the map compiler. The local map tools set that flag in their own process.
@@ -249,3 +250,13 @@ ELF 0xdf4b0, 0xdf600, 0xdfa40 and Mach-O 0xc5d30, 0xc5b50, 0xc3400 use the paire
 The Linux x86-64 build, --check-content and all ten tests passed. The Czech run in ~/puzzlemaker_bins/offscreen_xxi2nd2i/ passed the editor scenarios including developer export with all three spawn overrides. The optional PETI_TEST_PALETTE=1 test checks all 32 BSPs and sprayer speed replacement. Its first run passed the palette checks but reported an EOF at the end of the script because it was edited while running. The unmodified base suite was rerun successfully in gel-final.log.
 
 The wall bomb test generated an info_target at (448,448,0), a trigger and bomb at (48,448,192) and speed 392.173 for both launch keys. The BSP built with all three compilers in ~/puzzlemaker_bins/palette-check/. In a separate Czech offscreen client run the relay fired at 3.27 and 4.90 seconds, followed by ForceSpawn at 3.77 and 5.40. The two peti_bomb_121771 screenshots show blue gel on the floor. The engine reported a missing model name on prop_paint_bomb. No exact impact coordinates or live controller input were measured.
+
+## Wall dispenser editing and trajectory guide
+
+The wall tests at ELF 0xe0870 and 0xe1250 and Mach-O 0xc5990 and 0xc7740 require a lower target, more than one voxel of forward distance between mounting faces and no lateral offset. Mach-O 0xc78a0 keeps the wall dispenser when the moved splat stays in range. Otherwise a floor target selects the opposite ceiling. A blocked move now restores the dispenser's orientation and position together. Tests include rejection of an off-axis source, a wall-to-wall shot, a ceiling obstruction and a target at the nozzle height. This does not cover every extra collision volume behind the wall, ceiling splats or the live preview during an unfinished drag.
+
+ELF 0xde680 uses the gel type to select the dispenser mesh. ELF 0xdf810 and Mach-O 0xc1dd0 draw a dotted arc when the wall dispenser or splat is selected. Mach-O 0x10a1e0 draws alternating segments of a 21-step parabola. The reconstruction uses normalized flight time and camera-facing quads. Line thickness and color still need retail comparison.
+
+In the Czech offscreen client run in ~/puzzlemaker_bins/offscreen_agovv53u/, a palette drag placed orange gel. Two more drags moved the dispenser to (3,5,2) and the target to (3,2,0). The gel JPEG shows the orange nozzle, arc and floor splat. All 16 screenshot and saved-state checks passed, including the new assertions replayed against this run. The exported VMF compiled without a leak. Both info_paint_sprayer entities in the resulting BSP have PaintType 2 and min_speed and max_speed 387.298. The three reference hashes and all 118 imported SDK file checksums matched.
+
+The Linux x86-64 build and final PETI_TEST_PALETTE=1 run in ~/puzzlemaker_bins/gel-placement-tests.log exited 0. This supersedes an interrupted retry. The run covered ten tests, 32 individual palette maps with stock instances, the wall bomb and button maps, asset readers, VBSP, VVIS, VRAD and the expected VBSP entity-limit status 2. A successful build alone does not establish playability of all 32 variants.

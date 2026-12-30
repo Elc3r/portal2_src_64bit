@@ -144,8 +144,15 @@ for name, trigger in (("fizzler", "trigger_portal_cleanser"), ("laser", "trigger
           f"Incorrect {name} row count")
     check(field.count("barrier_hazard_base.vmf") == 1 and field.count("instance:hazard_model_close_rl;Trigger") == 2,
           f"Incorrect {name} relay count")
-for name in ("selection", "frame", "center", "pointer", "return", "camera", "shadows", "coop", "cube", "wall", "platforms", "glass", "grate",
+gel = (run / f"{prefix}_gel.p2c").read_text()
+check(re.search(r'"ITEM_PAINT_SPLAT"[^}]*"VoxelPos"\s+"3 2 0"', gel) and
+      re.search(r'"ITEM_DROPPER_PAINT"[^}]*"VoxelPos"\s+"3 5 2"\s+"Angles"\s+"-90 90 0"', gel),
+      "Moving the splat did not preserve the wall dispenser")
+spray = (run / f"{prefix}_gel.vmf").read_text()
+check("paint_dropper.vmf" in spray and "$paint_type 2" in spray and "$max_blob_speed 387.298" in spray,
+      "Incorrect speed gel trajectory after reload")
+for name in ("selection", "frame", "center", "pointer", "return", "camera", "shadows", "coop", "cube", "wall", "platforms", "glass", "grate", "gel",
              "fizzler", "laser"):
     shots = list(run.glob(f"{prefix}_{name}*.jpg"))
     check(len(shots) == 1 and shots[0].read_bytes().startswith(b"\xff\xd8"), f"Missing {name} JPEG")
-print("Editor input, undo/redo, save, load, VMF wiring, co-op, disabled dropper, wall editing, platforms, barriers and screenshots passed")
+print("Editor input, undo/redo, save, load, VMF wiring, co-op, disabled dropper, wall editing, platforms, barriers, gel and screenshots passed")
