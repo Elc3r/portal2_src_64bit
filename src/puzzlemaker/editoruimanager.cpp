@@ -101,8 +101,12 @@ static std::vector<const Option *> Options( const Definition &def )
 	}
 	if ( def.type == "ITEM_RAIL_PLATFORM" )
 		for ( const auto &option : railOptions ) result.push_back(&option);
-	if ( def.type == "ITEM_BARRIER" )
-		for ( const auto &option : barrierOptions ) result.push_back(&option);
+	if ( def.type == "ITEM_BARRIER" || def.type == "ITEM_BARRIER_HAZARD" )
+	{
+		result.push_back(&barrierOptions[0]);
+		result.push_back(&barrierOptions[1]);
+		if ( def.type == "ITEM_BARRIER" ) result.push_back(&barrierOptions[2]);
+	}
 	return result;
 }
 
@@ -356,7 +360,7 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 		const Definition &def = catalog.at(item.type);
 		int x = w-optionWidth-8, y = 44;
 		ExtentOptions extents = {};
-		if ( item.type == "ITEM_RAIL_PLATFORM" || item.type == "ITEM_BARRIER" ) extents.Read(chamber,selected);
+		if ( item.type == "ITEM_RAIL_PLATFORM" || IsBarrier(item) ) extents.Read(chamber,selected);
 		for ( const Option *option : Options(def) )
 		{
 			bool over = mouseX >= x && mouseX < x+optionWidth && mouseY >= y && mouseY < y+optionHeight;

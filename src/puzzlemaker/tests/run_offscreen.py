@@ -96,7 +96,14 @@ for name, material in (("glass", "glass/glasswindow007a_less_shiny"), ("grate", 
     panes = (run / f"{prefix}_{name}.vmf").read_text()
     check(panes.count("glass_128x128.vmf") == 4 and panes.count(material) == 8,
           f"Incorrect {name} dimensions or material")
-for name in ("selection", "frame", "camera", "shadows", "coop", "cube", "wall", "platforms", "glass", "grate"):
+for name, trigger in (("fizzler", "trigger_portal_cleanser"), ("laser", "trigger_hurt")):
+    field = (run / f"{prefix}_{name}.vmf").read_text()
+    check(field.count("barrier_hazard_model.vmf") == 6 and field.count(trigger) == 3,
+          f"Incorrect {name} row count")
+    check(field.count("barrier_hazard_base.vmf") == 1 and field.count("instance:hazard_model_close_rl;Trigger") == 2,
+          f"Incorrect {name} relay count")
+for name in ("selection", "frame", "camera", "shadows", "coop", "cube", "wall", "platforms", "glass", "grate",
+             "fizzler", "laser"):
     shots = list(run.glob(f"{prefix}_{name}*.jpg"))
     check(len(shots) == 1 and shots[0].read_bytes().startswith(b"\xff\xd8"), f"Missing {name} JPEG")
 print("Editor input, undo/redo, save, load, VMF wiring, co-op, disabled dropper, wall editing, platforms, barriers and screenshots passed")

@@ -1,5 +1,6 @@
 #include "itemexitdoor.h"
 #include "itembarrieranchor.h"
+#include "itembarrierhazard.h"
 #include "itemrailplatform.h"
 #include "itempistonplatform.h"
 #include "itemangledpanel.h"
@@ -389,11 +390,47 @@ struct Viewport::Scene
 		}
 	}
 
+	void BuildHazard( const Chamber &chamber, const Definition &def, int index, bool selected )
+	{
+		std::vector<HazardLine> lines;
+		if ( !HazardLines(chamber,index,lines) ) return;
+		const Item &item = chamber.items[index];
+		const Basis basis(item.angles);
+		const Vector normal = Point(basis.x), u = Point(basis.y)*0.5f;
+		auto prop = item.properties.find("ITEM_PROPERTY_BARRIER_HAZARD_TYPE");
+		bool laser = prop != item.properties.end() && prop->second == "1";
+		auto start = item.properties.find("ITEM_PROPERTY_START_ENABLED");
+		bool enabled = start == item.properties.end() || start->second != "0";
+		for ( const HazardLine &line : lines )
+		{
+			Item from = item, to = item;
+			from.pos = line.Position(item,line.first);
+			to.pos = line.Position(item,line.last);
+			to.angles.z = (to.angles.z%360+180)%360;
+			BuildModel(from,def,index,selected,0);
+			BuildModel(to,def,index,selected,0);
+			const Vector center = (Origin(from)+Origin(to))*0.5f;
+			const Vector v = Point(basis.z)*(line.Length()*0.5f);
+			const int alpha = enabled ? (selected ? 145 : 96) : 33;
+			Quad(panes,center,u,v,normal,laser ? Color(255,51,24,alpha) : Color(40,187,255,alpha));
+			if ( laser && enabled )
+				for ( int i = -7; i <= 7; i += 2 )
+					Quad(panes,center+u*(i/8.0f),u*0.02f,v,normal,Color(255,46,15,225));
+			// Picking the plane selects the anchor. Both end meshes also
+			// use the anchor index, so the entire field moves together.
+			int face = 0;
+			while ( face < 6 && !(Grid::Normal(face) == basis.Apply({0,0,-1})) ) ++face;
+			if ( face == 6 ) continue;
+			hits.push_back({item.pos,face,index,center-u-v,center+u-v,center+u+v});
+			hits.push_back({item.pos,face,index,center-u-v,center+u+v,center-u+v});
+		}
+	}
+
 	void BuildItem( const Chamber &chamber, const Definition &def, int index, bool selected )
 	{
 		const Item &item = chamber.items[index];
-		if ( !item.Active() || item.type == "ITEM_RAIL_PLATFORM_EXTENT" ||
-		     item.type == "ITEM_PISTON_PLATFORM_EXTENT" || item.type == "ITEM_BARRIER_EXTENT" ) return;
+		if ( !item.Active() || def.pseudoHandle ) return;
+		if ( item.type == "ITEM_BARRIER_HAZARD" ) return BuildHazard(chamber,def,index,selected);
 		if ( item.type == "ITEM_BARRIER" ) BuildBarrier(chamber,index,selected);
 		if ( item.type == "ITEM_PISTON_PLATFORM" )
 		{

@@ -1,4 +1,5 @@
 #include "itembarrieranchor.h"
+#include "itembarrierhazard.h"
 #include "itemrailplatform.h"
 #include "itempistonplatform.h"
 #include "itemangledpanel.h"
@@ -75,6 +76,7 @@ struct Object
 	string name;
 	Cell origin;
 	std::vector<Cell> panes;
+	std::vector<HazardLine> field;
 	Fields values;
 	std::vector<int32_t> faceIDs;
 	std::vector<std::pair<string,string>> outputs;
@@ -201,7 +203,7 @@ private:
 	Sides Uniform( const string &material );
 	void Lights();
 	void Goo( Cell p );
-	bool Hazard( const Object &obj );
+	bool Hazard( const Object &obj, const HazardLine &line );
 	bool BarrierTiles( const Object &obj );
 	void Catapult( const Object &obj );
 	bool ExportItem( const Object &obj );
@@ -280,6 +282,7 @@ bool Exporter::Prepare()
 			int(std::round(item.local[2]*Scale)) );
 		if ( type == "ITEM_BARRIER_HAZARD" )
 		{
+			if ( !HazardLines(chamber,int(i),obj.field) ) return false;
 			auto out = def.outputs.find("CONNECTION_HAZARD");
 			auto brush = def.inputs.find("CONNECTION_HAZARD_BRUSH");
 			auto model = def.inputs.find("CONNECTION_HAZARD_MODEL");
@@ -727,7 +730,7 @@ bool Exporter::BarrierTiles( const Object &obj )
 	return true;
 }
 
-bool Exporter::Hazard( const Object &obj )
+bool Exporter::Hazard( const Object &obj, const HazardLine &line )
 {
 	// Both model relays and the field brush listen to the base instance.
 	// The laser version shares its targetname across the damage and visible
@@ -735,21 +738,20 @@ bool Exporter::Hazard( const Object &obj )
 	const bool laser = Field(obj.values,"ITEM_PROPERTY_BARRIER_HAZARD_TYPE") == "1";
 	const Cell angles = obj.item->angles;
 	const Basis basis(angles);
-	int length = 0;
-	while ( !grid.Solid(obj.item->pos + Times(basis.z,length)) ) ++length;
-	if ( length == 0 ) return false;
-	Cell end = obj.origin + Times(basis.z,(length-1)*Scale);
+	const int length = line.Length();
+	const Cell start = obj.origin + Times(basis.Apply({0,line.y,line.first}),Scale);
+	const Cell end = start + Times(basis.z,(length-1)*Scale);
 	Cell reversed(angles.x,angles.y,angles.z%360+180);
 	for ( int i = 0; i < 2; ++i )
 	{
-		if ( !InstanceAt(*obj.def,1,i ? end : obj.origin,i ? reversed : angles,
+		if ( !InstanceAt(*obj.def,1,i ? end : start,i ? reversed : angles,
 		                 obj.name + (i ? "_modelEnd" : "_modelStart")) )
 			return false;
 		Key("replace01",laser ? "$skin 2" : "$skin 0");
 		End();
 	}
-	const Cell center = obj.origin + Times(basis.z,(length-1)*64);
-	const Cell extent = Magnitude(basis.Apply(Cell(64,1,length*64)));
+	const Cell center = start + Times(basis.z,(length-1)*64);
+	const Cell extent = Magnitude(basis.Apply(Cell(1,64,length*64)));
 	const string name = obj.name+"_brush";
 	if ( laser )
 	{
@@ -784,19 +786,19 @@ bool Exporter::Hazard( const Object &obj )
 		Key("StartDisabled","0");
 		Key("UseScanline","1");
 		Key("Visible","1");
-		const Cell tile = Magnitude(basis.Apply(Cell(64,1,64)));
+		const Cell tile = Magnitude(basis.Apply(Cell(1,64,64)));
 		for ( int i = 0; i < length; ++i )
 		{
-			Cell pos = obj.origin + Times(basis.z,i*Scale);
+			Cell pos = start + Times(basis.z,i*Scale);
 			Sides walls = Uniform(NoDraw);
 			for ( int axis = 0; axis < 3; ++axis )
 			{
-				if ( !basis.y.Axis(axis) ) continue;
+				if ( !basis.x.Axis(axis) ) continue;
 				if ( length == 1 )
 					walls[axis].material = walls[axis+3].material = "EFFECTS/FIZZLER";
 				else if ( i == 0 || i == length-1 )
 				{
-					bool left = (i == 0) == (basis.y.Axis(axis) > 0);
+					bool left = (i == 0) == (basis.x.Axis(axis) > 0);
 					walls[axis].material = left ? "EFFECTS/FIZZLER_L" : "EFFECTS/FIZZLER_R";
 					walls[axis+3].material = left ? "EFFECTS/FIZZLER_R" : "EFFECTS/FIZZLER_L";
 				}
@@ -976,7 +978,12 @@ bool Exporter::ExportItem( const Object &obj )
 		End();
 		End();
 	}
-	if ( type == "ITEM_BARRIER_HAZARD" ) return Hazard(obj);
+	if ( type == "ITEM_BARRIER_HAZARD" )
+	{
+		for ( const HazardLine &line : obj.field )
+			if ( !Hazard(obj,line) ) return false;
+		return true;
+	}
 	if ( type == "ITEM_CATAPULT" )
 	{
 		if ( !obj.target ) return false;

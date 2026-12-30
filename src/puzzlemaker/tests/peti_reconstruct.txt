@@ -60,6 +60,28 @@ puzzlemaker_export peti_reconstruct_coop
 Test_RunFrame
 puzzlemaker_load_dev peti_reconstruct_test
 Test_RunFrame
+Test_PuzzleMakerDrag 22 159 329 336
+Test_RunFrame
+Test_PuzzleMakerDrag 618 112 618 112
+Test_RunFrame
+Test_PuzzleMakerDrag 618 140 618 140
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_fizzler
+Test_Wait 1
+jpeg peti_reconstruct_fizzler
+Test_Wait 1
+Test_PuzzleMakerDrag 618 84 618 84
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_laser
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_laser
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_laser
+Test_Wait 1
+jpeg peti_reconstruct_laser
+Test_Wait 1
+puzzlemaker_load_dev peti_reconstruct_test
+Test_RunFrame
 Test_PuzzleMakerDrag 22 94 437 321
 Test_RunFrame
 Test_PuzzleMakerDrag 618 84 618 84

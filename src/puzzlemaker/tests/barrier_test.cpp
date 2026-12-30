@@ -1,5 +1,6 @@
 #include "../interface.h"
 #include "../itembarrieranchor.h"
+#include "../itembarrierhazard.h"
 #include "../save_versioning.h"
 #include "../vmf.h"
 #include <cassert>
@@ -67,6 +68,49 @@ int main( int argc, char **argv )
 	room.items[4].pos = {6,3,1};
 	assert(!room.Valid(catalog) && !ExportVMF(room,catalog,false,false,text));
 
+	// All rows share one relay. The near end steps over a raised
+	// floor and the far end stops at a lowered ceiling independently.
+	room.Initialize();
+	Item field;
+	field.type = "ITEM_BARRIER_HAZARD";
+	field.pos = {3,2,0};
+	assert(room.Place(catalog,field));
+	span = Barrier();
+	span.left = span.right = 1;
+	assert(ResizeBarrier(room,catalog,3,span));
+	room.grid.At({3,1,0}).solid = true;
+	room.grid.At({3,3,3}).solid = true;
+	std::vector<HazardLine> lines;
+	assert(room.Valid(catalog) && HazardLines(room,3,lines));
+	assert(lines.size() == 3 && lines[0].first == 1 && lines[0].last == 3);
+	assert(lines[1].Length() == 4 && lines[2].first == 0 && lines[2].last == 2);
+	assert(ExportVMF(room,catalog,false,false,text));
+	assert(Count(text,"barrier_hazard_base.vmf") == 1 && Count(text,"barrier_hazard_model.vmf") == 6);
+	assert(Count(text,"trigger_portal_cleanser") == 3 && Count(text,"EFFECTS/FIZZLER_CENTER") == 8);
+	assert(Count(text,"447 ") && Count(text,"449 "));
+	Item button;
+	button.type = "ITEM_BUTTON_PEDESTAL";
+	button.pos = {3,3,0};
+	// At yaw zero the button occupies x=0 on the four-part grid.
+	// Rotating it moves both base squares onto the emitter strip.
+	assert(room.Place(catalog,button) && room.Remove(6));
+	assert(RotateOnSurface(button));
+	assert(!room.Place(catalog,button));
+	assert(!room.Copy(catalog,3,{3,3,0}) && room.Copy(catalog,3,{5,2,0}));
+	assert(room.SetProperty(catalog,6,"ITEM_PROPERTY_BARRIER_HAZARD_TYPE","1"));
+	turned = room.items[6];
+	assert(RotateOnSurface(turned) && room.Place(catalog,turned,6));
+	assert(HazardLines(room,6,lines) && lines.size() == 3 && room.Valid(catalog));
+	KeyValues::AutoDelete fieldSave("portal2_puzzle");
+	WritePuzzle(*fieldSave,room,info,true);
+	assert(ReadPuzzle(*fieldSave,room,info,dirty) && room.Valid(catalog));
+	assert(ExportVMF(room,catalog,false,false,text));
+	assert(Count(text,"trigger_hurt") == 3 && Count(text,"$skin 2") == 6);
+	span.height = 1;
+	assert(!ResizeBarrier(room,catalog,3,span));
+	for ( int z = 0; z < 4; ++z ) room.grid.At({3,1,z}).solid = true;
+	assert(!room.Valid(catalog) && !ExportVMF(room,catalog,false,false,text));
+
 	// Compile the exported brushes without the external instances.
 	// panel_nobrush normally seals the panel recess. Keep the floor
 	// closed in this fixture so VBSP can check the interior geometry.
@@ -80,7 +124,12 @@ int main( int argc, char **argv )
 	Item panel;
 	panel.type = "ITEM_PANEL_ANGLED";
 	panel.pos = {2,4,0};
-	assert(room.Place(catalog,panel) && ExportVMF(room,catalog,false,false,text));
+	assert(room.Place(catalog,panel));
+	field.pos = {6,2,0};
+	assert(room.Place(catalog,field));
+	field.pos = {2,2,0};
+	field.properties["ITEM_PROPERTY_BARRIER_HAZARD_TYPE"] = "1";
+	assert(room.Place(catalog,field) && ExportVMF(room,catalog,false,false,text));
 	size_t pos = 0;
 	while ( (pos=text.find("entity\n{",pos)) != string::npos )
 	{
@@ -91,11 +140,12 @@ int main( int argc, char **argv )
 			text.erase(pos,end-pos);
 		else pos = end;
 	}
-	assert(Count(text,"func_instance") == 0 && Count(text,"func_brush") == 2 && Count(text,"func_detail") == 1);
+	assert(Count(text,"func_instance") == 0 && Count(text,"func_brush") == 3 && Count(text,"func_detail") == 1);
+	assert(Count(text,"trigger_portal_cleanser") == 1 && Count(text,"trigger_hurt") == 1);
 	text.insert(text.find("cameras\n"),"entity\n{\n\t\"id\" \"1\"\n\t\"classname\" \"info_player_start\"\n\t\"origin\" \"192 192 32\"\n}\n");
 	std::ofstream out(argv[2]);
 	out << text;
 	out.close();
 	assert(out.good());
-	std::puts("Barrier handles, collision, rotation, P2C, glass and grating export passed");
+	std::puts("Barrier handles, stepped fields, collision, rotation, P2C, glass and grating export passed");
 }

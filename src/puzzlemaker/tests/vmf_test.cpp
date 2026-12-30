@@ -127,7 +127,12 @@ int main( int argc, char **argv )
 		chamber.items.push_back(item);
 		return int32_t(chamber.items.size()-1);
 	};
-	int32_t hazard = append("ITEM_BARRIER_HAZARD",{4,0,0},{-90,-90,0});
+	Item emitter;
+	emitter.type = "ITEM_BARRIER_HAZARD";
+	emitter.pos = {4,0,0};
+	emitter.angles = {-90,-90,0};
+	int32_t hazard = int32_t(chamber.items.size());
+	assert(chamber.Place(catalog,emitter));
 	assert(ExportVMF(chamber,catalog,false,false,text));
 	assert(Count(text,"barrier_hazard_model.vmf") == 2);
 	assert(Count(text,"instance:hazard_model_close_rl;Trigger") == 2);
@@ -160,7 +165,7 @@ int main( int argc, char **argv )
 	assert(Count(text,"instance:animate_angled_relay;Trigger") == 1);
 	assert(Count(text,"signage/signage_overlay_catapult") == 2);
 	assert(CountVMF(chamber,catalog,false,entities,brushes,sides,overlays) && overlays == 5);
-	assert(Count(text,"\"launchTarget\" \"catapult8-target\"") == 1);
+	assert(Count(text,"\"launchTarget\" \"catapult10-target\"") == 1);
 	CheckBrushes(text);
 	chamber.items[dropper].properties["ITEM_PROPERTY_DROPPER_ENABLED"] = "0";
 	chamber.items[paint].properties["ITEM_PROPERTY_PAINT_FLOW_TYPE"] = "4";

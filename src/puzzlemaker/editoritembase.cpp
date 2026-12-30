@@ -1,5 +1,6 @@
 #include "itemexitdoor.h"
 #include "itembarrieranchor.h"
+#include "itembarrierhazard.h"
 #include "itemrailplatform.h"
 #include "itempistonplatform.h"
 #include "itemangledpanel.h"
@@ -216,6 +217,11 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 
 		std::vector<OccupiedVoxel> generated;
 		const std::vector<OccupiedVoxel> *volume = &def.occupied;
+		if ( item.type == "ITEM_BARRIER_HAZARD" )
+		{
+			if ( !HazardFootprint(chamber,int(i),generated) ) return false;
+			volume = &generated;
+		}
 		if ( item.type == "ITEM_BARRIER" )
 		{
 			Barrier span;
@@ -329,7 +335,7 @@ bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
 	for ( int i = 0; i < count; ++i )
 		if ( !append( item.type + "_EXTENT", Extent, item.pos, Cell() ) )
 			return false;
-	if ( item.type == "ITEM_BARRIER" ) return Barrier().Write(chamber,parent);
+	if ( IsBarrier(item) ) return Barrier().Write(chamber,parent);
 	if ( item.type == "ITEM_PISTON_PLATFORM" ) return SetPistonExtents(chamber,parent);
 	if ( item.type == "ITEM_RAIL_PLATFORM" ) return Rail().Write(chamber,parent);
 	return true;
@@ -396,7 +402,7 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 	}
 	if ( !InRange(*this,moving) || items[moving].type != item.type || !grid.Contains(items[moving].pos) )
 		return false;
-	if ( item.type == "ITEM_RAIL_PLATFORM" || item.type == "ITEM_PISTON_PLATFORM" || item.type == "ITEM_BARRIER" )
+	if ( item.type == "ITEM_RAIL_PLATFORM" || item.type == "ITEM_PISTON_PLATFORM" || IsBarrier(item) )
 	{
 		Chamber next = *this;
 		next.items[moving] = item;
@@ -405,7 +411,7 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 			Rail rail;
 			if ( !rail.Read(*this,moving) || !rail.Write(next,moving) ) return false;
 		}
-		else if ( item.type == "ITEM_BARRIER" )
+		else if ( IsBarrier(item) )
 		{
 			Barrier span;
 			if ( !span.Read(*this,moving) || !span.Write(next,moving) ) return false;
@@ -470,7 +476,7 @@ bool Chamber::Copy( const Catalog &catalog, int index, Cell destination, const C
 	if ( angles ) item.angles = *angles;
 	item.properties.erase(Count);
 	item.properties.erase(CountPolarity);
-	if ( item.type != "ITEM_RAIL_PLATFORM" && item.type != "ITEM_BARRIER" ) return Place(catalog,std::move(item));
+	if ( item.type != "ITEM_RAIL_PLATFORM" && !IsBarrier(item) ) return Place(catalog,std::move(item));
 	Chamber next = *this;
 	if ( !next.Place(catalog,std::move(item)) ) return false;
 	const int copy = int(items.size());
