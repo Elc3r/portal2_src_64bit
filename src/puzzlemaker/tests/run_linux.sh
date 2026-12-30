@@ -42,6 +42,36 @@ for test in save wheel items rail piston panel vmf assets barrier shell; do
                 bin/vvis_linux -game "$PWD/portal2" "$map"
                 bin/vrad_linux -final -staticproppolys -staticproplighting -textureshadows -hdr -game "$PWD/portal2" "$map"
                 test -s "$TMPDIR/chamber.bsp"
+                # The editor writes below maps/puzzlemaker/<user>, while
+                # instance references are relative to the maps directory.
+                nested="$TMPDIR/maps/puzzlemaker/0"
+                mkdir -p "$nested" "$TMPDIR/maps/instances/p2editor"
+                cat > "$TMPDIR/maps/instances/p2editor/probe.vmf" <<'VMF'
+world
+{
+    "id" "1"
+    "classname" "worldspawn"
+}
+entity
+{
+    "id" "2"
+    "classname" "info_target"
+    "targetname" "peti_path_test"
+    "origin" "192 192 32"
+}
+VMF
+                cat "$map" - > "$nested/preview.vmf" <<'VMF'
+entity
+{
+    "id" "22221"
+    "classname" "func_instance"
+    "file" "instances/p2editor/probe.vmf"
+    "origin" "0 0 0"
+}
+VMF
+                bin/vbsp_linux -game "$PWD/portal2" "$nested/preview.vmf"
+                test ! -e "$nested/preview.lin"
+                grep -aq 'peti_path_test' "$nested/preview.bsp"
                 result=0
                 bin/vbsp_linux -entity_limit 32 -game "$PWD/portal2" "$TMPDIR/limit.vmf" || result=$?
                 if [[ $result != 2 ]]; then

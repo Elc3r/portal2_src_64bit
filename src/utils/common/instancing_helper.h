@@ -43,7 +43,7 @@ public:
 		// Try to locate the instance file relative to the current file's path
 		Q_strncpy( pResolvedInstanceFilename, pBaseFilename, nBufferSize );
 		Q_StripFilename( pResolvedInstanceFilename );
-		Q_strncat( pResolvedInstanceFilename, "\\", nBufferSize );
+		Q_strncat( pResolvedInstanceFilename, CORRECT_PATH_SEPARATOR_S, nBufferSize );
 		Q_strncat( pResolvedInstanceFilename, fixedInstanceFilename, nBufferSize );
 		Q_RemoveDotSlashes( pResolvedInstanceFilename );
 		V_FixDoubleSlashes( pResolvedInstanceFilename );
@@ -61,15 +61,15 @@ public:
 #endif	// #ifdef __IN_HAMMER
 
 		// Try to locate the instance file relative to the "maps\" directory
-		const char *pMapPath = "\\maps\\";
+		const char *pMapPath = CORRECT_PATH_SEPARATOR_S "maps" CORRECT_PATH_SEPARATOR_S;
 		char *pMapPathPosition = Q_stristr( pResolvedInstanceFilename, pMapPath );
 		if ( pMapPathPosition != NULL )
 		{
 			pMapPathPosition += Q_strlen( pMapPath );
 		}
-		else if ( pMapPathPosition == NULL && Q_strnicmp( pResolvedInstanceFilename, "maps\\", 5 ) == 0 )
+		else if ( Q_strnicmp( pResolvedInstanceFilename, pMapPath + 1, Q_strlen( pMapPath + 1 ) ) == 0 )
 		{
-			pMapPathPosition = pResolvedInstanceFilename + 5;
+			pMapPathPosition = pResolvedInstanceFilename + Q_strlen( pMapPath + 1 );
 		}
 
 		// Assuming we found a maps\ directory of some kind
@@ -120,7 +120,7 @@ public:
 		for ( char *path = strtok( searchPaths, ";" ); path; path = strtok( NULL, ";" ) )
 		{
 			Q_strncpy( pResolvedInstanceFilename, path, nBufferSize );
-			Q_strncat( pResolvedInstanceFilename, "maps\\", nBufferSize );
+			Q_strncat( pResolvedInstanceFilename, "maps" CORRECT_PATH_SEPARATOR_S, nBufferSize );
 			Q_strncat( pResolvedInstanceFilename, fixedInstanceFilename, nBufferSize );
 
 			if ( pFileSystem->FileExists( pResolvedInstanceFilename ) )
