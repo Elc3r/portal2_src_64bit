@@ -175,7 +175,8 @@ struct Chamber
 	bool Disconnect( int sender, int receiver, const std::string &type );
 	bool SetProperty( const Catalog &catalog, int index, const std::string &key, const std::string &value );
 	bool EditFaces( const Catalog &catalog, std::vector<Cell> &selection, int face, bool expand );
-	bool InvertPortalability( const std::vector<Cell> &selection, int face );
+	enum class PortalEdit { Toggle, Invert, Enable, Disable };
+	bool EditPortalability( const std::vector<Cell> &selection, int face, PortalEdit edit );
 	bool Cooperative() const;
 	bool Valid( const Catalog &catalog ) const;
 	float Budget( const Catalog &catalog ) const;

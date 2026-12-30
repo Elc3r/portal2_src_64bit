@@ -26,6 +26,8 @@ Vector Origin( const Item &item )
 struct Camera
 {
 	Vector eye, right, up, forward;
+	Vector offset = Vector(0,0,0);
+	float unitsPerPixel = 0;
 	VMatrix view, projection;
 	int width = 0, height = 0;
 
@@ -45,7 +47,8 @@ struct Camera
 			float vertical = fabsf(DotProduct(up,corner)) * aspect / 0.83f;
 			distance = MAX( distance, MAX(horizontal,vertical)/halfWidth - DotProduct(corner,forward) );
 		}
-		eye = extent - forward * (distance / zoom);
+		unitsPerPixel = 2*halfWidth*distance/(zoom*width);
+		eye = extent + offset - forward * (distance / zoom);
 		view.Init( right.x, right.y, right.z, -DotProduct(right,eye),
 		           up.x, up.y, up.z, -DotProduct(up,eye),
 		           -forward.x, -forward.y, -forward.z, DotProduct(forward,eye),
@@ -525,6 +528,22 @@ void Viewport::Orbit( int dx, int dy )
 		scene->yaw = fmodf(scene->yaw - dx*0.4f,360);
 		scene->pitch = clamp(scene->pitch + dy*0.4f, -89.0f,89.0f);
 	}
+}
+
+void Viewport::Pan( int dx, int dy )
+{
+	if ( !scene || !scene->camera.unitsPerPixel ) return;
+	Camera &camera = scene->camera;
+	camera.offset += (camera.up*dy-camera.right*dx)*camera.unitsPerPixel;
+}
+
+void Viewport::ResetCamera()
+{
+	if ( !scene ) return;
+	scene->yaw = 55;
+	scene->pitch = 31;
+	scene->zoom = 1;
+	scene->camera.offset.Init();
 }
 
 void Viewport::Zoom( int delta )

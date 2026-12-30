@@ -45,6 +45,40 @@ def word(data, pos):
     return struct.unpack_from("<I", data, pos)[0]
 
 
+def bindings(path, start, end, base, table, control, shift):
+    """Read the 64 KeyBinding_t constructor calls in these i386 builds."""
+    data = path.read_bytes()
+    assembly = run("objdump", "-b", "binary", "-mi386", "-Mintel", "--no-show-raw-insn",
+                   "-D", f"--start-address={start}", f"--stop-address={end}", path)
+    addresses, fields = {}, {}
+    modifiers = set()
+    for line in assembly.splitlines():
+        addr = re.search(r"lea\s+(\w+),\[esi([+-]0x\w+)\]", line)
+        if addr:
+            addresses[addr[1]] = base + int(addr[2], 16)
+        read = re.search(r"(?:mov|or)\s+eax,DWORD PTR \[esi\+(0x\w+)\]", line)
+        if read:
+            offset = int(read[1], 16)
+            if offset in (control, shift):
+                modifiers.add("Control" if offset == control else "Shift")
+        store = re.search(r"mov\s+DWORD PTR \[esi\+(0x\w+)\],(\w+)", line)
+        if not store:
+            continue
+        index, field = divmod(int(store[1], 16) - table, 36)
+        if not 0 <= index < 64:
+            continue
+        if field == 4:
+            ptr = addresses[store[2]]
+            fields[index, field] = data[ptr:data.index(0, ptr)].decode("ascii")
+        elif field == 16:
+            assert (store[2] == "eax") == bool(modifiers)
+            fields[index, field] = "+".join(sorted(modifiers)) or "-"
+            modifiers.clear()
+        elif field in (0, 12):
+            fields[index, field] = int(store[2], 16)
+    return [(fields[i, 0], fields[i, 4], hex(fields[i, 12]), fields[i, 16]) for i in range(64)]
+
+
 def index(root):
     lib = root / "puzzlemaker_lib.lib"
     so = root / "puzzlemaker_dll.so"
@@ -96,6 +130,14 @@ def index(root):
                 i += 1
                 slots += 1
     print(len(modules), "objects,", len(ranges), "unwind ranges,", len(types), "RTTI candidates,", slots, "slots")
+    linux_keys = bindings(so, 0x44370, 0x456e2, 0x28b000, 0x9b80, 0x83c, 0x840)
+    mac_keys = bindings(root / "puzzlemaker_dll.dylib", 0xe81d0, 0xe95b0, 0xe81de, 0x10d396, 0xfb5ae, 0xfb5aa)
+    with (root / "keybindings.tsv").open("w") as out:
+        print("action", "name", "qt_key", "modifiers", "mac_action", "mac_name", "mac_qt_key", "mac_modifiers",
+              sep="\t", file=out)
+        for a, b in zip(linux_keys, mac_keys):
+            print(*a, *b, sep="\t", file=out)
+    print(sum(a == b for a, b in zip(linux_keys, mac_keys)), "matching default bindings")
 
 
 if __name__ == "__main__":

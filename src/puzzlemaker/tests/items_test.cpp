@@ -93,8 +93,16 @@ int main( int argc, char **argv )
 	CHECK( multi.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{3,2,0})) );
 	CHECK( multi.Place(catalog,Make("ITEM_CUBE",{4,3,0})) );
 	multi.grid.Portal({3,2,0},2) = false;
-	CHECK( multi.InvertPortalability(group,2) && multi.grid.Portal({3,2,0},2) &&
+	CHECK( multi.EditPortalability(group,2,Chamber::PortalEdit::Invert) && multi.grid.Portal({3,2,0},2) &&
 	       !multi.grid.Portal({4,3,0},2) );
+	Chamber mixed = multi;
+	CHECK( mixed.EditPortalability(group,2,Chamber::PortalEdit::Toggle) );
+	for ( Cell p : group ) CHECK( !mixed.grid.Portal(p,2) );
+	CHECK( mixed.EditPortalability(group,2,Chamber::PortalEdit::Toggle) );
+	for ( Cell p : group ) CHECK( mixed.grid.Portal(p,2) );
+	CHECK( !mixed.EditPortalability(group,2,Chamber::PortalEdit::Enable) );
+	CHECK( mixed.EditPortalability(group,2,Chamber::PortalEdit::Disable) );
+	CHECK( mixed.EditPortalability(group,2,Chamber::PortalEdit::Enable) );
 	History history;
 	history.Record(multi);
 	CHECK( multi.EditFaces(catalog,group,2,true) && multi.grid.Size() == Cell(8,6,5) );
@@ -106,12 +114,12 @@ int main( int argc, char **argv )
 	CHECK( multi.EditFaces(catalog,group,2,false) && multi.items[3].pos == Cell(3,2,1) &&
 	       multi.items[4].pos == Cell(4,3,1) && multi.Valid(catalog) );
 	std::vector<Cell> duplicates = {group.front(),group.front()};
-	CHECK( !multi.EditFaces(catalog,duplicates,2,true) && !multi.InvertPortalability(duplicates,2) );
+	CHECK( !multi.EditFaces(catalog,duplicates,2,true) && !multi.EditPortalability(duplicates,2,Chamber::PortalEdit::Invert) );
 	CHECK( multi.grid.Solid({3,2,0}) && multi.items[3].pos.z == 1 );
 	multi.Initialize();
 	CHECK( multi.Place(catalog,Make("ITEM_PANEL_ANGLED",{3,2,0})) );
-	CHECK( !multi.InvertPortalability({{3,2,0}},2) );
-	CHECK( multi.InvertPortalability({{3,2,0},{4,2,0}},2) );
+	CHECK( !multi.EditPortalability({{3,2,0}},2,Chamber::PortalEdit::Invert) );
+	CHECK( multi.EditPortalability({{3,2,0},{4,2,0}},2,Chamber::PortalEdit::Invert) );
 	CHECK( multi.grid.Portal({3,2,0},2) && !multi.grid.Portal({4,2,0},2) );
 
 	Chamber c;

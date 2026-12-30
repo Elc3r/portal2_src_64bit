@@ -128,12 +128,16 @@ python3 src/devtools/build_portal2_linux.py --run -novid -windowed -w 1280 -h 72
 
 After the map loads, enter `puzzlemaker_show 1` in the console. Drag an icon
 onto a surface, right-drag to orbit and use the wheel to zoom. Select an item
-to edit its available properties. Press C and click a receiver to toggle a
-connection. Shift selects polarity. R rotates an item. Drag across a wall to
-select a rectangle or double-click to select a connected surface. P inverts
-portalability and + or - moves the selected tiles together. The same actions
-are available in the right panel. Use Ctrl+Z and Ctrl+Y for undo and redo.
-F9 starts the compiler.
+to edit its properties. Press K and click a receiver to toggle a connection.
+Shift selects polarity. C duplicates an item and Shift+R rotates it. Select
+either door to switch between solo and cooperative puzzles.
+
+Drag across a wall to select a rectangle or double-click for a connected
+surface. P sets a common portal state, O inverts each tile and the square
+brackets enable or disable portals. Use + or - to move the selected tiles.
+WASD pans the view, Q/E and R/F orbit it and Home or H resets it. Shift
+with a middle or right drag also pans. Ctrl+Z undoes an edit and Ctrl+Shift+Z
+redoes it. F9 starts the compiler.
 
 ## Current limitations
 

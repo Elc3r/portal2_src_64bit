@@ -20,6 +20,7 @@
 #include "viewpostprocess.h"
 #include "iclientmode.h"
 #include "engine/ienginesound.h"
+#include "inputsystem/iinputsystem.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -285,6 +286,16 @@ CON_COMMAND_F( Test_PuzzleMakerDrag, "Test_PuzzleMakerDrag x0 y0 x1 y1", FCVAR_C
 	g_pPuzzleMaker->OnMousePressed( MOUSE_LEFT );
 	g_pPuzzleMaker->OnCursorMoved( V_atoi( args[3] ), V_atoi( args[4] ) );
 	g_pPuzzleMaker->OnMouseReleased( MOUSE_LEFT );
+}
+
+CON_COMMAND_F( Test_PuzzleMakerKey, "Test_PuzzleMakerKey button", FCVAR_CLIENTDLL | FCVAR_HIDDEN )
+{
+	if ( args.ArgC() != 2 || !CommandLine()->FindParm( "-testscript" ) || !g_pPuzzleMaker->IsVisible() )
+		return;
+	ButtonCode_t code = g_pInputSystem->StringToButtonCode( args[1] );
+	if ( code <= KEY_NONE || code > KEY_LAST ) return;
+	g_pPuzzleMaker->OnKeyCodeTyped( code );
+	g_pPuzzleMaker->OnKeyCodeReleased( code );
 }
 
 // The Workshop dialogs normally register these actions.

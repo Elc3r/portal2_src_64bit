@@ -580,7 +580,7 @@ static bool SelectionValid( const Grid &grid, const std::vector<Cell> &selection
 	return !selection.empty();
 }
 
-bool Chamber::InvertPortalability( const std::vector<Cell> &selection, int face )
+bool Chamber::EditPortalability( const std::vector<Cell> &selection, int face, PortalEdit edit )
 {
 	if ( !SelectionValid(grid,selection,face) ) return false;
 	// CItemAngledPanel overrides CanSurfaceChangePortalability (ELF
@@ -590,12 +590,18 @@ bool Chamber::InvertPortalability( const std::vector<Cell> &selection, int face 
 		if ( IsAngledPanel(item) && item.Active() &&
 		     Basis(item.angles).z == Grid::Normal((face+3)%6) )
 			locked.insert(Index(item.pos));
+	// SetSelectionPortalableToggle (Mach-O 0x12e2e0) enables the whole
+	// selection only when the current portalable fraction is zero.
+	bool enable = edit == PortalEdit::Enable;
+	if ( edit == PortalEdit::Toggle )
+		enable = std::none_of(selection.begin(),selection.end(),[&](Cell p){ return grid.Portal(p,face); });
 	bool changed = false;
 	for ( Cell p : selection )
 	{
 		if ( locked.count(Index(p)) ) continue;
 		bool &white = grid.Portal(p,face);
-		white = !white;
+		if ( edit != PortalEdit::Invert && white == enable ) continue;
+		white = edit == PortalEdit::Invert ? !white : enable;
 		changed = true;
 	}
 	return changed;

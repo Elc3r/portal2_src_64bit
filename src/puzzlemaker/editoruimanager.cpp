@@ -109,7 +109,7 @@ static int Value( const Item &item, const Definition &def, const Option &option 
 	return option.first;
 }
 
-static const char *const faceActions[] = { "Move out  +", "Move in  -", "Invert portals  P" };
+static const char *const faceActions[] = { "Move out  +", "Move in  -", "Invert portals  O" };
 static const int optionWidth = 162, optionHeight = 28;
 
 bool CPuzzleMaker::ClickOption()
@@ -123,7 +123,7 @@ bool CPuzzleMaker::ClickOption()
 	if ( selected < 0 )
 	{
 		if ( selection.empty() || index >= ARRAYSIZE(faceActions) ) return false;
-		if ( index == 2 ) OnKeyCodeTyped(KEY_P);
+		if ( index == 2 ) OnKeyCodeTyped(KEY_O);
 		else EditFace(index == 0);
 		return true;
 	}
@@ -325,7 +325,7 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 				if ( V_UnicodeToUTF8(title,labelText,sizeof(labelText)) > 0 ) name = labelText;
 			}
 		}
-		hint = name+"   |   R to rotate   |   Delete to remove   |   C to connect";
+		hint = name+"   |   Shift+R to rotate   |   Delete to remove   |   K to connect   |   C to copy";
 	}
 	if ( !selection.empty() )
 		hint = std::to_string(selection.size())+" tiles   |   Drag to select a rectangle   |   Double click for a connected surface";
@@ -463,7 +463,11 @@ void CPuzzleMaker::Submit( int x, int y )
 
 void CPuzzleMaker::OnCursorMoved( int x, int y )
 {
-	if ( rotating ) viewport.Orbit(x-mouseX,y-mouseY);
+	if ( rotating )
+	{
+		if ( input->IsKeyDown(KEY_LSHIFT) || input->IsKeyDown(KEY_RSHIFT) ) viewport.Pan(x-mouseX,y-mouseY);
+		else viewport.Orbit(x-mouseX,y-mouseY);
+	}
 	mouseX = x;
 	mouseY = y;
 	if ( selecting )
@@ -530,6 +534,12 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	}
 	selected = hit;
 	dragging = selected >= 0;
+	if ( dragging && (input->IsKeyDown(KEY_LCONTROL) || input->IsKeyDown(KEY_RCONTROL) ||
+	                   input->IsKeyDown(KEY_LWIN) || input->IsKeyDown(KEY_RWIN)) )
+	{
+		copying = catalog.at(chamber.items[selected].type).copyable;
+		if ( !copying ) { dragging = false; Message("This item cannot be copied"); }
+	}
 }
 
 void CPuzzleMaker::OnMouseReleased( ButtonCode_t code )
@@ -570,22 +580,47 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	bool ctrl = input->IsKeyDown(KEY_LCONTROL) || input->IsKeyDown(KEY_RCONTROL);
 	// Both ELF 0x104210 and Mach-O 0xfd790 use the Control mask for Meta.
 	ctrl |= input->IsKeyDown(KEY_LWIN) || input->IsKeyDown(KEY_RWIN);
-	if ( code == KEY_S && ctrl ) Action(0);
-	else if ( code == KEY_Z && ctrl ) Action((input->IsKeyDown(KEY_LSHIFT) || input->IsKeyDown(KEY_RSHIFT)) ? 2 : 1);
+	// Default binding constructors at ELF 0x44370 and Mach-O 0xe81d0.
+	bool shift = input->IsKeyDown(KEY_LSHIFT) || input->IsKeyDown(KEY_RSHIFT);
+	if ( code == KEY_S && ctrl && shift ) SavePuzzle(true);
+	else if ( code == KEY_S && ctrl ) Action(0);
+	else if ( code == KEY_Z && ctrl ) Action(shift ? 2 : 1);
 	else if ( code == KEY_Y && ctrl ) Action(2);
-	else if ( code == KEY_C && ctrl && selected >= 0 )
+	else if ( code == KEY_N && ctrl )
+	{
+#ifdef NO_STEAM
+		if ( !dirty ) NewPuzzle(false);
+		else Message("Save the current chamber before starting another");
+#else
+		Command("puzzlemaker_new_chamber");
+#endif
+	}
+	else if ( code == KEY_O && ctrl )
+	{
+#ifdef NO_STEAM
+		Message("Open a local chamber with puzzlemaker_load_dev in the console");
+#else
+		Command("puzzlemaker_open_chamber");
+#endif
+	}
+	else if ( (code == KEY_C || (code == KEY_D && ctrl)) && selected >= 0 )
 	{
 		copying = catalog.at(chamber.items[selected].type).copyable;
 		Message(copying ? "Select a destination" : "This item cannot be copied");
 	}
-	else if ( code == KEY_C || code == STEAMCONTROLLER_Y || code == KEY_XBUTTON_Y ) Action(3);
+	else if ( code == KEY_K || code == KEY_PAD_MULTIPLY || (code == KEY_8 && shift) || code == STEAMCONTROLLER_Y || code == KEY_XBUTTON_Y ) Action(3);
+	else if ( code == KEY_F9 && shift )
+	{
+		ConVar *var = cvars ? cvars->FindVar("puzzlemaker_shadows") : nullptr;
+		if ( var ) var->SetValue(!var->GetBool());
+	}
 	else if ( code == KEY_F9 || code == STEAMCONTROLLER_START || code == KEY_XBUTTON_START ) Action(4);
 	else if ( code == KEY_Q && ctrl )
 	{
 		if ( CanQuitGame() || Plat_FloatTime() < confirmQuitUntil ) QuitGame();
 		else RequestQuitGame(PUZZLEMAKER_QUIT_APPLICATION);
 	}
-	else if ( code == KEY_DELETE && selected >= 0 )
+	else if ( (code == KEY_DELETE || code == KEY_BACKSPACE) && selected >= 0 )
 	{
 		Chamber next = chamber;
 		if ( next.Remove(selected) )
@@ -596,6 +631,16 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 			Changed();
 		}
 	}
+	else if ( ctrl ) return;
+	else if ( code == KEY_HOME || code == KEY_H ) viewport.ResetCamera();
+	else if ( code == KEY_W ) viewport.Pan(0,16);
+	else if ( code == KEY_S ) viewport.Pan(0,-16);
+	else if ( code == KEY_A ) viewport.Pan(16,0);
+	else if ( code == KEY_D ) viewport.Pan(-16,0);
+	else if ( code == KEY_Q ) viewport.Orbit(-12,0);
+	else if ( code == KEY_E ) viewport.Orbit(12,0);
+	else if ( code == KEY_F ) viewport.Orbit(0,12);
+	else if ( code == KEY_R && !shift ) viewport.Orbit(0,-12);
 	else if ( code == KEY_R && selected >= 0 )
 	{
 		Item item = chamber.items[selected];
@@ -608,10 +653,13 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 			Changed();
 		}
 	}
-	else if ( code == KEY_P && face >= 0 )
+	else if ( (code == KEY_P || code == KEY_O || code == KEY_LBRACKET || code == KEY_RBRACKET) && face >= 0 )
 	{
 		Chamber next = chamber;
-		if ( next.InvertPortalability(selection,face) )
+		using Edit = Chamber::PortalEdit;
+		Edit edit = code == KEY_LBRACKET ? Edit::Enable : code == KEY_RBRACKET ? Edit::Disable :
+		            code == KEY_O || shift ? Edit::Invert : Edit::Toggle;
+		if ( next.EditPortalability(selection,face,edit) )
 		{
 			history.Record(chamber);
 			chamber = std::move(next);
@@ -619,7 +667,7 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 		}
 		else Message("This surface cannot change portalability");
 	}
-	else if ( code == KEY_EQUAL || code == KEY_PAD_PLUS ) EditFace(true);
+	else if ( code == KEY_EQUAL || code == KEY_PAD_PLUS || code == KEY_PAD_ENTER ) EditFace(true);
 	else if ( code == KEY_MINUS || code == KEY_PAD_MINUS ) EditFace(false);
 	else if ( code == STEAMCONTROLLER_A || code == KEY_XBUTTON_A ) OnMousePressed(MOUSE_LEFT);
 	else if ( code == STEAMCONTROLLER_DPAD_UP || code == KEY_XBUTTON_UP || code == KEY_UP ) viewport.Orbit(0,-12);

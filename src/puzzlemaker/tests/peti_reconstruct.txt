@@ -16,7 +16,7 @@ Test_PuzzleMakerDrag 260 18 260 18
 Test_RunFrame
 Test_PuzzleMakerDrag 363 286 363 286
 Test_RunFrame
-Test_PuzzleMakerDrag 350 16 350 16
+Test_PuzzleMakerKey k
 Test_RunFrame
 Test_PuzzleMakerDrag 380 219 380 219
 Test_RunFrame
@@ -28,6 +28,13 @@ puzzlemaker_export peti_reconstruct_test
 Test_Wait 1
 jpeg peti_reconstruct_frame
 Test_Wait 1
+Test_PuzzleMakerKey w
+Test_PuzzleMakerKey e
+Test_RunFrame
+jpeg peti_reconstruct_camera
+Test_Wait 1
+Test_PuzzleMakerKey h
+Test_RunFrame
 puzzlemaker_shadows 1
 Test_Wait 1
 jpeg peti_reconstruct_shadows
@@ -67,7 +74,7 @@ jpeg peti_reconstruct_cube
 Test_Wait 1
 Test_PuzzleMakerDrag 206 191 301 222
 Test_RunFrame
-Test_PuzzleMakerDrag 530 109 530 109
+Test_PuzzleMakerKey o
 Test_RunFrame
 Test_PuzzleMakerDrag 530 58 530 58
 Test_Wait 1

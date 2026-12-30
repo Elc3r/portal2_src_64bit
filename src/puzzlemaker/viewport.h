@@ -20,6 +20,8 @@ public:
 	bool Shadow( FlashlightState_t & );
 	void Orbit( int dx, int dy );
 	void Zoom( int delta );
+	void Pan( int dx, int dy );
+	void ResetCamera();
 	bool Pick( int x, int y, Cell &cell, int &face, int &item );
 	void Highlight( const std::vector<Cell> &selection, int face );
 private:

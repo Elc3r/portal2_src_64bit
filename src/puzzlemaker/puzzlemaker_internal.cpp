@@ -290,6 +290,7 @@ void CPuzzleMaker::NewPuzzle( bool fromMenu )
 	info.m_uTimeStamp_Created = uint64(std::time(nullptr));
 	info.m_strSteamIDPath = UserDirectory().c_str();
 	history.Reset();
+	viewport.ResetCamera();
 	viewport.InvalidateRoutes();
 	budget = -1;
 	ClearSelection();
@@ -334,6 +335,7 @@ void CPuzzleMaker::LoadPuzzle( const char *path )
 	SetPaths(name);
 	info.m_strPuzzleFileName = path;
 	history.Reset();
+	viewport.ResetCamera();
 	viewport.InvalidateRoutes();
 	budget = -1;
 	ClearSelection();

@@ -95,7 +95,7 @@ for name, material in (("glass", "glass/glasswindow007a_less_shiny"), ("grate", 
     panes = (run / f"{prefix}_{name}.vmf").read_text()
     check(panes.count("glass_128x128.vmf") == 4 and panes.count(material) == 8,
           f"Incorrect {name} dimensions or material")
-for name in ("selection", "frame", "shadows", "coop", "cube", "wall", "platforms", "glass", "grate"):
+for name in ("selection", "frame", "camera", "shadows", "coop", "cube", "wall", "platforms", "glass", "grate"):
     shots = list(run.glob(f"{prefix}_{name}*.jpg"))
     check(len(shots) == 1 and shots[0].read_bytes().startswith(b"\xff\xd8"), f"Missing {name} JPEG")
-print("Editor input, undo/redo, save, load, VMF wiring, disabled dropper, wall editing, platforms, barriers and screenshots passed")
+print("Editor input, undo/redo, save, load, VMF wiring, co-op, disabled dropper, wall editing, platforms, barriers and screenshots passed")
