@@ -448,7 +448,30 @@ void CPuzzleMaker::ClearSelection()
 {
 	connectFrom = selected = tile = face = -1;
 	selection.clear();
+	cursor.Clear();
 	selecting = dragging = rotating = copying = false;
+}
+
+void CPuzzleMaker::MoveCursor( ButtonCode_t code, bool shift, bool alt )
+{
+	if ( !cursor.Valid() ) return;
+	float yaw, pitch;
+	viewport.CameraAngles(yaw,pitch);
+	const float azimuth = OriginalAzimuth(yaw);
+	const Cell size = chamber.grid.Size();
+	bool moved = false;
+	if ( code == KEY_LEFT ) moved = cursor.Nudge(NudgeLeftDelta(azimuth),size,shift,alt);
+	else if ( code == KEY_RIGHT ) moved = cursor.Nudge(NudgeRightDelta(azimuth),size,shift,alt);
+	else if ( code == KEY_UP ) moved = cursor.Nudge(NudgeTopDelta(azimuth,pitch),size,shift,alt);
+	else if ( code == KEY_DOWN ) moved = cursor.Nudge(NudgeBottomDelta(azimuth,pitch),size,shift,alt);
+	else if ( code == KEY_PAGEUP ) moved = cursor.NudgeDepth(NudgeInDelta(azimuth,pitch),size,shift);
+	else if ( code == KEY_PAGEDOWN ) moved = cursor.NudgeDepth(NudgeOutDelta(azimuth,pitch),size,shift);
+	if ( !moved ) return;
+	selecting = false;
+	selected = -1;
+	face = cursor.face;
+	selectionStart = cursor.start;
+	selection = cursor.SurfaceCells(chamber.grid);
 }
 
 void CPuzzleMaker::Changed()
@@ -503,11 +526,17 @@ void CPuzzleMaker::Action( int index )
 
 void CPuzzleMaker::EditFace( bool expand )
 {
+	Cell anchor = selection.empty() ? Cell() : selection.front();
 	Chamber next = chamber;
 	if ( !next.EditFaces(catalog,selection,face,expand) )
 	{
 		Message("Check wall selection, attached items and chamber size");
 		return;
+	}
+	if ( cursor.Valid() && !selection.empty() )
+	{
+		cursor.Shift({selection.front().x-anchor.x,selection.front().y-anchor.y,selection.front().z-anchor.z});
+		selectionStart = cursor.start;
 	}
 	history.Record(chamber);
 	chamber = std::move(next);
@@ -556,6 +585,7 @@ void CPuzzleMaker::Submit( int x, int y )
 	}
 	tile = face = -1;
 	selection.clear();
+	cursor.Clear();
 	copying = false;
 	Changed();
 }
@@ -576,7 +606,11 @@ void CPuzzleMaker::OnCursorMoved( int x, int y )
 		if ( viewport.Pick(x,y,end,side,hit) && side == face )
 		{
 			auto rectangle = chamber.grid.SelectFaces(selectionStart,end,face,false);
-			if ( !rectangle.empty() ) selection.swap(rectangle);
+			if ( !rectangle.empty() )
+			{
+				selection.swap(rectangle);
+				cursor.Set(selectionStart,end,face);
+			}
 		}
 	}
 	if ( frame ) frame->SetCursor(rotating ? vgui::dc_sizeall : TileAt(x,y) >= 0 ? vgui::dc_hand :
@@ -610,11 +644,17 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	selection.clear();
 	selecting = false;
 	if ( !viewport.Pick(mouseX,mouseY,selectionStart,face,hit) ) { ClearSelection(); return; }
-	if ( hit >= 0 ) face = -1;
+	if ( hit >= 0 )
+	{
+		face = -1;
+		cursor.Clear();
+	}
 	else
 	{
 		selection = chamber.grid.SelectFaces(selectionStart,selectionStart,face,false);
 		selecting = !selection.empty();
+		if ( selecting ) cursor.Set(selectionStart,selectionStart,face);
+		else { face = -1; cursor.Clear(); }
 	}
 	if ( connectFrom >= 0 && hit >= 0 )
 	{
@@ -660,6 +700,18 @@ void CPuzzleMaker::OnMouseDoublePressed( ButtonCode_t code )
 	{
 		selecting = false;
 		selection = chamber.grid.SelectFaces(selectionStart,selectionStart,face,true);
+		if ( !selection.empty() )
+		{
+			Cell lo = selection.front(), hi = selection.front();
+			for ( Cell p : selection )
+			{
+				lo.x = std::min(lo.x,p.x); lo.y = std::min(lo.y,p.y); lo.z = std::min(lo.z,p.z);
+				hi.x = std::max(hi.x,p.x); hi.y = std::max(hi.y,p.y); hi.z = std::max(hi.z,p.z);
+			}
+			cursor.Set(lo,hi,face);
+			selectionStart = lo;
+		}
+		else { face = -1; cursor.Clear(); }
 	}
 }
 
@@ -688,6 +740,7 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	ctrl |= input->IsKeyDown(KEY_LWIN) || input->IsKeyDown(KEY_RWIN);
 	// Default binding constructors at ELF 0x44370 and Mach-O 0xe81d0.
 	bool shift = input->IsKeyDown(KEY_LSHIFT) || input->IsKeyDown(KEY_RSHIFT);
+	bool alt = input->IsKeyDown(KEY_LALT) || input->IsKeyDown(KEY_RALT);
 	if ( code == KEY_S && ctrl && shift ) SavePuzzle(true);
 	else if ( code == KEY_S && ctrl ) Action(0);
 	else if ( code == KEY_Z && ctrl ) Action(shift ? 2 : 1);
@@ -750,6 +803,13 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 		ClearSelection();
 		Warning("[PuzzleMaker] F11 export is unavailable. Use puzzlemaker_export <name> for a VMF.\n");
 	}
+	else if ( code == KEY_LEFT || code == KEY_RIGHT || code == KEY_UP || code == KEY_DOWN ||
+	          code == KEY_PAGEUP || code == KEY_PAGEDOWN )
+	{
+		// Actions 22-27 (Mach-O 0x12d9af..0x12dab8, ELF 0x137940..0x137a64).
+		// Zero-modifier fallback at Mach-O 0xe8135 dispatches regardless of Ctrl.
+		MoveCursor(code,shift,alt);
+	}
 	else if ( ctrl ) return;
 	else if ( code == KEY_HOME || code == KEY_H ) viewport.ResetCamera();
 	else if ( code == KEY_W ) viewport.Pan(0,16);
@@ -790,10 +850,10 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	else if ( code == KEY_EQUAL || code == KEY_PAD_PLUS || code == KEY_PAD_ENTER ) EditFace(false);
 	else if ( code == KEY_MINUS || code == KEY_PAD_MINUS ) EditFace(true);
 	else if ( code == STEAMCONTROLLER_A || code == KEY_XBUTTON_A ) OnMousePressed(MOUSE_LEFT);
-	else if ( code == STEAMCONTROLLER_DPAD_UP || code == KEY_XBUTTON_UP || code == KEY_UP ) viewport.Orbit(0,-12);
-	else if ( code == STEAMCONTROLLER_DPAD_DOWN || code == KEY_XBUTTON_DOWN || code == KEY_DOWN ) viewport.Orbit(0,12);
-	else if ( code == STEAMCONTROLLER_DPAD_LEFT || code == KEY_XBUTTON_LEFT || code == KEY_LEFT ) viewport.Orbit(-12,0);
-	else if ( code == STEAMCONTROLLER_DPAD_RIGHT || code == KEY_XBUTTON_RIGHT || code == KEY_RIGHT ) viewport.Orbit(12,0);
+	else if ( code == STEAMCONTROLLER_DPAD_UP || code == KEY_XBUTTON_UP ) viewport.Orbit(0,-12);
+	else if ( code == STEAMCONTROLLER_DPAD_DOWN || code == KEY_XBUTTON_DOWN ) viewport.Orbit(0,12);
+	else if ( code == STEAMCONTROLLER_DPAD_LEFT || code == KEY_XBUTTON_LEFT ) viewport.Orbit(-12,0);
+	else if ( code == STEAMCONTROLLER_DPAD_RIGHT || code == KEY_XBUTTON_RIGHT ) viewport.Orbit(12,0);
 }
 
 void CPuzzleMaker::OnKeyCodeReleased( ButtonCode_t code )

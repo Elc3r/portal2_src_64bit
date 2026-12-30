@@ -218,6 +218,7 @@ struct Viewport::Scene
 	Cell size;
 	bool highlight[Grid::MaxSize][Grid::MaxSize] = {};
 	int highlightedFace = -1, plane = -1;
+	SelectionCursor cursor;
 	std::map<std::string,Mesh> meshes;
 	std::map<std::string,SurfaceMaterial> materialsByName;
 	std::map<IMaterial *,Triangles> batches;
@@ -553,6 +554,37 @@ struct Viewport::Scene
 		}
 	}
 
+	void BuildCursor()
+	{
+		if ( !cursor.Valid() || plane >= 0 ) return;
+		const Cell cursorStart = cursor.start, cursorCurrent = cursor.current;
+		Triangles &lines = batches[Material("")];
+		const Vector lo( float(MIN(cursorStart.x,cursorCurrent.x)),
+		                 float(MIN(cursorStart.y,cursorCurrent.y)),
+		                 float(MIN(cursorStart.z,cursorCurrent.z)) );
+		const Vector hi( float(MAX(cursorStart.x,cursorCurrent.x)+1),
+		                 float(MAX(cursorStart.y,cursorCurrent.y)+1),
+		                 float(MAX(cursorStart.z,cursorCurrent.z)+1) );
+		const Vector corners[8] = {
+			{lo.x,lo.y,lo.z}, {hi.x,lo.y,lo.z}, {lo.x,hi.y,lo.z}, {hi.x,hi.y,lo.z},
+			{lo.x,lo.y,hi.z}, {hi.x,lo.y,hi.z}, {lo.x,hi.y,hi.z}, {hi.x,hi.y,hi.z}
+		};
+		static const int edges[12][2] = {
+			{0,1},{2,3},{4,5},{6,7},
+			{0,2},{1,3},{4,6},{5,7},
+			{0,4},{1,5},{2,6},{3,7}
+		};
+		const Color color(56,162,255);
+		for ( const auto &edge : edges )
+		{
+			const Vector a = corners[edge[0]], b = corners[edge[1]];
+			Vector width = CrossProduct(b-a,camera.forward);
+			if ( width.LengthSqr() < 1e-6f ) continue;
+			VectorNormalize(width);
+			Quad(lines,(a+b)*0.5f,(b-a)*0.5f,width*0.024f,-camera.forward,color);
+		}
+	}
+
 	void DrawScene( IMatRenderContext *ctx )
 	{
 		for ( const auto &batch : batches )
@@ -613,6 +645,12 @@ void Viewport::ResetCamera()
 	scene->camera.offset.Init();
 }
 
+void Viewport::CameraAngles( float &yaw, float &pitch ) const
+{
+	yaw = scene ? scene->yaw : 55;
+	pitch = scene ? scene->pitch : 31;
+}
+
 void Viewport::Zoom( int delta, int x, int y, int mode, bool control )
 {
 	if ( !scene || !delta ) return;
@@ -630,11 +668,12 @@ void Viewport::Zoom( int delta, int x, int y, int mode, bool control )
 	}
 }
 
-void Viewport::Highlight( const std::vector<Cell> &selection, int face )
+void Viewport::Highlight( const std::vector<Cell> &selection, const SelectionCursor &cursor )
 {
 	if ( !scene ) return;
-	scene->highlightedFace = face;
-	if ( face < 0 || face >= 6 ) return;
+	scene->cursor = cursor;
+	const int face = scene->highlightedFace = cursor.face;
+	if ( !cursor.Valid() ) return;
 	scene->plane = selection.empty() ? -1 : selection.front().Axis(face%3);
 	V_memset(scene->highlight,0,sizeof(scene->highlight));
 	for ( Cell p : selection )
@@ -704,6 +743,7 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	scene->glow.clear();
 	scene->panes.clear();
 	scene->BuildWalls(chamber.grid);
+	scene->BuildCursor();
 	for ( size_t i = 0; i < chamber.items.size(); ++i )
 	{
 		const Item &item = chamber.items[i];

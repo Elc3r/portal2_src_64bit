@@ -1,0 +1,37 @@
+Test_Wait 6
+developer 0
+gameui_hide
+puzzlemaker_show 1
+Test_Wait 1
+Test_PuzzleMakerDrag 206 191 206 191
+Test_RunFrame
+Test_PuzzleMakerKey rightarrow
+Test_PuzzleMakerKey downarrow
+Test_RunFrame
+Test_PuzzleMakerKey o
+Test_RunFrame
+Test_PuzzleMakerKey -
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_moved
+Test_RunFrame
+Test_PuzzleMakerKey pgdn
+Test_RunFrame
+jpeg peti_reconstruct_cursor
+Test_RunFrame
+Test_PuzzleMakerKey -
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_air
+Test_RunFrame
+Test_PuzzleMakerKey pgup
+Test_RunFrame
+Test_PuzzleMakerKey =
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_returned
+Test_RunFrame
+Test_PuzzleMakerKey escape
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_returned
+Test_RunFrame
+puzzlemaker_show 0
+Test_Wait 0.4
+quit

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "datamodel.h"
+#include "cursor.h"
 #include "interface.h"
 
 namespace peti
@@ -22,8 +22,9 @@ public:
 	void Zoom( int delta, int x, int y, int mode, bool control );
 	void Pan( int dx, int dy );
 	void ResetCamera();
+	void CameraAngles( float &yaw, float &pitch ) const;
 	bool Pick( int x, int y, Cell &cell, int &face, int &item );
-	void Highlight( const std::vector<Cell> &selection, int face );
+	void Highlight( const std::vector<Cell> &selection, const SelectionCursor &cursor );
 private:
 	struct Scene;
 	Scene *scene = nullptr;

@@ -99,6 +99,7 @@ private:
 	std::vector<Tile> palette;
 	int mouseX = 0, mouseY = 0, selected = -1, tile = -1, face = -1;
 	Cell selectionStart;
+	SelectionCursor cursor;
 	std::vector<Cell> selection;
 	bool selecting = false;
 	bool rotating = false, dragging = false, copying = false;
@@ -121,6 +122,7 @@ private:
 	void LoadAssets();
 	void UnloadAssets();
 	void ClearSelection();
+	void MoveCursor( ButtonCode_t code, bool shift, bool alt );
 	void Changed();
 	bool ClickOption();
 	void EditFace( bool expand );

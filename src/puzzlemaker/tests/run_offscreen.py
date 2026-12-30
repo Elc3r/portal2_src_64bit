@@ -13,6 +13,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
 scenarios.add_argument("--keys", action="store_true", help="Check keyboard action cancellation, switching views and undo")
+scenarios.add_argument("--cursor", action="store_true", help="Move a wall selection with arrows and Page Up/Down")
 args = parser.parse_args()
 preview = args.preview
 tests = Path(__file__).resolve().parent
@@ -32,6 +33,8 @@ script.parent.mkdir(exist_ok=True)
 scenario = "peti_preview.txt" if preview else "peti_reconstruct.txt"
 if args.keys:
     scenario = "peti_keys.txt"
+if args.cursor:
+    scenario = "peti_cursor.txt"
 text = (tests / scenario).read_text().replace("peti_reconstruct", prefix)
 log = mod / "console.log"
 start = log.stat().st_size if log.exists() else 0
@@ -47,7 +50,7 @@ try:
              "-language", os.environ.get("PETI_LANGUAGE", "english"),
              "-dev", "-condebug", "+mat_autoload_glshaders", "0",
              "+map", "puzzlemaker/newchamber", "-testscript", script.name],
-            cwd=repo, check=True, stdout=out, stderr=subprocess.STDOUT, timeout=300 if preview or args.keys else None,
+            cwd=repo, check=True, stdout=out, stderr=subprocess.STDOUT, timeout=300 if preview or args.keys or args.cursor else None,
             env=dict(os.environ, TMPDIR=str(run), SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy"),
         )
 finally:
@@ -68,6 +71,23 @@ def check(condition, message):
 
 
 console = (run / "console.log").read_text(errors="replace")
+if args.cursor:
+    moved, air, returned = [(run / f"{prefix}_{name}.p2c").read_text() for name in ("moved", "air", "returned")]
+
+    def row(data, layer, z, y):
+        section = data.split(f'"{layer}"', 1)[1].split(f'"Z{z}"', 1)[1].split("}", 1)[0]
+        return re.search(rf'"Y{y}"\s+"(f[01]+)"', section)[1]
+
+    check(row(moved, "Solid", 1, 6) == "f110111111" and row(moved, "Portal1", 1, 7) == "f110111111",
+          "Right and down did not select the expected wall tile")
+    check(moved.split('"Solid"')[1].split('"Portal0"')[0] == air.split('"Solid"')[1].split('"Portal0"')[0]
+          and console.count("[PuzzleMaker] Check wall selection") == 1, "Edited a tile while the cursor was in air")
+    check(row(returned, "Solid", 1, 6) == "f111111111" and row(returned, "Portal1", 1, 6) == "f110111111",
+          "Page Up did not restore the editable surface")
+    check((run / f"{prefix}_cursor.jpg").read_bytes().startswith(b"\xff\xd8"), "Missing 3D cursor screenshot")
+    check(f"Loaded ../sdk_content/puzzles/{prefix}_returned.p2c" in console, "Failed to reload cursor edits")
+    print("Arrow movement, wall edits, Page Down into air and Page Up back to the wall passed")
+    sys.exit(0)
 if args.keys:
     check("[PuzzleMaker] F11 export is unavailable" in console and "[PuzzleMaker] Exported" not in console
           and "Valve Software - vbsp.exe" not in console, "F11 did not cancel without exporting")
