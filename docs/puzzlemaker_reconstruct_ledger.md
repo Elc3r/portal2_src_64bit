@@ -143,7 +143,7 @@ The following table tracks local progress against the REA obligation IDs. The or
 | Obligation | Verified locally | Remaining comparison |
 |---|---|---|
 | peti-abi | Public header, static library and client lifecycle on Linux | macOS arm64 and x86-64, Win64 and Steam builds |
-| peti-core | Default grid, undo/redo, face expansion and contraction along all six directions with both portal states | Multi-face editing, irregular chambers, original undo limits |
+| peti-core | Default grid, undo/redo, face expansion and contraction along all six directions with both portal states | Complex volume selections, irregular chambers, original undo limits |
 | peti-items | 42 definitions, 32 palette slots, collision, linked dropper properties, timer, polarity, disconnect, rotation | Per-class handles, automatic item adjustments, coop editing and complete property ranges |
 | peti-assets | 188 3DS and 192 PNG files, malformed chunks and truncated textures | MDL animation, material groups, Win64 WIC |
 | peti-p2c | Escaped text, 64-bit IDs, version 14, synthetic v9 upgrade, autosave JPEG | Original saves for every version, platform interchange and cloud sync |
@@ -162,3 +162,11 @@ Linux 0xde990 maps positive palette gel IDs to the next paint power, skipping RE
 ELF 0xd3ef0 and 0xe0b10 test the partner pointer for both cube and gel. ELF 0xd5a70, 0xd6ec0 and 0xe0c10 distinguish the free object from its active dispenser during export. The Franken cube uses type 4 in P2C and 6 in the dispenser's VMF replacement. ELF 0xd5070, 0xd6260 and 0xd6500 cover movement and world changes. For vertical pairs a ceiling edit now updates the dispenser, and dragging the dispenser moves its floor partner. Inactive dispensers retain their partner index and dormant links. The editor hides them from drawing, picking, collision, tags and VMF. The behavior of dormant links still needs retail comparison. Wall gel trajectories, bomb speeds and animated transitions remain open.
 
 The Linux x86-64 build and all five tests passed again. Tests include all five cube IDs, gel and cube switch states, P2C persistence, moving a pair from either end, ceiling changes, copying disabled pairs and refusing reactivation through a blocking laser. The offscreen client run in `~/puzzlemaker_bins/offscreen_f8lfs5nv/` placed a cube using the palette, toggled its dropper, saved and reloaded the linked pair at (5,1,0) and (5,1,3). The VMF contains cube_standard.vmf without item_dropper.vmf. The fourth JPEG shows the free cube.
+
+## Surface selection and extrusion
+
+Mach-O CVoxelTestChamber includes SetSelectionTo at 0x24070, PreservePortalability at 0x248b0, ExtrudeVoid at 0x258f0, SetSelectionSurfacePortalableInvert at 0x273b0 and FloodFillSurfaceSelection at 0x27690. Linux CItemAngledPanel::CanSurfaceChangePortalability at 0xbc8a0 returns false where the base at 0x77f30 returns true. The current controls use rectangular drags and a double click for four-way flood fill in one plane. The right panel mirrors the keyboard commands. This is a local UI choice. Matching the original resize handles, multi-axis volume selection and behavior of complex item groups is still open.
+
+Linux x86-64 build and standalone tests passed, including a partitioned floor, invalid selections, protected angled panel tiles, mixed portal states and an outward edit of a floor carrying a button and a cube. The latter shifts the ceiling dispenser and room contents once and supports a single undo and redo.
+
+The first offscreen script left the editor dirty after undo. Quitting triggered autosave and the unsaved-changes prompt. The generated autosave and capture were moved to the external test directory. The script now reloads the restored chamber before quitting. The repeat run in `~/puzzlemaker_bins/offscreen_5iaqacns/` exited normally. It verified a three-by-two rectangular wall edit, preserved portal bits in two rows of the expanded P2C, an exported VMF and a single undo from 8x7x4 to 8x6x4 without reverting the earlier portal change.

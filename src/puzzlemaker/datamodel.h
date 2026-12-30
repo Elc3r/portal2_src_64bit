@@ -66,6 +66,8 @@ public:
 	const Voxel &At( Cell p ) const { return cells[Index(p)]; }
 	bool &Portal( Cell p, int face );
 	static Cell Normal( int face );
+	bool Exposed( Cell p, int face ) const;
+	std::vector<Cell> SelectFaces( Cell start, Cell end, int face, bool flood ) const;
 private:
 	size_t Index( Cell p ) const { return (size_t(p.z)*(size.y+1)+p.y)*(size.x+1)+p.x; }
 	Cell size;
@@ -172,7 +174,8 @@ struct Chamber
 	bool Connect( const Catalog &catalog, int sender, int receiver, const std::string &type );
 	bool Disconnect( int sender, int receiver, const std::string &type );
 	bool SetProperty( const Catalog &catalog, int index, const std::string &key, const std::string &value );
-	bool EditFace( const Catalog &catalog, Cell &cell, int face, bool expand );
+	bool EditFaces( const Catalog &catalog, std::vector<Cell> &selection, int face, bool expand );
+	bool InvertPortalability( const std::vector<Cell> &selection, int face );
 	bool Valid( const Catalog &catalog ) const;
 	float Budget( const Catalog &catalog ) const;
 	bool OverLimits( const Catalog &catalog ) const;

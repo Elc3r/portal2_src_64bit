@@ -59,19 +59,27 @@ static int Value( const Item &item, const Definition &def, const Option &option 
 	return option.first;
 }
 
+static const char *const faceActions[] = { "Move out  +", "Move in  -", "Invert portals  P" };
 static const int optionWidth = 162, optionHeight = 28;
 
 bool CPuzzleMaker::ClickOption()
 {
-	if ( selected < 0 || mouseY < 44 ) return false;
+	if ( mouseY < 44 ) return false;
 	int w,h;
 	surface->GetScreenSize(w,h);
 	int x = mouseX - (w-optionWidth-8);
 	if ( x < 0 || x >= optionWidth ) return false;
+	size_t index = (mouseY-44)/optionHeight;
+	if ( selected < 0 )
+	{
+		if ( selection.empty() || index >= ARRAYSIZE(faceActions) ) return false;
+		if ( index == 2 ) OnKeyCodeTyped(KEY_P);
+		else EditFace(index == 0);
+		return true;
+	}
 	const Item &item = chamber.items[selected];
 	const Definition &def = catalog.at(item.type);
 	auto fields = Options(def);
-	size_t index = (mouseY-44)/optionHeight;
 	if ( index >= fields.size() ) return false;
 	const Option &option = *fields[index];
 	int value = Value(item,def,option) + (x < 24 ? -1 : 1);
@@ -229,6 +237,17 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 			y += optionHeight;
 		}
 	}
+	else if ( !selection.empty() )
+	{
+		int x = w-optionWidth-8, y = 44;
+		for ( const char *action : faceActions )
+		{
+			bool over = mouseX >= x && mouseX < x+optionWidth && mouseY >= y && mouseY < y+optionHeight;
+			rect(x,y,optionWidth,optionHeight-1,over ? blue : ink);
+			label(x+10,y+5,action,white);
+			y += optionHeight;
+		}
+	}
 	rect(0,h-30,w,30,ink);
 	if ( budget < 0 ) budget = chamber.Budget(catalog);
 	rect(0,h-33,int(w*MIN(1.0f,budget)),3,budget > 1 ? orange : blue);
@@ -248,6 +267,8 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 		}
 		hint = name+"   |   R to rotate   |   Delete to remove   |   C to connect";
 	}
+	if ( !selection.empty() )
+		hint = std::to_string(selection.size())+" tiles   |   Drag to select a rectangle   |   Double click for a connected surface";
 	if ( hover >= 0 || tile >= 0 )
 	{
 		const Tile &t = palette[hover >= 0 ? hover : tile];
@@ -266,7 +287,8 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 void CPuzzleMaker::ClearSelection()
 {
 	connectFrom = selected = tile = face = -1;
-	dragging = rotating = copying = false;
+	selection.clear();
+	selecting = dragging = rotating = copying = false;
 }
 
 void CPuzzleMaker::Changed()
@@ -321,15 +343,13 @@ void CPuzzleMaker::Action( int index )
 void CPuzzleMaker::EditFace( bool expand )
 {
 	Chamber next = chamber;
-	Cell p = cell;
-	if ( !next.EditFace(catalog,p,face,expand) )
+	if ( !next.EditFaces(catalog,selection,face,expand) )
 	{
 		Message("Check wall selection, attached items and chamber size");
 		return;
 	}
 	history.Record(chamber);
 	chamber = std::move(next);
-	cell = p;
 	Changed();
 }
 
@@ -377,6 +397,7 @@ void CPuzzleMaker::Submit( int x, int y )
 		if ( s != sounds.end() ) Play(s->second.c_str());
 	}
 	tile = face = -1;
+	selection.clear();
 	copying = false;
 	Changed();
 }
@@ -386,6 +407,16 @@ void CPuzzleMaker::OnCursorMoved( int x, int y )
 	if ( rotating ) viewport.Orbit(x-mouseX,y-mouseY);
 	mouseX = x;
 	mouseY = y;
+	if ( selecting )
+	{
+		Cell end;
+		int side,hit;
+		if ( viewport.Pick(x,y,end,side,hit) && side == face )
+		{
+			auto rectangle = chamber.grid.SelectFaces(selectionStart,end,face,false);
+			if ( !rectangle.empty() ) selection.swap(rectangle);
+		}
+	}
 	if ( frame ) frame->SetCursor(rotating ? vgui::dc_sizeall : TileAt(x,y) >= 0 ? vgui::dc_hand :
 		tile >= 0 || connectFrom >= 0 ? vgui::dc_crosshair : vgui::dc_arrow);
 }
@@ -414,7 +445,15 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	if ( slot >= 0 ) { ClearSelection(); tile = slot; dragging = true; return; }
 	if ( tile >= 0 || copying ) { dragging = true; return; }
 	int hit;
-	if ( !viewport.Pick(mouseX,mouseY,cell,face,hit) ) { ClearSelection(); return; }
+	selection.clear();
+	selecting = false;
+	if ( !viewport.Pick(mouseX,mouseY,selectionStart,face,hit) ) { ClearSelection(); return; }
+	if ( hit >= 0 ) face = -1;
+	else
+	{
+		selection = chamber.grid.SelectFaces(selectionStart,selectionStart,face,false);
+		selecting = !selection.empty();
+	}
 	if ( connectFrom >= 0 && hit >= 0 )
 	{
 		Chamber next = chamber;
@@ -436,6 +475,7 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 
 void CPuzzleMaker::OnMouseReleased( ButtonCode_t code )
 {
+	if ( code == MOUSE_LEFT ) selecting = false;
 	if ( code == MOUSE_LEFT && dragging )
 	{
 		if ( tile >= 0 || copying || abs(mouseX-pressX)+abs(mouseY-pressY) > 4 ) Submit(mouseX,mouseY);
@@ -448,7 +488,11 @@ void CPuzzleMaker::OnMouseDoublePressed( ButtonCode_t code )
 {
 	if ( mouseY < 36 || TileAt(mouseX,mouseY) >= 0 ) return;
 	OnMousePressed(code);
-	if ( code == MOUSE_LEFT && selected < 0 && face >= 0 ) OnKeyCodeTyped(KEY_P);
+	if ( code == MOUSE_LEFT && selecting )
+	{
+		selecting = false;
+		selection = chamber.grid.SelectFaces(selectionStart,selectionStart,face,true);
+	}
 }
 
 void CPuzzleMaker::OnMouseWheeled( int delta ) { if ( visible ) viewport.Zoom(delta); }
@@ -507,10 +551,14 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	}
 	else if ( code == KEY_P && face >= 0 )
 	{
-		history.Record(chamber);
-		bool &b = chamber.grid.Portal(cell,face);
-		b = !b;
-		Changed();
+		Chamber next = chamber;
+		if ( next.InvertPortalability(selection,face) )
+		{
+			history.Record(chamber);
+			chamber = std::move(next);
+			Changed();
+		}
+		else Message("This surface cannot change portalability");
 	}
 	else if ( code == KEY_EQUAL || code == KEY_PAD_PLUS ) EditFace(true);
 	else if ( code == KEY_MINUS || code == KEY_PAD_MINUS ) EditFace(false);

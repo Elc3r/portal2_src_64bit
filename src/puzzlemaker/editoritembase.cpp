@@ -466,45 +466,91 @@ bool Chamber::SetProperty( const Catalog &catalog, int index, const std::string 
 	return true;
 }
 
-bool Chamber::EditFace( const Catalog &catalog, Cell &cell, int face, bool expand )
+static bool SelectionValid( const Grid &grid, const std::vector<Cell> &selection, int face )
 {
-	if ( face < 0 || face >= 6 || grid.Solid(cell) ||
-	     !grid.Solid(cell+Grid::Normal(face)) ) return false;
+	std::set<int> seen;
+	for ( Cell p : selection )
+		if ( !grid.Exposed(p,face) || p.Axis(face%3) != selection.front().Axis(face%3) ||
+		     !seen.insert(Index(p)).second ) return false;
+	return !selection.empty();
+}
+
+bool Chamber::InvertPortalability( const std::vector<Cell> &selection, int face )
+{
+	if ( !SelectionValid(grid,selection,face) ) return false;
+	// CItemAngledPanel overrides CanSurfaceChangePortalability (ELF
+	// 0xbc8a0). Leave its mounting tile unchanged.
+	std::set<int> locked;
+	for ( const Item &item : items )
+		if ( item.type == "ITEM_PANEL_ANGLED" && item.Active() &&
+		     Basis(item.angles).z == Grid::Normal((face+3)%6) )
+			locked.insert(Index(item.pos));
+	bool changed = false;
+	for ( Cell p : selection )
+	{
+		if ( locked.count(Index(p)) ) continue;
+		bool &white = grid.Portal(p,face);
+		white = !white;
+		changed = true;
+	}
+	return changed;
+}
+
+bool Chamber::EditFaces( const Catalog &catalog, std::vector<Cell> &selection, int face, bool expand )
+{
+	if ( !SelectionValid(grid,selection,face) ) return false;
 	Chamber next = *this;
-	Cell p = cell;
-	bool portal = next.grid.Portal(cell,face);
-	if ( expand )
+	const Cell outward = Grid::Normal(face);
+	const Cell delta = expand ? outward : Grid::Normal((face+3)%6);
+	Cell shift;
+	// Resize once for the whole plane. Negative faces shift the old
+	// boundary bits and item positions by one cell in the opposite direction.
+	if ( expand && !grid.Contains(selection.front()+outward) )
 	{
-		p = p + Grid::Normal(face);
-		if ( !next.grid.Contains(p) )
+		const Cell size = grid.Size();
+		if ( !next.grid.Resize(size+Grid::Normal(face%3+3)) ) return false;
+		if ( face < 3 )
 		{
-			const Cell size = next.grid.Size();
-			Cell shift = face < 3 ? Grid::Normal(face+3) : Cell();
-			Cell bigger = size + Grid::Normal(face%3+3);
-			if ( !next.grid.Resize(bigger) ) return false;
-			if ( face < 3 )
-			{
-				for ( int z = 0; z <= size.z; ++z )
-					for ( int y = 0; y <= size.y; ++y )
-						for ( int x = 0; x <= size.x; ++x )
-						{
-							Cell src(x,y,z);
-							next.grid.At(src+shift) = grid.At(src);
-							if ( !src.Axis(face) ) next.grid.At(src).solid = true;
-						}
-				for ( Item &item : next.items ) item.pos = item.pos+shift;
-				p = p+shift;
-			}
+			shift = Grid::Normal(face+3);
+			for ( int z = 0; z <= size.z; ++z )
+				for ( int y = 0; y <= size.y; ++y )
+					for ( int x = 0; x <= size.x; ++x )
+					{
+						Cell src(x,y,z);
+						next.grid.At(src+shift) = grid.At(src);
+						if ( !src.Axis(face) ) next.grid.At(src).solid = true;
+					}
 		}
-		next.grid.At(p).solid = false;
 	}
-	else
+	std::set<int> moved;
+	for ( Cell p : selection )
 	{
-		next.grid.At(p).solid = true;
-		p = p + Grid::Normal((face+3)%6);
-		if ( next.grid.Solid(p) ) return false;
+		const Cell dest = p+shift+delta;
+		if ( !expand && grid.Solid(dest) ) return false;
+		next.grid.At(expand ? dest : p+shift).solid = !expand;
+		next.grid.Portal(dest,face) = grid.Portal(p,face);
+		moved.insert(Index(p));
 	}
-	next.grid.Portal(p,face) = portal;
+	// Move anchors with their mounting face. Validate the entire edit at
+	// the end so adjacent items do not collide with intermediate states.
+	std::set<int> anchors;
+	for ( size_t i = 0; i < next.items.size(); ++i )
+	{
+		Item &item = next.items[i];
+		const auto def = catalog.find(item.type);
+		if ( def == catalog.end() || !grid.Contains(item.pos) ) return false;
+		if ( item.Active() && !def->second.pseudoHandle && moved.count(Index(item.pos)) &&
+		     Basis(item.angles).Apply({0,0,-1}) == outward )
+		{
+			item.pos = item.pos+delta;
+			anchors.insert(int(i));
+		}
+		item.pos = item.pos+shift;
+	}
+	for ( const Connection &link : next.connections )
+		if ( link.type == Extent && anchors.count(link.sender) && InRange(next,link.receiver) &&
+		     ExtentCount(next.items[link.sender].type) )
+			next.items[link.receiver].pos = next.items[link.receiver].pos+delta;
 	// Follow an edited ceiling before validating the pair. A sideways
 	// paint dispenser has an independent trajectory and stays on its wall.
 	for ( const Connection &link : next.connections )
@@ -519,7 +565,7 @@ bool Chamber::EditFace( const Catalog &catalog, Cell &cell, int face, bool expan
 	}
 	if ( !next.Valid(catalog) ) return false;
 	*this = std::move(next);
-	cell = p;
+	for ( Cell &p : selection ) p = p+shift+delta;
 	return true;
 }
 

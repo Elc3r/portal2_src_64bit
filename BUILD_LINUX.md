@@ -107,6 +107,8 @@ Build with `--no-steam` before running the data tests from the repository
 root. The offscreen test also builds with `--no-steam`, starts the supplied
 chamber map, places a button, changes its timer, exercises undo and redo,
 connects the button to the exit, then saves, reloads and exports the chamber.
+It also disables a cube dispenser, moves six wall tiles and checks that undo
+restores the chamber dimensions while retaining the previous tile colors.
 Screenshots, logs and the exported files go to a new directory under
 `~/puzzlemaker_bins/`.
 
@@ -126,9 +128,11 @@ python3 src/devtools/build_portal2_linux.py --run -novid -windowed -w 1280 -h 72
 After the map loads, enter `puzzlemaker_show 1` in the console. Drag an icon
 onto a surface, right-drag to orbit and use the wheel to zoom. Select an item
 to edit its available properties. Press C and click a receiver to toggle a
-connection. Shift selects polarity. R rotates an item, P changes a selected
-surface's portalability and + or - moves that surface. Use Ctrl+Z and Ctrl+Y
-for undo and redo. F9 starts the compiler.
+connection. Shift selects polarity. R rotates an item. Drag across a wall to
+select a rectangle or double-click to select a connected surface. P inverts
+portalability and + or - moves the selected tiles together. The same actions
+are available in the right panel. Use Ctrl+Z and Ctrl+Y for undo and redo.
+F9 starts the compiler.
 
 ## Current limitations
 

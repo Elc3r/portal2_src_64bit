@@ -44,6 +44,44 @@ bool &Grid::Portal( Cell p, int face )
 	return At( face < 3 ? p : p + Normal(face) ).portal[face%3];
 }
 
+bool Grid::Exposed( Cell p, int face ) const
+{
+	return face >= 0 && face < 6 && !Solid(p) && Solid(p+Normal(face));
+}
+
+std::vector<Cell> Grid::SelectFaces( Cell start, Cell end, int face, bool flood ) const
+{
+	if ( !Exposed(start,face) || !Exposed(end,face) || start.Axis(face%3) != end.Axis(face%3) )
+		return {};
+	// FloodFillSurfaceSelection (Mach-O 0x27690) follows the plane.
+	// A mouse drag instead bounds the selection by two opposite corners.
+	if ( flood )
+	{
+		std::vector<Cell> result = { start };
+		std::vector<bool> visited(cells.size());
+		visited[Index(start)] = true;
+		for ( size_t i = 0; i < result.size(); ++i )
+			for ( int dir = 0; dir < 6; ++dir )
+			{
+				if ( dir%3 == face%3 ) continue;
+				Cell p = result[i]+Normal(dir);
+				if ( !Exposed(p,face) || visited[Index(p)] ) continue;
+				visited[Index(p)] = true;
+				result.push_back(p);
+			}
+		return result;
+	}
+	std::vector<Cell> result;
+	for ( int z = std::min(start.z,end.z); z <= std::max(start.z,end.z); ++z )
+		for ( int y = std::min(start.y,end.y); y <= std::max(start.y,end.y); ++y )
+			for ( int x = std::min(start.x,end.x); x <= std::max(start.x,end.x); ++x )
+			{
+				Cell p(x,y,z);
+				if ( Exposed(p,face) ) result.push_back(p);
+			}
+	return result;
+}
+
 void Chamber::Initialize()
 {
 	*this = Chamber();

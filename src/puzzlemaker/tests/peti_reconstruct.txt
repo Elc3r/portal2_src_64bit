@@ -45,6 +45,24 @@ puzzlemaker_export peti_reconstruct_cube
 Test_Wait 1
 jpeg peti_reconstruct_cube
 Test_Wait 1
+Test_PuzzleMakerDrag 206 191 301 222
+Test_RunFrame
+Test_PuzzleMakerDrag 530 109 530 109
+Test_RunFrame
+Test_PuzzleMakerDrag 530 58 530 58
+Test_Wait 1
+jpeg peti_reconstruct_wall
+Test_Wait 1
+puzzlemaker_save_dev peti_reconstruct_wall
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_wall
+Test_RunFrame
+Test_PuzzleMakerDrag 160 18 160 18
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_restored
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_restored
+Test_RunFrame
 puzzlemaker_show 0
 Test_Wait 0.4
 quit

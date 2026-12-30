@@ -66,18 +66,53 @@ int main( int argc, char **argv )
 		{
 			Chamber room;
 			room.Initialize();
-			Cell pos = boundary[face];
+			std::vector<Cell> cells = {boundary[face]};
+			Cell &pos = cells.front();
 			Cell across = Grid::Normal((face+1)%3+3);
 			Cell shift = face < 3 ? Grid::Normal(face+3) : Cell();
 			room.grid.Portal(pos,face) = white;
 			room.grid.Portal(pos+across,face) = !white;
-			CHECK( room.EditFace(catalog,pos,face,true) );
+			CHECK( room.EditFaces(catalog,cells,face,true) );
 			CHECK( room.grid.Portal(pos,face) == white );
 			CHECK( room.grid.Portal(boundary[face]+shift+across,face) == !white );
 			CHECK( room.items[0].pos == Cell(1,0,0)+shift );
-			CHECK( room.EditFace(catalog,pos,face,false) );
+			CHECK( room.EditFaces(catalog,cells,face,false) );
 			CHECK( room.grid.Portal(pos,face) == white && room.Valid(catalog) );
 		}
+	Chamber multi;
+	multi.Initialize();
+	CHECK( multi.grid.SelectFaces({2,2,0},{2,2,0},2,true).size() == 48 );
+	for ( int y = 0; y < 6; ++y ) multi.grid.At({3,y,0}).solid = true;
+	CHECK( multi.grid.SelectFaces({2,2,0},{2,2,0},2,true).size() == 18 );
+	CHECK( multi.grid.SelectFaces({2,2,0},{3,2,0},2,false).empty() );
+	CHECK( multi.grid.SelectFaces({2,2,0},{4,2,0},2,false).size() == 2 );
+	multi.Initialize();
+	auto group = multi.grid.SelectFaces({4,3,0},{3,2,0},2,false);
+	CHECK( group.size() == 4 );
+	CHECK( multi.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{3,2,0})) );
+	CHECK( multi.Place(catalog,Make("ITEM_CUBE",{4,3,0})) );
+	multi.grid.Portal({3,2,0},2) = false;
+	CHECK( multi.InvertPortalability(group,2) && multi.grid.Portal({3,2,0},2) &&
+	       !multi.grid.Portal({4,3,0},2) );
+	History history;
+	history.Record(multi);
+	CHECK( multi.EditFaces(catalog,group,2,true) && multi.grid.Size() == Cell(8,6,5) );
+	CHECK( multi.items[3].pos == Cell(3,2,0) && multi.items[4].pos == Cell(4,3,0) );
+	CHECK( multi.items[5].pos == Cell(4,3,4) && multi.items[0].pos.z == 1 );
+	CHECK( multi.grid.Portal({3,2,0},2) && !multi.grid.Portal({4,3,0},2) );
+	CHECK( history.Undo(multi) && multi.grid.Size() == Cell(8,6,4) && multi.items[5].pos.z == 3 );
+	CHECK( history.Redo(multi) && multi.grid.Size() == Cell(8,6,5) );
+	CHECK( multi.EditFaces(catalog,group,2,false) && multi.items[3].pos == Cell(3,2,1) &&
+	       multi.items[4].pos == Cell(4,3,1) && multi.Valid(catalog) );
+	std::vector<Cell> duplicates = {group.front(),group.front()};
+	CHECK( !multi.EditFaces(catalog,duplicates,2,true) && !multi.InvertPortalability(duplicates,2) );
+	CHECK( multi.grid.Solid({3,2,0}) && multi.items[3].pos.z == 1 );
+	multi.Initialize();
+	CHECK( multi.Place(catalog,Make("ITEM_PANEL_ANGLED",{3,2,0})) );
+	CHECK( !multi.InvertPortalability({{3,2,0}},2) );
+	CHECK( multi.InvertPortalability({{3,2,0},{4,2,0}},2) );
+	CHECK( multi.grid.Portal({3,2,0},2) && !multi.grid.Portal({4,2,0},2) );
+
 	Chamber c;
 	c.Initialize();
 	CHECK( c.Valid(catalog) && !c.OverLimits(catalog) );
@@ -173,9 +208,9 @@ int main( int argc, char **argv )
 		Item top = pair.items[4];
 		top.pos = Cell(4,2,3);
 		CHECK( pair.Place(catalog,top,4) && pair.items[3].pos == Cell(4,2,0) );
-		Cell ceiling = top.pos;
-		CHECK( pair.EditFace(catalog,ceiling,5,true) && pair.items[4].pos == Cell(4,2,4) );
-		CHECK( pair.EditFace(catalog,ceiling,5,false) && pair.items[4].pos == top.pos );
+		std::vector<Cell> ceiling = {top.pos};
+		CHECK( pair.EditFaces(catalog,ceiling,5,true) && pair.items[4].pos == Cell(4,2,4) );
+		CHECK( pair.EditFaces(catalog,ceiling,5,false) && pair.items[4].pos == top.pos );
 		CHECK( pair.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{2,3,0})) );
 		CHECK( pair.Connect(catalog,5,4,"CONNECTION_STANDARD") );
 		CHECK( pair.SetProperty(catalog,4,toggle,"0") && pair.items[3].properties.at(toggle) == "0" );

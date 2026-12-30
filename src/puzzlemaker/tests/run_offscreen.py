@@ -64,7 +64,21 @@ check(len(re.findall(r'"ITEM_PROPERTY_DROPPER_ENABLED"\s+"0"', cube)) == 2 and
       "CONNECTION_BOX_DROPPER" in cube, "Disabled dropper pair lost")
 export = (run / f"{prefix}_cube.vmf").read_text()
 check("cube_standard.vmf" in export and "item_dropper.vmf" not in export, "Wrong cube instance")
-for name in ("selection", "frame", "shadows", "cube"):
+wall = (run / f"{prefix}_wall.p2c").read_text()
+check(re.search(r'"ChamberSize"\s+"8 7 4"', wall), "Wall did not move out")
+check((run / f"{prefix}_wall.vmf").is_file(), "Missing expanded chamber export")
+restored = (run / f"{prefix}_restored.p2c").read_text()
+check(re.search(r'"ChamberSize"\s+"8 6 4"', restored), "Undo did not restore chamber dimensions")
+# The drag selects three columns on two adjacent rows. Undo removes
+# only the extrusion and keeps the previous portalability edit.
+solid = wall.split('"Portal0"')[0]
+portals = wall.split('"Portal1"')[1].split('"Portal2"')[0]
+check(len(re.findall(r'"Y6"\s+"f100011111"', solid)) == 2, "Wrong wall cutout")
+check(len(re.findall(r'"Y7"\s+"f100011111"', portals)) == 2, "Wall portalability lost")
+check(len(re.findall(r'"Y6"\s+"f100011111"', restored)) == 2, "Undo reverted the portal edit")
+check(f"Loaded ../sdk_content/puzzles/{prefix}_restored.p2c" in console and
+      "Unsaved chamber" not in console, "Unclean editor shutdown")
+for name in ("selection", "frame", "shadows", "cube", "wall"):
     shots = list(run.glob(f"{prefix}_{name}*.jpg"))
     check(len(shots) == 1 and shots[0].read_bytes().startswith(b"\xff\xd8"), f"Missing {name} JPEG")
-print("Editor input, undo/redo, save, load, VMF wiring, disabled dropper and screenshots passed")
+print("Editor input, undo/redo, save, load, VMF wiring, disabled dropper, wall editing and screenshots passed")

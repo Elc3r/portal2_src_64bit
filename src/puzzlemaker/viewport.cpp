@@ -204,8 +204,9 @@ struct Viewport::Scene
 	vgui::ISurface *surface;
 	Camera camera;
 	float yaw = 55, pitch = 31, zoom = 1;
-	Cell size, highlight;
-	int highlightedFace = -1;
+	Cell size;
+	bool highlight[Grid::MaxSize][Grid::MaxSize] = {};
+	int highlightedFace = -1, plane = -1;
 	std::map<std::string,Mesh> meshes;
 	std::map<std::string,SurfaceMaterial> materialsByName;
 	std::map<IMaterial *,Triangles> batches;
@@ -287,7 +288,8 @@ struct Viewport::Scene
 						Vector v = Point(Grid::Normal((face+2)%3))*0.5f;
 						hits.push_back( {p,face,-1,center-u-v,center+u-v,center+u+v} );
 						hits.push_back( {p,face,-1,center-u-v,center+u+v,center-u+v} );
-						bool marked = p == highlight && face == highlightedFace;
+						bool marked = face == highlightedFace && p.Axis(face%3) == plane &&
+						              highlight[p.Axis((face+1)%3)][p.Axis((face+2)%3)];
 						bool white = grid.At(face < 3 ? p : p+step).portal[face%3];
 						int shade = (white ? 198 : 117) + int(22*normal.z + 12*normal.x);
 						Color tile = marked ? Color(102,206,244) : Color(shade,shade+5,shade+10);
@@ -444,13 +446,15 @@ void Viewport::Zoom( int delta )
 		scene->zoom = clamp(scene->zoom * powf(1.12f,float(delta)), 0.4f, 4.0f);
 }
 
-void Viewport::Highlight( Cell p, int face )
+void Viewport::Highlight( const std::vector<Cell> &selection, int face )
 {
-	if ( scene )
-	{
-		scene->highlight = p;
-		scene->highlightedFace = face;
-	}
+	if ( !scene ) return;
+	scene->highlightedFace = face;
+	if ( face < 0 || face >= 6 ) return;
+	scene->plane = selection.empty() ? -1 : selection.front().Axis(face%3);
+	V_memset(scene->highlight,0,sizeof(scene->highlight));
+	for ( Cell p : selection )
+		scene->highlight[p.Axis((face+1)%3)][p.Axis((face+2)%3)] = true;
 }
 
 bool Viewport::Pick( int x, int y, Cell &cell, int &face, int &item )

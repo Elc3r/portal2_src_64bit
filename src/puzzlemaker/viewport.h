@@ -21,7 +21,7 @@ public:
 	void Orbit( int dx, int dy );
 	void Zoom( int delta );
 	bool Pick( int x, int y, Cell &cell, int &face, int &item );
-	void Highlight( Cell cell, int face );
+	void Highlight( const std::vector<Cell> &selection, int face );
 private:
 	struct Scene;
 	Scene *scene = nullptr;

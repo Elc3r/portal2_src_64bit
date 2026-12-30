@@ -98,7 +98,9 @@ private:
 	};
 	std::vector<Tile> palette;
 	int mouseX = 0, mouseY = 0, selected = -1, tile = -1, face = -1;
-	Cell cell;
+	Cell selectionStart;
+	std::vector<Cell> selection;
+	bool selecting = false;
 	bool rotating = false, dragging = false, copying = false;
 	int connectFrom = -1;
 	float budget = -1;
