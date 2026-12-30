@@ -1,0 +1,539 @@
+#include "viewport.h"
+#include "assets.h"
+#include "materialsystem/imaterial.h"
+#include "materialsystem/imesh.h"
+#include "texture_group_names.h"
+#include "vtf/vtf.h"
+#include <cmath>
+#include <utility>
+
+namespace peti
+{
+namespace
+{
+Vector Point( Cell c ) { return Vector( c.x, c.y, c.z ); }
+
+Vector Origin( const Item &item )
+{
+	return Point(item.pos) + Vector(0.5f,0.5f,0.5f) + Vector(item.local[0],item.local[1],item.local[2]);
+}
+
+struct Camera
+{
+	Vector eye, right, up, forward;
+	VMatrix view, projection;
+	int width = 0, height = 0;
+
+	void Fit( Cell size, float yaw, float pitch, float zoom )
+	{
+		Vector extent = Point(size) * 0.5f;
+		float aspect = float(width) / height;
+		AngleVectors( QAngle(pitch,yaw,0), &forward, &right, &up );
+		// Fit every corner in the usable area to the right of the palette.
+		float distance = 0;
+		const float halfWidth = 0.40f;
+		for ( int i = 0; i < 8; ++i )
+		{
+			Vector corner( (i&1) ? extent.x : -extent.x, (i&2) ? extent.y : -extent.y,
+			               (i&4) ? extent.z : -extent.z );
+			float horizontal = fabsf(DotProduct(right,corner)) / 0.77f;
+			float vertical = fabsf(DotProduct(up,corner)) * aspect / 0.83f;
+			distance = MAX( distance, MAX(horizontal,vertical)/halfWidth - DotProduct(corner,forward) );
+		}
+		eye = extent - forward * (distance / zoom);
+		view.Init( right.x, right.y, right.z, -DotProduct(right,eye),
+		           up.x, up.y, up.z, -DotProduct(up,eye),
+		           -forward.x, -forward.y, -forward.z, DotProduct(forward,eye),
+		           0, 0, 0, 1 );
+		MatrixBuildPerspectiveX( projection, RAD2DEG(2*atanf(halfWidth)), aspect, 0.05, 512 );
+		projection[0][2] = -0.15f;
+	}
+
+	Vector Ray( int x, int y ) const
+	{
+		float u = (2.0f*(x+0.5f)/width - 1 + projection[0][2])/projection[0][0];
+		float v = (1 - 2.0f*(y+0.5f)/height)/projection[1][1];
+		return forward + right*u + up*v;
+	}
+};
+
+struct PixelSource final : public ITextureRegenerator
+{
+	Image image;
+	void Release() override { delete this; }
+	void RegenerateTextureBits( ITexture *, IVTFTexture *vtf, Rect_t * ) override
+	{
+		if ( vtf->Width() == int(image.width) && vtf->Height() == int(image.height) )
+			ImageLoader::ConvertImageFormat( image.rgba.data(), IMAGE_FORMAT_RGBA8888,
+				vtf->ImageData(0,0,0), vtf->Format(), image.width, image.height );
+	}
+};
+
+struct SurfaceMaterial
+{
+	IMaterial *material = nullptr;
+	ITexture *texture = nullptr;
+
+	void Release()
+	{
+		if ( material )
+		{
+			material->DecrementReferenceCount();
+			material->DeleteIfUnreferenced();
+		}
+		if ( texture )
+		{
+			texture->DecrementReferenceCount();
+			texture->DeleteIfUnreferenced();
+		}
+	}
+};
+
+struct DrawVertex
+{
+	Vector point, normal;
+	float u, v;
+	Color color;
+};
+using Triangles = std::vector<DrawVertex>;
+
+void Draw( IMatRenderContext *ctx, IMaterial *material, const Triangles &vertices )
+{
+	if ( !material || vertices.empty() )
+		return;
+	ctx->Bind(material);
+	int limit = MIN( ctx->GetMaxVerticesToRender(material), ctx->GetMaxIndicesToRender() ) / 3;
+	if ( limit < 1 )
+		return;
+	for ( size_t offset = 0; offset < vertices.size(); )
+	{
+		int count = int(MIN( size_t(limit), (vertices.size()-offset)/3 ));
+		IMesh *mesh = ctx->GetDynamicMesh();
+		bool normals = (mesh->GetVertexFormat() & VERTEX_NORMAL) != 0;
+		CMeshBuilder builder;
+		builder.Begin( mesh, MATERIAL_TRIANGLES, count );
+		for ( int i = 0; i < count*3; ++i )
+		{
+			const DrawVertex &v = vertices[offset++];
+			builder.Position3fv(v.point.Base());
+			if ( normals )
+				builder.Normal3fv(v.normal.Base());
+			builder.Color4ub( v.color.r(), v.color.g(), v.color.b(), 255 );
+			builder.TexCoord2f( 0, v.u, v.v );
+			builder.AdvanceVertex();
+		}
+		builder.End();
+		mesh->Draw();
+	}
+}
+
+void Quad( Triangles &out, Vector center, Vector u, Vector v, Vector normal, Color color )
+{
+	const DrawVertex corners[] = {
+		{ center-u-v, normal, 0, 1, color }, { center+u-v, normal, 1, 1, color },
+		{ center+u+v, normal, 1, 0, color }, { center-u+v, normal, 0, 0, color }
+	};
+	for ( int i : { 0,1,2, 0,2,3 } )
+		out.push_back(corners[i]);
+}
+
+struct Hit
+{
+	Cell cell;
+	int face, item;
+	Vector a, b, c;
+	bool Intersect( Vector eye, Vector dir, float &nearest ) const
+	{
+		const Vector e = b-a, f = c-a, p = CrossProduct(dir,f);
+		float determinant = DotProduct(e,p);
+		if ( fabsf(determinant) < 1e-8f )
+			return false;
+		Vector delta = eye-a, q = CrossProduct(delta,e);
+		float u = DotProduct(delta,p) / determinant, v = DotProduct(dir,q) / determinant;
+		if ( u < 0 || v < 0 || u+v > 1 )
+			return false;
+		float depth = DotProduct(f,q) / determinant;
+		if ( depth < 0.05f || depth >= nearest )
+			return false;
+		nearest = depth;
+		return true;
+	}
+};
+
+struct RenderScope
+{
+	IMatRenderContext *ctx;
+	MaterialFogMode_t fog;
+	bool flashlight;
+	RenderScope( IMatRenderContext *ctx ) : ctx(ctx), fog(ctx->GetFogMode()), flashlight(ctx->GetFlashlightMode())
+	{
+		ctx->FogMode(MATERIAL_FOG_NONE);
+		ctx->SetFlashlightMode(false);
+		for ( auto mode : { MATERIAL_PROJECTION, MATERIAL_VIEW, MATERIAL_MODEL } )
+		{
+			ctx->MatrixMode(mode);
+			ctx->PushMatrix();
+			ctx->LoadIdentity();
+		}
+	}
+	~RenderScope()
+	{
+		for ( auto mode : { MATERIAL_PROJECTION, MATERIAL_VIEW, MATERIAL_MODEL } )
+		{
+			ctx->MatrixMode(mode);
+			ctx->PopMatrix();
+		}
+		ctx->SetFlashlightMode(flashlight);
+		ctx->FogMode(fog);
+	}
+	void SetCamera( const Camera &camera )
+	{
+		ctx->MatrixMode(MATERIAL_PROJECTION);
+		ctx->LoadMatrix(camera.projection);
+		ctx->MatrixMode(MATERIAL_VIEW);
+		ctx->LoadMatrix(camera.view);
+		ctx->MatrixMode(MATERIAL_MODEL);
+	}
+};
+}
+
+struct Viewport::Scene
+{
+	IFileSystem *fs;
+	IMaterialSystem *materials;
+	vgui::ISurface *surface;
+	Camera camera;
+	float yaw = 55, pitch = 31, zoom = 1;
+	Cell size, highlight;
+	int highlightedFace = -1;
+	std::map<std::string,Mesh> meshes;
+	std::map<std::string,SurfaceMaterial> materialsByName;
+	std::map<IMaterial *,Triangles> batches;
+	Triangles glow;
+	std::vector<Hit> hits;
+
+	IMaterial *Material( const std::string &name )
+	{
+		auto found = materialsByName.find(name);
+		if ( found != materialsByName.end() )
+			return found->second.material;
+		SurfaceMaterial &entry = materialsByName[name];
+		std::string id = "__peti_" + name.substr(0,name.find_last_of('.'));
+		if ( !name.empty() )
+		{
+			CUtlBuffer data;
+			Image image;
+			if ( fs->ReadFile(("materials/puzzlemaker/"+name).c_str(),"GAME",data) &&
+			     LoadPNG(static_cast<const uint8_t *>(data.Base()),data.TellPut(),image) )
+			{
+				entry.texture = materials->CreateProceduralTexture( id.c_str(), TEXTURE_GROUP_OTHER,
+					image.width, image.height, IMAGE_FORMAT_RGBA8888, TEXTUREFLAGS_NOMIP | TEXTUREFLAGS_NOLOD );
+				if ( !IsErrorTexture(entry.texture) )
+				{
+					PixelSource *source = new PixelSource;
+					source->image = std::move(image);
+					entry.texture->SetTextureRegenerator(source);
+					entry.texture->Download();
+				}
+			}
+			if ( IsErrorTexture(entry.texture) )
+				Warning( "PuzzleMaker: unable to load texture %s\n", name.c_str() );
+		}
+		KeyValues *params = new KeyValues("UnlitGeneric");
+		params->SetString( "$basetexture", IsErrorTexture(entry.texture) ? "white" : id.c_str() );
+		params->SetInt( "$vertexcolor", 1 );
+		params->SetInt( "$nocull", 1 );
+		params->SetInt( "$receiveflashlight", 1 );
+		entry.material = materials->CreateMaterial(id.c_str(),params);
+		entry.material->Refresh();
+		return entry.material;
+	}
+
+	const Mesh &ModelMesh( const std::string &name )
+	{
+		auto found = meshes.find(name);
+		if ( found != meshes.end() )
+			return found->second;
+		Mesh &mesh = meshes[name];
+		CUtlBuffer data;
+		if ( !fs->ReadFile(("models/puzzlemaker/"+name).c_str(),"GAME",data) ||
+		     !Load3DS(static_cast<const uint8_t *>(data.Base()),data.TellPut(),mesh) )
+			Warning( "PuzzleMaker: unable to load model %s\n", name.c_str() );
+		return mesh;
+	}
+
+	void BuildWalls( const Grid &grid )
+	{
+		Triangles &walls = batches[Material("grid0.png")];
+		Triangles &black = batches[Material("grid0b.png")];
+		for ( int x = 0; x < size.x; ++x )
+			for ( int y = 0; y < size.y; ++y )
+				for ( int z = 0; z < size.z; ++z )
+				{
+					Cell p(x,y,z);
+					if ( grid.Solid(p) )
+						continue;
+					for ( int face = 0; face < 6; ++face )
+					{
+						Cell step = Grid::Normal(face);
+						if ( !grid.Solid(p+step) )
+							continue;
+						Vector normal = -Point(step);
+						Vector center = Point(p) + Vector(0.5f,0.5f,0.5f) - normal*0.5f;
+						if ( DotProduct(camera.eye-center,normal) <= 0 )
+							continue;
+						Vector u = Point(Grid::Normal((face+1)%3))*0.5f;
+						Vector v = Point(Grid::Normal((face+2)%3))*0.5f;
+						hits.push_back( {p,face,-1,center-u-v,center+u-v,center+u+v} );
+						hits.push_back( {p,face,-1,center-u-v,center+u+v,center-u+v} );
+						bool marked = p == highlight && face == highlightedFace;
+						bool white = grid.At(face < 3 ? p : p+step).portal[face%3];
+						int shade = (white ? 198 : 117) + int(22*normal.z + 12*normal.x);
+						Color tile = marked ? Color(102,206,244) : Color(shade,shade+5,shade+10);
+						Quad(white || marked ? walls : black,center,u,v,normal,tile);
+						if ( marked )
+							Quad(glow,center,u,v,normal,Color(56,162,255));
+					}
+				}
+	}
+
+	void BuildItem( const Item &item, const Definition &def, int index, bool selected )
+	{
+		auto enabled = item.properties.find("Enabled");
+		if ( def.subtypes.empty() || (enabled != item.properties.end() && enabled->second == "0") )
+			return;
+		auto subtype = item.properties.find(def.subTypeProperty);
+		size_t n = subtype != item.properties.end() && subtype->second.size() == 1 ?
+		           size_t(subtype->second[0]-'0') : 0;
+		const SubType &sub = def.subtypes[n < def.subtypes.size() ? n : 0];
+		if ( sub.models.empty() )
+			return;
+		const Model &model = sub.models.front();
+		const Mesh &mesh = ModelMesh(model.mesh);
+		if ( mesh.vertices.empty() )
+			return;
+		Triangles &batch = batches[Material(model.texture)];
+		matrix3x4_t transform;
+		AngleMatrix( QAngle(item.angles.x,item.angles.y,item.angles.z), Origin(item), transform );
+		Vector down;
+		VectorRotate(Vector(0,0,-1),transform,down);
+		int face = 0;
+		for ( int f = 1; f < 6; ++f )
+			if ( DotProduct(down,Point(Grid::Normal(f))) > DotProduct(down,Point(Grid::Normal(face))) )
+				face = f;
+		for ( size_t i = 0; i < mesh.vertices.size(); i += 3 )
+		{
+			Vector normal;
+			VectorRotate( mesh.vertices[i].normal, transform, normal.Base() );
+			float light = MAX( 0.0f, DotProduct(normal, Vector(-0.4f,-0.5f,0.76f)) );
+			int shade = 160 + int(94*light);
+			for ( size_t j = i; j < i+3; ++j )
+			{
+				const Vertex &v = mesh.vertices[j];
+				Vector pos;
+				VectorTransform(v.position,transform,pos.Base());
+				DrawVertex vertex = { pos, normal, v.uv[0], 1-v.uv[1], Color(shade,shade,shade) };
+				batch.push_back(vertex);
+				if ( selected )
+				{
+					vertex.color = Color(58,180,255);
+					glow.push_back(vertex);
+				}
+			}
+			size_t end = batch.size();
+			hits.push_back( {item.pos,face,index,batch[end-3].point,batch[end-2].point,batch[end-1].point} );
+		}
+	}
+
+	void BuildLinks( const Chamber &chamber, int selected )
+	{
+		Triangles &lines = batches[Material("")];
+		for ( const Connection &link : chamber.connections )
+		{
+			if ( size_t(link.sender) >= chamber.items.size() || size_t(link.receiver) >= chamber.items.size() )
+				continue;
+			bool active = link.sender == selected || link.receiver == selected;
+			if ( !active && link.type != "CONNECTION_STANDARD" && link.type != "CONNECTION_TBEAM_POLARITY" )
+				continue;
+			Vector from = Origin(chamber.items[link.sender]);
+			Vector to = Origin(chamber.items[link.receiver]);
+			Vector axis = to-from;
+			float length = axis.Length();
+			if ( !(length > 0.001f && length < 64) )
+				continue;
+			Vector width = CrossProduct(axis,camera.forward);
+			VectorNormalize(width);
+			width *= active ? 0.029f : 0.018f;
+			int steps = 1 + int(length*5);
+			Vector step = axis / float(steps);
+			Color color = active ? Color(255,176,35) : Color(65,194,249);
+			for ( int i = 0; i < steps; ++i )
+				Quad(lines,from+step*(i+0.5f),step*0.31f,width,-camera.forward,color);
+		}
+	}
+
+	void DrawScene( IMatRenderContext *ctx )
+	{
+		for ( const auto &batch : batches )
+			Draw(ctx,batch.first,batch.second);
+	}
+};
+
+void Viewport::Init( IFileSystem *fs, IMaterialSystem *materials, vgui::ISurface *surface )
+{
+	Shutdown();
+	if ( fs && materials && surface )
+	{
+		scene = new Scene;
+		scene->fs = fs;
+		scene->materials = materials;
+		scene->surface = surface;
+	}
+}
+
+void Viewport::Shutdown()
+{
+	if ( scene )
+	{
+		for ( auto &entry : scene->materialsByName )
+			entry.second.Release();
+		delete scene;
+		scene = nullptr;
+	}
+}
+
+void Viewport::Orbit( int dx, int dy )
+{
+	if ( scene )
+	{
+		scene->yaw = fmodf(scene->yaw - dx*0.4f,360);
+		scene->pitch = clamp(scene->pitch + dy*0.4f, -89.0f,89.0f);
+	}
+}
+
+void Viewport::Zoom( int delta )
+{
+	if ( scene )
+		scene->zoom = clamp(scene->zoom * powf(1.12f,float(delta)), 0.4f, 4.0f);
+}
+
+void Viewport::Highlight( Cell p, int face )
+{
+	if ( scene )
+	{
+		scene->highlight = p;
+		scene->highlightedFace = face;
+	}
+}
+
+bool Viewport::Pick( int x, int y, Cell &cell, int &face, int &item )
+{
+	if ( !scene || scene->hits.empty() )
+		return false;
+	Vector direction = scene->camera.Ray(x,y);
+	float nearest = 512;
+	const Hit *best = nullptr;
+	for ( const Hit &hit : scene->hits )
+		if ( hit.Intersect(scene->camera.eye,direction,nearest) )
+			best = &hit;
+	if ( !best )
+		return false;
+	cell = best->cell;
+	face = best->face;
+	item = best->item;
+	return true;
+}
+
+bool Viewport::Shadow( FlashlightState_t &state )
+{
+	if ( !scene || scene->size.x == 0 )
+		return false;
+	state.m_pSpotlightTexture = scene->materials->FindTexture("white", TEXTURE_GROUP_OTHER, false);
+	if ( IsErrorTexture(state.m_pSpotlightTexture) )
+		return false;
+	Vector center = Point(scene->size)*0.5f;
+	float distance = center.Length()*2.5f;
+	QAngle orientation(64,43,0);
+	Vector forward;
+	AngleVectors(orientation,&forward);
+	state.m_vecLightOrigin = center-forward*distance;
+	AngleQuaternion(orientation,state.m_quatOrientation);
+	state.m_NearZ = distance*0.3f;
+	state.m_FarZ = state.m_FarZAtten = distance*1.6f;
+	state.m_fHorizontalFOVDegrees = state.m_fVerticalFOVDegrees = 55;
+	state.m_fLinearAtten = state.m_fQuadraticAtten = 0;
+	state.m_fConstantAtten = 1;
+	state.m_Color[0] = state.m_Color[1] = state.m_Color[2] = 0.24f;
+	state.m_Color[3] = 0;
+	state.m_nSpotlightTextureFrame = 0;
+	state.m_bEnableShadows = true;
+	state.m_nShadowQuality = 1;
+	return true;
+}
+
+void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selected,
+                       FlashlightState_t *light, CTextureReference *depth,
+                       CTextureReference *color, VMatrix *worldToShadow )
+{
+	if ( !scene )
+		return;
+	Camera &camera = scene->camera;
+	scene->surface->GetScreenSize(camera.width,camera.height);
+	if ( camera.width <= 0 || camera.height <= 0 )
+		return;
+	scene->size = chamber.grid.Size();
+	camera.Fit(scene->size,scene->yaw,scene->pitch,scene->zoom);
+	for ( auto &batch : scene->batches )
+		batch.second.clear();
+	scene->hits.clear();
+	scene->glow.clear();
+	scene->BuildWalls(chamber.grid);
+	for ( size_t i = 0; i < chamber.items.size(); ++i )
+	{
+		const Item &item = chamber.items[i];
+		auto found = catalog.find(item.type);
+		if ( found != catalog.end() )
+			scene->BuildItem(item,found->second,int(i),int(i)==selected);
+	}
+	scene->BuildLinks(chamber,selected);
+
+	CMatRenderContextPtr ctx(scene->materials);
+	RenderScope scope(ctx);
+	bool shadows = light && depth && color && worldToShadow && depth->IsValid() && color->IsValid();
+	if ( shadows )
+	{
+		// ClientShadowMgr supplies world-to-texture. Undo the UV remap to
+		// rasterize identical clip-space positions into its depth buffer.
+		VMatrix clip(2,0,0,-1, 0,-2,0,1, 0,0,1,0, 0,0,0,1);
+		ctx->PushRenderTargetAndViewport(*color,*depth,0,0,(*depth)->GetActualWidth(),(*depth)->GetActualHeight());
+		ctx->ClearBuffers(false,true,false);
+		ctx->MatrixMode(MATERIAL_PROJECTION);
+		ctx->LoadMatrix(clip * *worldToShadow);
+		ctx->MatrixMode(MATERIAL_MODEL);
+		scene->DrawScene(ctx);
+		ctx->PopRenderTargetAndViewport();
+	}
+	scope.SetCamera(camera);
+	ctx->ClearColor4ub(26,35,44,255);
+	ctx->ClearBuffers(true,true,true);
+	scene->DrawScene(ctx);
+	if ( shadows )
+	{
+		ctx->SetFlashlightMode(true);
+		ctx->SetFlashlightStateEx(*light,*worldToShadow,*depth);
+		scene->DrawScene(ctx);
+		ctx->SetFlashlightMode(false);
+	}
+}
+
+void Viewport::Glow()
+{
+	if ( !scene || scene->glow.empty() )
+		return;
+	// The client owns the stencil mask, blur and composite operations.
+	CMatRenderContextPtr ctx(scene->materials);
+	RenderScope scope(ctx);
+	scope.SetCamera(scene->camera);
+	Draw(ctx,scene->Material(""),scene->glow);
+}
+}

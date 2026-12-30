@@ -6,7 +6,7 @@
 
 #include "cbase.h"
 
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 
 #include "vplaytestdemosdialog.h"
 #include "vfooterpanel.h"

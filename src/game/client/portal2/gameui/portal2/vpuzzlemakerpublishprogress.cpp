@@ -3,7 +3,7 @@
 // Purpose: 
 //
 //=======================================================================================//
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 
 #include "vpuzzlemakerpublishprogress.h"
 #include "vgui_controls/imagepanel.h"

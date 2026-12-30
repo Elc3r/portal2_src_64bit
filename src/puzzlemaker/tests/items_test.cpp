@@ -1,4 +1,5 @@
 #include "../datamodel.h"
+#include "../vmf.h"
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -42,6 +43,19 @@ int main( int argc, char **argv )
 	CHECK( catalog.at("ITEM_LASER_CATCHER_CENTER").faces.size() == 4 );
 	CHECK( catalog.at("ITEM_CUBE").subtypes.size() == 5 );
 	CHECK( !catalog.at("ITEM_OBSERVATION_ROOM").copyable );
+
+	for ( Cell angles : { Cell(), Cell(0,180,180), Cell(-90,0,0), Cell(-90,90,0), Cell(-90,-90,0), Cell(-90,180,0) } )
+	{
+		Item item = Make("ITEM_LIGHT_PANEL",{},angles);
+		const Basis start(angles);
+		for ( int turn = 0; turn < 4; ++turn )
+		{
+			const Basis previous(item.angles);
+			CHECK( RotateOnSurface(item) );
+			CHECK( Basis(item.angles).z == start.z && Basis(item.angles).x == previous.y );
+		}
+		CHECK( Basis(item.angles).x == start.x );
+	}
 
 	Chamber c;
 	c.Initialize();
@@ -120,6 +134,12 @@ int main( int argc, char **argv )
 				item.angles = Cell(-90,-90,0);
 			}
 			CHECK( fresh.Place(catalog,item) && fresh.Valid(catalog) );
+			std::string vmf;
+			if ( !ExportVMF(fresh,catalog,false,false,vmf) )
+			{
+				std::fprintf(stderr,"Export failed for %s subtype %zu\n",def.type.c_str(),i);
+				return 1;
+			}
 			CHECK( fresh.Remove(3) && fresh.items.size() == 3 && fresh.connections.empty() );
 		}
 	}

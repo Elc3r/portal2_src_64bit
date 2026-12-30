@@ -547,7 +547,7 @@ FSReturnCode_t LoadGameInfoFile(
 		pMainFile = ReadKeyValuesFile( gameinfoFilename );
 	}
 #endif
-	if ( IsX360() && !pMainFile )
+	if ( ( IsX360() || IsLinux() ) && !pMainFile )
 	{
 		// try again
 		Q_strncpy( gameinfoFilename, pDirectoryName, sizeof( gameinfoFilename ) );
@@ -997,7 +997,7 @@ static FSReturnCode_t TryLocateGameInfoFile( char *pOutDir, int outDirLen, bool 
 		{
 			return FS_OK;
 		}
-		if ( IsX360() && DoesFileExistIn( pOutDir, GAMEINFO_FILENAME_ALTERNATE ) ) 
+		if ( ( IsX360() || IsLinux() ) && DoesFileExistIn( pOutDir, GAMEINFO_FILENAME_ALTERNATE ) )
 		{
 			return FS_OK;
 		}
@@ -1019,7 +1019,7 @@ static FSReturnCode_t TryLocateGameInfoFile( char *pOutDir, int outDirLen, bool 
 			{
 				return FS_OK;
 			}
-			if ( IsX360() && DoesFileExistIn( pOutDir, GAMEINFO_FILENAME_ALTERNATE ) )
+			if ( ( IsX360() || IsLinux() ) && DoesFileExistIn( pOutDir, GAMEINFO_FILENAME_ALTERNATE ) )
 			{
 				return FS_OK;
 			}
@@ -1040,7 +1040,7 @@ FSReturnCode_t LocateGameInfoFile( const CFSSteamSetupInfo &fsInfo, char *pOutDi
 			return SetupFileSystemError( false, FS_MISSING_GAMEINFO_FILE, "bOnlyUseDirectoryName=1 and pDirectoryName=NULL." );
 
 		bool bExists = DoesFileExistIn( fsInfo.m_pDirectoryName, GAMEINFO_FILENAME );
-		if ( IsX360() && !bExists )
+		if ( ( IsX360() || IsLinux() ) && !bExists )
 		{
 			bExists = DoesFileExistIn( fsInfo.m_pDirectoryName, GAMEINFO_FILENAME_ALTERNATE );
 		}
@@ -1057,7 +1057,7 @@ FSReturnCode_t LocateGameInfoFile( const CFSSteamSetupInfo &fsInfo, char *pOutDi
 					Q_strncpy( pOutDir, basePath, outDirLen );
 					return FS_OK;
 				}
-				if ( IsX360() && DoesFileExistIn( basePath, GAMEINFO_FILENAME_ALTERNATE ) )
+				if ( ( IsX360() || IsLinux() ) && DoesFileExistIn( basePath, GAMEINFO_FILENAME_ALTERNATE ) )
 				{
 					Q_strncpy( pOutDir, basePath, outDirLen );
 					return FS_OK;
@@ -1081,7 +1081,7 @@ FSReturnCode_t LocateGameInfoFile( const CFSSteamSetupInfo &fsInfo, char *pOutDi
 			Q_MakeAbsolutePath( pOutDir, outDirLen, pProject );
 			return FS_OK;
 		}
-		if ( IsX360() && DoesFileExistIn( pProject, GAMEINFO_FILENAME_ALTERNATE ) )	
+		if ( ( IsX360() || IsLinux() ) && DoesFileExistIn( pProject, GAMEINFO_FILENAME_ALTERNATE ) )
 		{
 			Q_MakeAbsolutePath( pOutDir, outDirLen, pProject );
 			return FS_OK;

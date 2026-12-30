@@ -1021,7 +1021,7 @@ void InGameMainMenu::OnCommand( const char *command )
 		pConfirmation->SetUsageData( data );
 	}
 #endif
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 	else if ( !V_stricmp( command, "SwitchToGameView" ) )
 	{
 		engine->ExecuteClientCmd( "gameui_hide" );

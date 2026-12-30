@@ -3,7 +3,7 @@
 // Purpose: 
 //
 //=======================================================================================//
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 
 #include "cbase.h"
 
@@ -371,7 +371,7 @@ void PuzzleMakerScreenshotCallback( const char *pszScreenshotName )
 
 void CPuzzleMakerSaveDialog::SetScreenshotName( const char *pszScreenshotName )
 {
-	V_strncpy( m_szScreenshotName, pszScreenshotName, V_strlen( pszScreenshotName ) + 1 );
+	V_strncpy( m_szScreenshotName, pszScreenshotName, sizeof( m_szScreenshotName ) );
 
 	//Load the screenshot into the image panel
 	if ( V_strlen( m_szScreenshotName ) > 0 )

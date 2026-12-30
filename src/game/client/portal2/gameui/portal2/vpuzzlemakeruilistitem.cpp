@@ -5,6 +5,7 @@
 //=======================================================================================//
 
 #include "cbase.h"
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 #include "vpuzzlemakeruilistitem.h"
 #include "vfooterpanel.h"
 #include "vhybridbutton.h"
@@ -23,7 +24,6 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
-#if defined( PORTAL2_PUZZLEMAKER )
 
 using namespace vgui;
 using namespace BaseModUI;

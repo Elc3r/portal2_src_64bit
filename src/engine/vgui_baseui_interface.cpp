@@ -350,12 +350,14 @@ public:
 	{
 		SetMouseInputEnabled( true );
 		SetKeyBoardInputEnabled( true );
+#if !defined( NO_STEAM )
 		if ( SteamClient() )
 		{
 			SteamAPI_InitSafe();
 			s_SteamAPIContext.Init();
 			steamapicontext = &s_SteamAPIContext;
 		}
+#endif
 	}
 
 	void OnChildAdded( VPANEL child )

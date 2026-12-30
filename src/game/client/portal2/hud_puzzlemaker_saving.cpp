@@ -4,7 +4,7 @@
 
 #include "cbase.h"
 
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 
 #include "hudelement.h"
 #include "iclientmode.h"

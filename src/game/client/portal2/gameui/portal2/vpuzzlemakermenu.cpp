@@ -15,6 +15,7 @@
 #include "igameuifuncs.h"
 #include "gameui_util.h"
 #include "vgui/isurface.h"
+#include "vgui/ilocalize.h"
 #include "vgenericconfirmation.h"
 #include "vpuzzlemakerbetatests.h"
 #include "transitionpanel.h"
@@ -125,7 +126,7 @@ void CPuzzleMakerMenu::ApplySchemeSettings( vgui::IScheme *pScheme )
 
 #if !defined( NO_STEAM )
 	Label *pLblPlayerName = static_cast< vgui::Label *>( FindChildByName( "LblBadgePlayerName" ) );
-	if ( pLblPlayerName && steamapicontext->SteamFriends() )
+	if ( pLblPlayerName && steamapicontext && steamapicontext->SteamFriends() )
 	{
 		pLblPlayerName->SetText( steamapicontext->SteamFriends()->GetPersonaName() );
 	}
@@ -161,7 +162,7 @@ void CPuzzleMakerMenu::Activate()
 	// Reset our avatar if we're returning to this dialog, because who knows what's happened in the meantime
 	if ( m_pAvatar && m_nSteamID )
 	{
-		m_pEmployeeImage->SetVisible( false );
+		if ( m_pEmployeeImage ) m_pEmployeeImage->SetVisible( false );
 		BaseModUI::CUIGameData::Get()->AccessAvatarImage( m_nSteamID, BaseModUI::CUIGameData::kAvatarImageRelease, CGameUiAvatarImage::LARGE );
 		m_pAvatar = NULL;
 		m_flRetryAvatarTime = gpGlobals->curtime + 0.1f;

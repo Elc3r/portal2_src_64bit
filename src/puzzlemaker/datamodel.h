@@ -144,6 +144,7 @@ struct Item
 	bool deletable = true;
 	Fields properties;
 };
+bool RotateOnSurface( Item &item );
 struct Connection
 {
 	int32_t sender, receiver;

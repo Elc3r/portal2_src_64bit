@@ -45,7 +45,7 @@ public:
 
 	virtual void PostInit( void )
 	{
-		// Provide global interface pointers to the PuzzleMaker DLL (this is ignored if we're statically linked)
+		// Bind the client interfaces before creating the editor frame.
 		g_pPuzzleMaker->Connect(	g_pFullFileSystem, engine, materials, gpGlobals, g_pMDLCache, modelinfo, modelrender,
 									g_pStudioRender, g_pVGuiSurface, g_pVGuiInput, g_pVGuiLocalize, g_pProcessUtils, g_pCVar, gameeventmanager );
 
@@ -273,6 +273,19 @@ CON_COMMAND_F( puzzlemaker_export, "puzzlemaker_export <name>  -  export the cur
 	if ( args.ArgC() == 2 && g_pPuzzleMaker->GetActive() )
 		g_pPuzzleMaker->ExportPuzzle_Dev( args.Arg(1) );
 }
+
+#if defined( NO_STEAM )
+// The Workshop dialogs normally register these actions.
+CON_COMMAND_F( puzzlemaker_compile_and_preview, "Build and play the current chamber", FCVAR_CLIENTDLL )
+{
+	if ( g_pPuzzleMaker->GetActive() ) g_pPuzzleMaker->CompilePuzzle();
+}
+
+CON_COMMAND_F( puzzlemaker_save_chamber, "Save the current chamber locally", FCVAR_CLIENTDLL )
+{
+	if ( g_pPuzzleMaker->GetActive() ) g_pPuzzleMaker->SavePuzzle(false);
+}
+#endif
 
 // Expose the shadows toggle because it affects perf and is useful for machine config
 ConVar puzzlemaker_shadows( "puzzlemaker_shadows", "0", FCVAR_ARCHIVE, "Enable shadows in the Portal 2 Puzzle Maker" );

@@ -19,17 +19,14 @@ $Configuration
 		$PreprocessorDefinitions		"$BASE;USE_CEG"								[ $WIN32 && !$NO_CEG ]		
 		$ForceIncludes					"tier0\platform.h"							[ $WIN32 || $WIN64 || $POSIX  ]
 
-		// The PuzzleMaker is loaded as a DLL during development (on WIN32), but for public builds it is linked as a static LIB:
-		// Always link as a static library in this branch
-		// $PreprocessorDefinitions		"$BASE;PUZZLEMAKER_DLL_IMPORT"				[ $WIN32 ]
 		// Keep Workshop browsing and play independent of PORTAL2_PUZZLEMAKER.
-		// The editor library is unavailable on 64-bit macOS, but Steamworks is available.
 		$PreprocessorDefinitions		"$BASE;PORTAL2_WORKSHOP"						[ ($WIN32 || $WIN64 || $OSXALL || $LINUX) && !$NO_STEAM ]
-		$PreprocessorDefinitions		"$BASE;PORTAL2_PUZZLEMAKER"					[ ($WIN32 || $OSXALL || $LINUX) && !$OSX64 && !$LINUX64 ]
+		$PreprocessorDefinitions		"$BASE;PORTAL2_PUZZLEMAKER"					[ $WIN32 || $WIN64 || $OSXALL || $LINUX ]
 	}
 
 	$Linker
 	{
+		$SystemLibraries "$BASE;z" [ ($OSX64 || $LINUX64) && $NO_STEAM ]
 		$AdditionalDependencies			"$BASE Imm32.lib" [$WIN32||$WIN64]
 		$AdditionalDependencies			"$BASE libspurs_stub.a libspurs_jq_stub.a libsysutil_stub.a libsysutil_game_stub.a libnetctl_stub.a"						[$PS3]
 		$AdditionalDependencies			"$BASE $LIBCOMMON\ceglib.lib"				[ $WIN32 && !$NO_CEG ]
@@ -808,8 +805,7 @@ $Project "Client (Portal 2)"
 		$Lib	"$LIBCOMMON\blobulator"
 		$Lib	"$LIBCOMMON\fileextd"				[ $WIN32 && !$NO_CEG ]
 
-		// The PuzzleMaker is loaded as a DLL during development (on WIN32), but for public builds it is linked as a static LIB:
-		// $Lib	"$LIBCOMMON\puzzlemaker_dll"		[  $WIN32 ]
-		$Lib	"$LIBCOMMON\puzzlemaker_lib"		[ ($WIN32 || $OSXALL || $LINUX) && !$OSX64 && !$LINUX64 ]
+		$Lib	"$LIBPUBLIC\png" [ ($OSX64 || $LINUX64) && $NO_STEAM ]
+		$Lib	"$LIBCOMMON\puzzlemaker_lib"		[ $WIN32 || $WIN64 || $OSXALL || $LINUX ]
 	}
 }

@@ -4,7 +4,7 @@
 //
 //=======================================================================================//
 
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 
 #include "vplaytestuploadwait.h"
 #include "vfooterpanel.h"

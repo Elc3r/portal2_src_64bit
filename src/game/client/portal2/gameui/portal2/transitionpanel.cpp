@@ -238,7 +238,7 @@ void CBaseModTransitionPanel::TouchTile( int nTile, WINDOW_TYPE wt, bool bForce 
 		bool bPreventTransition =	( m_Tiles[nTile].m_nPreviousWindow == WT_NONE )
 									&& !( m_bForwardHint && m_PreviousWindowTypeHint == WT_ATTRACTSCREEN );
 
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 		// FIXME: Hack for weird menu glitch leaving the editor in certain cases
 		bPreventTransition = bPreventTransition && ( m_PreviousWindowTypeHint != WT_EDITORMAINMENU );
 #endif

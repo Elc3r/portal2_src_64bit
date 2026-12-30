@@ -1,4 +1,58 @@
 #include "assets.h"
+#if defined(_WIN32)
+// The Win64 client does not link the POSIX libpng target.
+#include <windows.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <utility>
+#pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "ole32.lib")
+
+namespace peti
+{
+namespace
+{
+bool DecodePNG( const uint8_t *data, size_t size, Image &image )
+{
+	using Microsoft::WRL::ComPtr;
+	ComPtr<IWICImagingFactory> factory;
+	ComPtr<IWICStream> stream;
+	ComPtr<IWICBitmapDecoder> decoder;
+	ComPtr<IWICBitmapFrameDecode> frame;
+	ComPtr<IWICFormatConverter> converter;
+	GUID format;
+	UINT width, height;
+	if ( FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))) ||
+	     FAILED(factory->CreateStream(&stream)) ||
+	     FAILED(stream->InitializeFromMemory(const_cast<BYTE *>(data),DWORD(size))) ||
+	     FAILED(factory->CreateDecoderFromStream(stream.Get(),nullptr,WICDecodeMetadataCacheOnDemand,&decoder)) ||
+	     FAILED(decoder->GetContainerFormat(&format)) || format != GUID_ContainerFormatPng ||
+	     FAILED(decoder->GetFrame(0,&frame)) || FAILED(frame->GetSize(&width,&height)) ||
+	     !width || !height || width > 4096 || height > 4096 ||
+	     FAILED(factory->CreateFormatConverter(&converter)) ||
+	     FAILED(converter->Initialize(frame.Get(),GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,
+	                                  nullptr,0,WICBitmapPaletteTypeCustom)) )
+		return false;
+	image.width = width;
+	image.height = height;
+	image.rgba.resize(size_t(width)*height*4);
+	return SUCCEEDED(converter->CopyPixels(nullptr,width*4,UINT(image.rgba.size()),image.rgba.data()));
+}
+}
+
+bool LoadPNG( const uint8_t *data, size_t size, Image &out )
+{
+	if ( !data || size < 8 || size > UINT32_MAX ) return false;
+	HRESULT init = CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+	if ( FAILED(init) && init != RPC_E_CHANGED_MODE ) return false;
+	Image image;
+	bool ok = DecodePNG(data,size,image);
+	if ( SUCCEEDED(init) ) CoUninitialize();
+	if ( ok ) out = std::move(image);
+	return ok;
+}
+}
+#else
 #include "libpng/png.h"
 #include <cstring>
 #include <utility>
@@ -77,3 +131,4 @@ bool LoadPNG( const uint8_t *data, size_t size, Image &out )
 	return ok;
 }
 }
+#endif

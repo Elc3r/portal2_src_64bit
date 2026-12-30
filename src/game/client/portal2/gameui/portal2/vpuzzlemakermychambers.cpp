@@ -6,7 +6,7 @@
 
 #include "cbase.h"
 
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 
 #include "tier0/threadtools.h"
 #include "tier1/utlqueue.h"
@@ -491,7 +491,7 @@ void CPuzzleMakerMyChambers::PopulateChamberListFromDisk( bool bForceUpdate /*= 
 	pLastSeparator += 1;
 
 	//Store the steam ID
-	V_strncpy( m_szSteamID, pLastSeparator, V_strlen( pLastSeparator ) + 1 );
+	V_strncpy( m_szSteamID, pLastSeparator, sizeof( m_szSteamID ) );
 
 	char szPuzzlePath[MAX_PATH];
 	char szMapPath[MAX_PATH];
@@ -557,7 +557,7 @@ void CPuzzleMakerMyChambers::PopulateChamberListFromDisk( bool bForceUpdate /*= 
 			int nIndex = m_SavedChambers.AddToTail( pNewPuzzle );
 
 			// Store steam ID
-			pNewPuzzle->m_publishInfo.m_strSteamIDPath = m_szSteamID + CORRECT_PATH_SEPARATOR;
+			pNewPuzzle->m_publishInfo.m_strSteamIDPath = m_szSteamID;
 
 			//The file name of the puzzle
 			pNewPuzzle->m_publishInfo.m_strPuzzleFileName = szFullFileName;

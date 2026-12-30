@@ -1,0 +1,31 @@
+$Macro SRCDIR ".."
+$Macro OUTLIBDIR "$SRCDIR\lib\common$PLATSUBDIR"
+$Macro OUTLIBDIR "$SRCDIR\lib\common" [$WIN64]
+$Include "$SRCDIR\vpc_scripts\source_lib_base.vpc"
+
+$Configuration
+{
+	$Compiler
+	{
+		$ForceIncludes "tier0\platform.h"
+		$PreprocessorDefinitions "$BASE;PORTAL2;PORTAL2_PUZZLEMAKER;VERSION_SAFE_STEAM_API_INTERFACES"
+	}
+}
+
+$Project "puzzlemaker_lib"
+{
+	$Folder "Source Files"
+	{
+		$File "datamodel.cpp"
+		$File "editoritemfactory.cpp"
+		$File "editoritembase.cpp"
+		$File "vmf.cpp"
+		$File "viewport.cpp"
+		$File "save_versioning.cpp"
+		$File "reader3ds.cpp"
+		$File "puzzletexture.cpp"
+		$File "puzzlemaker_internal.cpp"
+		$File "compiler.cpp"
+		$File "editoruimanager.cpp"
+	}
+}

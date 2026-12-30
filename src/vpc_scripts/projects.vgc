@@ -1033,7 +1033,7 @@ $Project "puzzlemaker"
 
 $Project "puzzlemaker_lib"
 {
-	"puzzlemaker/puzzlemaker_lib.vpc" [ $OSXALL || $LINUX || $WIN32 ]
+	"puzzlemaker/puzzlemaker_lib.vpc" [ $OSXALL || $LINUX || $WIN32 || $WIN64 ]
 }
 
 $Project "puzzlemaker_dll"

@@ -155,7 +155,6 @@
 extern void ProcessPortalTeleportations( void );
 #if defined( PORTAL2_PUZZLEMAKER )
 #include "puzzlemaker/puzzlemaker.h"
-#include "playtest_cloud_mgr.h"
 #endif // PORTAL2_PUZZLEMAKER
 #endif
 

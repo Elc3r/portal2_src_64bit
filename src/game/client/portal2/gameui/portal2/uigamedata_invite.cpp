@@ -22,7 +22,7 @@
 #include "steam/steam_api.h"
 #endif
 
-#if defined (PORTAL2_PUZZLEMAKER)
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 #include "puzzlemaker/puzzlemaker.h"
 #include "vpuzzlemakerexitconfirmation.h"
 #include "vpuzzlemakersavedialog.h"
@@ -114,7 +114,7 @@ void CUIGameData::RunFrame_Invite()
 			static_cast<GenericConfirmation*>( CBaseModPanel::GetSingleton().GetWindow( WT_GENERICCONFIRMATION ) );
 		bInviteAbandoned &= !confirmation || confirmation->GetUsageId() != s_nInviteApprovalConf;
 
-#if defined (PORTAL2_PUZZLEMAKER)
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 		CPuzzleMakerExitConfirmation* pSaveConfirmation = 
 			static_cast<CPuzzleMakerExitConfirmation*>( CBaseModPanel::GetSingleton().GetWindow( WT_PUZZLEMAKEREXITCONRFIRMATION ) );
 		bInviteAbandoned &= !pSaveConfirmation;
@@ -243,7 +243,7 @@ static void Invite_Approved()
 
 static void Invite_Approved_Do_Save_Check()
 {
-#if defined ( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 	if( g_pPuzzleMaker->GetActive() )
 	{
 		// Check if we're clear to exit.  If not, this function will open up the prompt for
@@ -291,7 +291,7 @@ void CUIGameData::Invite_Confirm()
 	GenericConfirmation::Data_t data;
 	data.pWindowTitle = "#L4D360UI_LeaveInviteConf";
 	data.pMessageText = 
-#if defined (PORTAL2_PUZZLEMAKER)
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 	g_pPuzzleMaker->GetActive() ? "#PORTAL2_LeavePuzzleInviteConfTxt" : 
 #endif
 	"#L4D360UI_LeaveInviteConfTxt";

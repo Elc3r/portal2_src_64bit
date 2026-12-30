@@ -564,7 +564,7 @@ protected:
 		m_hSmallTextFont = pScheme->GetFont( IsGameConsole() ? "FriendsListSmall" : "FriendsListStatusLine", true );
 		m_hButtonFont = pScheme->GetFont( pScheme->GetResourceString( "FooterPanel.TextFont" ), true );
 
-#ifdef PORTAL2_PUZZLEMAKER
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 		if ( BASEMODPANEL_SINGLETON.ForceUseAlternateTileSet() )
 		{
 			m_TextColor = GetSchemeColor( "HybridButton.TextColorAlt", pScheme );
@@ -852,7 +852,7 @@ static void LeaveLobbyImpl()
 {
 	g_pMatchFramework->CloseSession();
 
-#ifdef PORTAL2_PUZZLEMAKER
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 	if ( BASEMODPANEL_SINGLETON.IsCommunityCoop() )
 	{
 		BASEMODPANEL_SINGLETON.MoveToCommunityMapQueue();
@@ -1434,7 +1434,7 @@ void PvpLobby::LeaveLobby()
 
 	data.pWindowTitle = "#L4D360UI_LeaveLobbyConf";
 
-#ifdef PORTAL2_PUZZLEMAKER
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 	if ( BASEMODPANEL_SINGLETON.IsCommunityCoop() )
 	{
 		data.pWindowTitle = "#PORTAL2_CommunityCoop_LeaveLobbyConf";
@@ -2040,7 +2040,7 @@ bool PvpLobby::AddFriendFromDetails( const void *pfi )
 	}
 #endif
 
-#if defined (PORTAL2_PUZZLEMAKER)
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 	// Community maps dont exist on PS3!  Don't allow PSN friends to be invited
 	if( CSteamID( fi.mFriendXUID ).BConsoleUserAccount() && BASEMODPANEL_SINGLETON.IsCommunityCoop() )
 		return false;

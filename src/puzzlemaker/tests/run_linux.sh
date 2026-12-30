@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Run after build_portal2_linux.py. Link against the actual VPC archive.
+set -euo pipefail
+ulimit -c 0
+cd "$(dirname "$0")/.."
+mkdir -p "$HOME/puzzlemaker_bins"
+export TMPDIR
+TMPDIR=$(mktemp -d "$HOME/puzzlemaker_bins/tests.XXXXXXXX")
+trap 'rm -rf "$TMPDIR"' EXIT
+export LD_LIBRARY_PATH="$PWD/../../game/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+data=../../game/portal2_dlc2
+for test in save items vmf assets shell; do
+    "${CXX:-clang++}" -std=gnu++11 -m64 -msse3 -DGNUC -DCOMPILER_GCC -D_LINUX -DLINUX \
+        -DPOSIX -D_POSIX -DPLATFORM_64BITS -DNO_STEAM -DPORTAL2 -DPORTAL2_PUZZLEMAKER \
+        -DSOURCE1=1 -DVPROF_LEVEL=1 -D_DLL_EXT=.so -fms-extensions -fasm-blocks \
+        -Wno-deprecated-register -Wno-return-type-c-linkage -Wno-invalid-offsetof \
+        -Wno-expansion-to-defined -Wno-ignored-attributes -Wno-write-strings -Wno-c++11-narrowing \
+        -I. -isystem ../common -isystem ../public -isystem ../public/tier0 -isystem ../public/tier1 \
+        -include tier0/platform.h -UNDEBUG "tests/${test}_test.cpp" \
+        -Wl,--start-group ../lib/common/linux64/puzzlemaker_lib.a \
+        ../lib/public/linux64/{tier1,mathlib,interfaces,png}.a -Wl,--end-group \
+        -L../../game/bin -ltier0 -lvstdlib -lpthread -ldl -lz -o "$TMPDIR/$test"
+    echo "Running $test"
+    case "$test" in
+        save) "$TMPDIR/$test" ;;
+        items|vmf) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
+        shell)
+            map="$TMPDIR/chamber.vmf"
+            "$TMPDIR/$test" "$map"
+            (
+                cd ../../game
+                bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$map"
+                bin/vvis_linux -game "$PWD/portal2" "$map"
+                bin/vrad_linux -final -staticproppolys -staticproplighting -textureshadows -hdr -game "$PWD/portal2" "$map"
+                test -s "$TMPDIR/chamber.bsp"
+            ) ;;
+        assets)
+            mapfile -d '' paths < <(find "$data"/{models,materials}/puzzlemaker -type f \( -name '*.3ds' -o -name '*.png' \) -print0)
+            "$TMPDIR/$test" "${paths[@]}" ;;
+    esac
+done

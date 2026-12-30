@@ -7,7 +7,7 @@
 #ifndef __VPUZZLEMAKERSAVEDIALOG_H__
 #define __VPUZZLEMAKERSAVEDIALOG_H__
 
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) && defined( PORTAL2_WORKSHOP )
 
 #include "basemodui.h"
 

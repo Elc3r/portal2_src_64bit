@@ -265,6 +265,26 @@ bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
 }
 }
 
+// Turn around the local attachment normal. Source Euler roll alone
+// tilts an item onto another surface instead.
+bool RotateOnSurface( Item &item )
+{
+	const Basis before(item.angles);
+	for ( int pitch : { 0, -90, 90, 180 } )
+		for ( int yaw : { 0, 90, 180, -90 } )
+			for ( int roll : { 0, 90, 180, -90 } )
+			{
+				const Cell angles(pitch,yaw,roll);
+				const Basis after(angles);
+				if ( after.z == before.z && after.x == before.y )
+				{
+					item.angles = angles;
+					return true;
+				}
+			}
+	return false;
+}
+
 bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 {
 	auto def = catalog.find(item.type);
