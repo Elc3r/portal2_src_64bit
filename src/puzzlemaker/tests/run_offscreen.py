@@ -78,7 +78,13 @@ check(len(re.findall(r'"Y7"\s+"f100011111"', portals)) == 2, "Wall portalability
 check(len(re.findall(r'"Y6"\s+"f100011111"', restored)) == 2, "Undo reverted the portal edit")
 check(f"Loaded ../sdk_content/puzzles/{prefix}_restored.p2c" in console and
       "Unsaved chamber" not in console, "Unclean editor shutdown")
-for name in ("selection", "frame", "shadows", "cube", "wall"):
+platforms = (run / f"{prefix}_platforms.vmf").read_text()
+for expected in ("lift_track_bottom.vmf", "lift_track_top.vmf", "$travel_distance 384",
+                 "$starting_position 0.333333", "$top_level 2", "$start_up 1",
+                 "$animation ramp_30_deg_open", "SetParentAttachmentMaintainOffset"):
+    check(expected in platforms, f"Missing platform value {expected}")
+check(platforms.count("lift_track_middle.vmf") == 2, "Wrong rail length")
+for name in ("selection", "frame", "shadows", "cube", "wall", "platforms"):
     shots = list(run.glob(f"{prefix}_{name}*.jpg"))
     check(len(shots) == 1 and shots[0].read_bytes().startswith(b"\xff\xd8"), f"Missing {name} JPEG")
-print("Editor input, undo/redo, save, load, VMF wiring, disabled dropper, wall editing and screenshots passed")
+print("Editor input, undo/redo, save, load, VMF wiring, disabled dropper, wall editing, platforms and screenshots passed")

@@ -169,7 +169,7 @@ struct Chamber
 	float compileTime = 15.0f;
 	void Initialize();
 	bool Place( const Catalog &catalog, Item item, int moving = -1 );
-	bool Copy( const Catalog &catalog, int index, Cell destination );
+	bool Copy( const Catalog &catalog, int index, Cell destination, const Cell *angles = nullptr );
 	bool Remove( int index );
 	bool Connect( const Catalog &catalog, int sender, int receiver, const std::string &type );
 	bool Disconnect( int sender, int receiver, const std::string &type );

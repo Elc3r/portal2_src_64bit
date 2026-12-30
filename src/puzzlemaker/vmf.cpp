@@ -1,3 +1,6 @@
+#include "itemrailplatform.h"
+#include "itempistonplatform.h"
+#include "itemangledpanel.h"
 #include "vmf.h"
 
 #include <algorithm>
@@ -66,6 +69,7 @@ struct Object
 	const Definition *def = nullptr;
 	const Object *target = nullptr;
 	bool hasDropper = false;
+	Rail rail;
 	string name;
 	Cell origin;
 	Fields values;
@@ -190,7 +194,7 @@ private:
 
 	bool Prepare();
 	bool World();
-	void Brush( Cell low, Cell high, const Sides &sides );
+	void Brush( Cell low, Cell high, const Sides &sides, int panelFace = -1 );
 	Sides Uniform( const string &material );
 	void Lights();
 	void Goo( Cell p );
@@ -249,6 +253,13 @@ bool Exporter::Prepare()
 		obj.values = def.defaults;
 		for ( const auto &p : item.properties )
 			obj.values[p.first] = p.second;
+		if ( type == "ITEM_RAIL_PLATFORM" )
+		{
+			if ( !obj.rail.Read(chamber,int(i)) ) return false;
+			obj.rail.Export(item,obj.values);
+		}
+		if ( type == "ITEM_PISTON_PLATFORM" && !PistonExport(chamber,int(i),obj.values) ) return false;
+		if ( IsAngledPanel(item) && !UpdateAngledPanel(obj.values) ) return false;
 		for ( float f : item.local )
 			if ( !std::isfinite(f) || std::fabs(f) > Grid::MaxSize )
 				return false;
@@ -339,7 +350,7 @@ bool Exporter::Prepare()
 
 // CMapFile::PlaneFromPoints uses (p0-p1) cross (p2-p1). The cyclic
 // permutation of axes keeps the normal pointing away from the solid.
-void Exporter::Brush( Cell low, Cell high, const Sides &sides )
+void Exporter::Brush( Cell low, Cell high, const Sides &sides, int panelFace )
 {
 	++brushCount;
 	if ( (!counting && brushCount > 8192) || low.x >= high.x || low.y >= high.y || low.z >= high.z )
@@ -361,6 +372,15 @@ void Exporter::Brush( Cell low, Cell high, const Sides &sides )
 			base = base + Times(Grid::Normal(axis+3),delta.Axis(axis));
 		Cell a = base + Times(Grid::Normal(u+3),delta.Axis(u));
 		Cell b = base + Times(Grid::Normal(v+3),delta.Axis(v));
+		// The panel top meets its arm with a 2-unit rear bevel. Leave
+		// the exposed square at full size (ELF 0xbbd70).
+		if ( panelFace >= 0 && axis != panelFace%3 )
+		{
+			const int depth = panelFace%3;
+			const int rear = (panelFace < 3 ? low : high).Axis(depth);
+			for ( Cell *p : { &base,&a,&b } )
+				if ( p->Axis(depth) == rear ) *p = *p + Times(Grid::Normal(i),2);
+		}
 		if ( i >= 3 ) std::swap(a,b);
 		Begin("side");
 		Key("id",to_string(sides[i].id ? sides[i].id : ++nextID));
@@ -876,6 +896,25 @@ bool Exporter::ExportItem( const Object &obj )
 	if ( entry || exit )
 		Key(entry ? "replace01" : "replace03",dev ? "$no_player_start 1" : "$no_player_start 0");
 	End();
+	if ( type == "ITEM_PANEL_ANGLED" )
+	{
+		const auto top = BuildAngledPanelBrush(item,obj.name,white);
+		if ( top.side < 0 || top.side >= 6 ) return false;
+		Entity("func_brush",top.name);
+		Key("origin",VectorText(top.origin));
+		for ( const auto &kv : top.properties ) Key(kv.first,kv.second);
+		Sides walls = Uniform(NoDraw);
+		walls[top.side].material = top.material;
+		Brush(top.low,top.high,walls,top.side);
+		End();
+		Entity("logic_auto");
+		Key("origin",VectorText(top.origin));
+		Key("spawnflags","1");
+		Begin("connections");
+		Key("OnMapSpawn",top.onSpawn);
+		End();
+		End();
+	}
 	if ( type == "ITEM_BARRIER_HAZARD" ) return Hazard(obj);
 	if ( type == "ITEM_CATAPULT" )
 	{
@@ -892,9 +931,25 @@ bool Exporter::ExportItem( const Object &obj )
 		if ( entry ) return Elevators(def);
 		if ( !coop ) ExitSigns(obj);
 	}
-	if ( type == "ITEM_TBEAM" || type == "ITEM_RAIL_PLATFORM" )
+	if ( type == "ITEM_RAIL_PLATFORM" )
 	{
-		if ( !InstanceAt(def,type == "ITEM_TBEAM" ? 1 + !white : 6,obj.origin,item.angles,"") )
+		// CItemRailPlatform::Export (ELF 0xe83d0) walks in positive world
+		// order even if the lift starts at the other end of the track.
+		const Rail &rail = obj.rail;
+		const Cell angles = rail.TrackAngles(item);
+		const Cell step = rail.Step(item);
+		const bool reverse = step.x+step.y+step.z < 0;
+		for ( int i = 0; i <= rail.Length(); ++i )
+		{
+			const Cell p = rail.Position(item,reverse ? rail.Length()-i : i);
+			size_t track = !rail.Length() ? 6 : i == 0 ? 1 : i == rail.Length() ? 3 : 2;
+			if ( !InstanceAt(def,track,Times(p,Scale)+def.offset,angles,"") ) return false;
+			End();
+		}
+	}
+	if ( type == "ITEM_TBEAM" )
+	{
+		if ( !InstanceAt(def,1 + !white,obj.origin,item.angles,"") )
 			return false;
 		End();
 	}

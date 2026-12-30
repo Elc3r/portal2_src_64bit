@@ -1,3 +1,5 @@
+#include "itemrailplatform.h"
+#include "itemangledpanel.h"
 #include "puzzlemaker_internal.h"
 #include "assets.h"
 #include "vgui/ilocalize.h"
@@ -36,18 +38,34 @@ static const Option options[] = {
 	{ "ITEM_PROPERTY_PISTON_LIFT_BOTTOM_LEVEL", "Bottom level", 0, 3 },
 	{ "ITEM_PROPERTY_PISTON_LIFT_TOP_LEVEL", "Top level", 1, 4 },
 	{ "ITEM_PROPERTY_PISTON_LIFT_START_UP", "Start raised", 0, 1 },
-	{ "ITEM_PROPERTY_PISTON_ALLOW_AUTO_TRIGGER", "Auto trigger", 0, 1 },
+	{ "ITEM_PROPERTY_ANGLED_PANEL_TYPE", "Angle", 0, 3 },
 	{ "ITEM_PROPERTY_RAIL_OSCILLATE", "Oscillate", 0, 1 },
 	{ "ITEM_PROPERTY_RAIL_START_ACTIVE", "Start active", 0, 1 },
 	{ "ITEM_PROPERTY_PORTALABLE", "Portalable", 0, 1 },
+};
+
+static const Option railOptions[] = {
+	{ nullptr, "Cross axis", 0, 1 },
+	{ nullptr, "Track back", 0, Grid::MaxSize-1 },
+	{ nullptr, "Track ahead", 0, Grid::MaxSize-1 }
 };
 
 static std::vector<const Option *> Options( const Definition &def )
 {
 	std::vector<const Option *> result;
 	for ( const Option &option : options )
+	{
+		if ( def.itemClass == "ItemAngledPanel" && !V_strcmp(option.key,"ITEM_PROPERTY_PORTALABLE") ) continue;
 		if ( def.defaults.count(option.key) ) result.push_back(&option);
+	}
+	if ( def.type == "ITEM_RAIL_PLATFORM" )
+		for ( const auto &option : railOptions ) result.push_back(&option);
 	return result;
+}
+
+static int &RailValue( Rail &rail, const Option &option )
+{
+	return &option == railOptions ? rail.axis : &option == railOptions+1 ? rail.behind : rail.ahead;
 }
 
 static int Value( const Item &item, const Definition &def, const Option &option )
@@ -82,11 +100,15 @@ bool CPuzzleMaker::ClickOption()
 	auto fields = Options(def);
 	if ( index >= fields.size() ) return false;
 	const Option &option = *fields[index];
-	int value = Value(item,def,option) + (x < 24 ? -1 : 1);
+	Rail rail;
+	if ( !option.key && !rail.Read(chamber,selected) ) { Message("Incomplete rail"); return true; }
+	int value = (option.key ? Value(item,def,option) : RailValue(rail,option)) + (x < 24 ? -1 : 1);
 	if ( value > option.last ) value = option.first;
 	if ( value < option.first ) value = option.last;
 	Chamber next = chamber;
-	if ( next.SetProperty(catalog,selected,option.key,std::to_string(value)) )
+	if ( !option.key ) RailValue(rail,option) = value;
+	if ( option.key ? next.SetProperty(catalog,selected,option.key,std::to_string(value)) :
+	                  ResizeRail(next,catalog,selected,rail) )
 	{
 		history.Record(chamber);
 		chamber = std::move(next);
@@ -224,11 +246,15 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 		const Item &item = chamber.items[selected];
 		const Definition &def = catalog.at(item.type);
 		int x = w-optionWidth-8, y = 44;
+		Rail rail;
+		if ( item.type == "ITEM_RAIL_PLATFORM" ) rail.Read(chamber,selected);
 		for ( const Option *option : Options(def) )
 		{
 			bool over = mouseX >= x && mouseX < x+optionWidth && mouseY >= y && mouseY < y+optionHeight;
 			rect(x,y,optionWidth,optionHeight-1,over ? blue : ink);
-			int value = Value(item,def,*option);
+			int value = option->key ? Value(item,def,*option) : RailValue(rail,*option);
+			if ( option->key && !V_strcmp(option->key,"ITEM_PROPERTY_ANGLED_PANEL_TYPE") )
+				value = AngledPanelDegrees(value);
 			std::string text = option->last == 1 ? (value ? "On" : "Off") : std::to_string(value);
 			label(x+8,y+5,"-",white);
 			label(x+23,y+5,option->label,white);
@@ -374,18 +400,16 @@ void CPuzzleMaker::Submit( int x, int y )
 	else if ( selected >= 0 )
 	{
 		item = chamber.items[selected];
-		if ( copying )
-		{
-			if ( !catalog.at(item.type).copyable ) { Message("This item cannot be copied"); return; }
-			item.properties.erase("ITEM_PROPERTY_CONNECTION_COUNT");
-			item.properties.erase("ITEM_PROPERTY_CONNECTION_COUNT_POLARITY");
-		}
 		if ( !copying ) moving = selected;
 	}
 	else return;
 	item.pos = pos;
 	item.angles = angles[side];
-	if ( !next.Place(catalog,item,moving) ) { Message("Item cannot be placed here"); return; }
+	if ( !(copying ? next.Copy(catalog,selected,pos,&item.angles) : next.Place(catalog,item,moving)) )
+	{
+		Message("Item cannot be placed here");
+		return;
+	}
 	selected = moving >= 0 ? moving : int(chamber.items.size());
 	history.Record(chamber);
 	chamber = std::move(next);

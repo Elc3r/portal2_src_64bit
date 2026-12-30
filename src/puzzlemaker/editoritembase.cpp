@@ -1,3 +1,6 @@
+#include "itemrailplatform.h"
+#include "itempistonplatform.h"
+#include "itemangledpanel.h"
 #include "datamodel.h"
 #include "vmf.h"
 #include <algorithm>
@@ -93,6 +96,7 @@ void CountInputs( Chamber &chamber )
 	for ( size_t i = 0; i < chamber.items.size(); ++i )
 	{
 		Item &item = chamber.items[i];
+		if ( IsAngledPanel(item) ) PanelInputsChanged(item,standard[i]);
 		if ( standard[i] || item.properties.count(Count) )
 			item.properties[Count] = std::to_string(standard[i]);
 		if ( polarity[i] || item.properties.count(CountPolarity) )
@@ -187,9 +191,32 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 			}
 		}
 
-		for ( const OccupiedVoxel &local : def.occupied )
+		std::vector<OccupiedVoxel> generated;
+		const std::vector<OccupiedVoxel> *volume = &def.occupied;
+		if ( item.type == "ITEM_RAIL_PLATFORM" )
+		{
+			Rail rail;
+			if ( !rail.Read(chamber,int(i)) ) return false;
+			for ( int k = -rail.behind; k <= rail.ahead; ++k )
+			{
+				Cell offset = rail.axis ? Cell(0,k,0) : Cell(k,0,0);
+				if ( !chamber.grid.Solid(item.pos + basis.Apply(offset) + back) ) return false;
+				// The track clears COLLIDE_ANTLINES (ELF 0xe8b50).
+				generated.push_back({offset,~4u,~4u,{}});
+			}
+			volume = &generated;
+		}
+		if ( item.type == "ITEM_PISTON_PLATFORM" )
+		{
+			if ( !PistonOccupancy(chamber,int(i),generated) ) return false;
+			volume = &generated;
+		}
+		const int panel = IsAngledPanel(item) ? AngledPanelModel(item) : 0;
+		if ( panel < 0 ) return false;
+		for ( const OccupiedVoxel &local : *volume )
 		{
 			OccupiedVoxel v = local;
+			if ( panel >= 8 ) v.against &= ~uint32_t(2);
 			v.pos = item.pos + basis.Apply(local.pos);
 			if ( chamber.grid.Solid(v.pos) )
 				return false;
@@ -262,6 +289,8 @@ bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
 	for ( int i = 0; i < count; ++i )
 		if ( !append( item.type + "_EXTENT", Extent, item.pos, Cell() ) )
 			return false;
+	if ( item.type == "ITEM_PISTON_PLATFORM" ) return SetPistonExtents(chamber,parent);
+	if ( item.type == "ITEM_RAIL_PLATFORM" ) return Rail().Write(chamber,parent);
 	return true;
 }
 }
@@ -298,6 +327,7 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 	if ( def == catalog.end() || !grid.Contains(item.pos) || moving < -1 )
 		return false;
 	ApplyDefaults(item,def->second);
+	if ( IsAngledPanel(item) && !SetupAngledPanel(item,grid) ) return false;
 	if ( moving == -1 )
 	{
 		if ( def->second.pseudoHandle || IsDropper(item) || item.type == "ITEM_CATAPULT_TARGET" ||
@@ -317,6 +347,20 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 	}
 	if ( !InRange(*this,moving) || items[moving].type != item.type || !grid.Contains(items[moving].pos) )
 		return false;
+	if ( item.type == "ITEM_RAIL_PLATFORM" || item.type == "ITEM_PISTON_PLATFORM" )
+	{
+		Chamber next = *this;
+		next.items[moving] = item;
+		if ( item.type == "ITEM_RAIL_PLATFORM" )
+		{
+			Rail rail;
+			if ( !rail.Read(*this,moving) || !rail.Write(next,moving) ) return false;
+		}
+		else if ( !SetPistonExtents(next,moving) ) return false;
+		if ( !CheckPlacement(next,catalog) ) return false;
+		*this = std::move(next);
+		return true;
+	}
 	// A move is one edit. If any attached item would collide, restore all
 	// positions, including the dropper across the chamber (ELF 0xd5070).
 	std::map<int,Cell> original;
@@ -360,7 +404,7 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 	return false;
 }
 
-bool Chamber::Copy( const Catalog &catalog, int index, Cell destination )
+bool Chamber::Copy( const Catalog &catalog, int index, Cell destination, const Cell *angles )
 {
 	if ( !InRange(*this,index) )
 		return false;
@@ -369,9 +413,16 @@ bool Chamber::Copy( const Catalog &catalog, int index, Cell destination )
 	if ( it == catalog.end() || !it->second.copyable )
 		return false;
 	item.pos = destination;
+	if ( angles ) item.angles = *angles;
 	item.properties.erase(Count);
 	item.properties.erase(CountPolarity);
-	return Place( catalog, std::move(item) );
+	if ( item.type != "ITEM_RAIL_PLATFORM" ) return Place(catalog,std::move(item));
+	Chamber next = *this;
+	Rail rail;
+	if ( !rail.Read(*this,index) || !next.Place(catalog,std::move(item)) ||
+	     !rail.Write(next,int(items.size())) || !CheckPlacement(next,catalog) ) return false;
+	*this = std::move(next);
+	return true;
 }
 
 bool Chamber::Remove( int index )
@@ -454,13 +505,8 @@ bool Chamber::SetProperty( const Catalog &catalog, int index, const std::string 
 		if ( partner != catalog.end() && partner->second.defaults.count(key) )
 			next.items[other].properties[key] = value;
 	}
-	if ( items[index].type == "ITEM_PISTON_PLATFORM" )
-	{
-		const Fields &props = next.items[index].properties;
-		auto top = props.find("ITEM_PROPERTY_PISTON_LIFT_TOP_LEVEL");
-		auto bottom = props.find("ITEM_PROPERTY_PISTON_LIFT_BOTTOM_LEVEL");
-		if ( top != props.end() && bottom != props.end() && bottom->second >= top->second ) return false;
-	}
+	if ( items[index].type == "ITEM_PISTON_PLATFORM" && !SetPistonExtents(next,index) ) return false;
+	if ( IsAngledPanel(next.items[index]) && !UpdateAngledPanel(next.items[index].properties) ) return false;
 	if ( !next.Valid(catalog) ) return false;
 	*this = std::move(next);
 	return true;
@@ -482,7 +528,7 @@ bool Chamber::InvertPortalability( const std::vector<Cell> &selection, int face 
 	// 0xbc8a0). Leave its mounting tile unchanged.
 	std::set<int> locked;
 	for ( const Item &item : items )
-		if ( item.type == "ITEM_PANEL_ANGLED" && item.Active() &&
+		if ( IsAngledPanel(item) && item.Active() &&
 		     Basis(item.angles).z == Grid::Normal((face+3)%6) )
 			locked.insert(Index(item.pos));
 	bool changed = false;

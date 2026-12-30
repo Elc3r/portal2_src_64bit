@@ -1,3 +1,4 @@
+#include "itempistonplatform.h"
 #include "puzzlemaker_internal.h"
 #include "save_versioning.h"
 #include "vmf.h"
@@ -316,6 +317,13 @@ void CPuzzleMaker::LoadPuzzle( const char *path )
 		if ( !catalog.count(item.type) )
 		{
 			Message(("Unknown item "+item.type).c_str());
+			return;
+		}
+	for ( size_t i = 0; i < loaded.items.size(); ++i )
+		if ( loaded.items[i].type == "ITEM_PISTON_PLATFORM" &&
+		     !PistonExport(loaded,int(i),loaded.items[i].properties) )
+		{
+			Message("Invalid piston platform");
 			return;
 		}
 	CancelCompile();

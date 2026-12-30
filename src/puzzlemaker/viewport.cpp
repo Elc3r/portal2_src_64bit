@@ -1,3 +1,6 @@
+#include "itemrailplatform.h"
+#include "itempistonplatform.h"
+#include "itemangledpanel.h"
 #include "viewport.h"
 #include "assets.h"
 #include "materialsystem/imaterial.h"
@@ -258,7 +261,8 @@ struct Viewport::Scene
 			return found->second;
 		Mesh &mesh = meshes[name];
 		CUtlBuffer data;
-		if ( !fs->ReadFile(("models/puzzlemaker/"+name).c_str(),"GAME",data) ||
+		if ( (!fs->ReadFile(("models/puzzlemaker/"+name).c_str(),"GAME",data) &&
+		      !fs->ReadFile(("models/puzzlemaker/selection_"+name).c_str(),"GAME",data)) ||
 		     !Load3DS(static_cast<const uint8_t *>(data.Base()),data.TellPut(),mesh) )
 			Warning( "PuzzleMaker: unable to load model %s\n", name.c_str() );
 		return mesh;
@@ -300,7 +304,7 @@ struct Viewport::Scene
 				}
 	}
 
-	void BuildItem( const Item &item, const Definition &def, int index, bool selected )
+	void BuildModel( const Item &item, const Definition &def, int index, bool selected, size_t modelIndex )
 	{
 		if ( def.subtypes.empty() || !item.Active() )
 			return;
@@ -308,9 +312,8 @@ struct Viewport::Scene
 		size_t n = subtype != item.properties.end() && subtype->second.size() == 1 ?
 		           size_t(subtype->second[0]-'0') : 0;
 		const SubType &sub = def.subtypes[n < def.subtypes.size() ? n : 0];
-		if ( sub.models.empty() )
-			return;
-		const Model &model = sub.models.front();
+		if ( modelIndex >= sub.models.size() ) return;
+		const Model &model = sub.models[modelIndex];
 		const Mesh &mesh = ModelMesh(model.mesh);
 		if ( mesh.vertices.empty() )
 			return;
@@ -347,6 +350,46 @@ struct Viewport::Scene
 		}
 	}
 
+	void BuildItem( const Chamber &chamber, const Definition &def, int index, bool selected )
+	{
+		const Item &item = chamber.items[index];
+		if ( !item.Active() || item.type == "ITEM_RAIL_PLATFORM_EXTENT" ||
+		     item.type == "ITEM_PISTON_PLATFORM_EXTENT" ) return;
+		if ( item.type == "ITEM_PISTON_PLATFORM" )
+		{
+			std::vector<PistonModel> parts;
+			if ( PistonModels(chamber,index,parts) )
+			{
+				const Cell normal = Basis(item.angles).z;
+				for ( const auto &part : parts )
+				{
+					Item segment = item;
+					for ( int i = 0; i < 3; ++i ) segment.local[i] += normal.Axis(i)*part.offset;
+					BuildModel(segment,def,index,selected,part.index);
+				}
+				return;
+			}
+		}
+		if ( item.type == "ITEM_RAIL_PLATFORM" )
+		{
+			Rail rail;
+			if ( rail.Read(chamber,index) )
+			{
+				Item track = item;
+				// The long axis of arm_motionplatform_rail.3ds is local Y.
+				if ( !rail.axis ) RotateOnSurface(track);
+				for ( int i = 0; i <= rail.Length(); ++i )
+				{
+					track.pos = rail.Position(item,i);
+					BuildModel(track,def,index,selected,1);
+				}
+			}
+		}
+		int model = IsAngledPanel(item) ? AngledPanelModel(item) : 0;
+		if ( item.type == "ITEM_PANEL_CLEAR" && model >= 8 ) model -= 8;
+		BuildModel(item,def,index,selected,model < 0 ? 0 : model);
+	}
+
 	void BuildLinks( const Chamber &chamber, int selected )
 	{
 		Triangles &lines = batches[Material("")];
@@ -355,6 +398,7 @@ struct Viewport::Scene
 			const Connection &link = chamber.connections[i];
 			if ( size_t(link.sender) >= chamber.items.size() || size_t(link.receiver) >= chamber.items.size() )
 				continue;
+			if ( link.type == "CONNECTION_BARRIER_ANCHOR_TO_EXTENT" ) continue;
 			if ( !chamber.items[link.sender].Active() || !chamber.items[link.receiver].Active() )
 				continue;
 			bool active = link.sender == selected || link.receiver == selected;
@@ -524,7 +568,7 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 		const Item &item = chamber.items[i];
 		auto found = catalog.find(item.type);
 		if ( found != catalog.end() )
-			scene->BuildItem(item,found->second,int(i),int(i)==selected);
+			scene->BuildItem(chamber,found->second,int(i),int(i)==selected);
 	}
 	scene->BuildLinks(chamber,selected);
 
