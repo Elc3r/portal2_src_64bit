@@ -131,7 +131,7 @@ private:
 	void SetPaths( const std::string &name );
 	std::string UserDirectory() const;
 	bool Save( const std::string &path, const PuzzleFilesInfo_t &metadata );
-	bool Export( const std::string &path, bool dev );
+	bool Export( const std::string &path, bool startInElevator );
 	void StartCompile( bool publish );
 	void StartStep( PuzzleCompileSteps next );
 	void PollCompile();

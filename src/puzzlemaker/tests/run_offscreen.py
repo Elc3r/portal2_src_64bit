@@ -69,12 +69,26 @@ if preview:
     check(f"Host_NewGame on map puzzlemaker/0/{name}" in console, "Client never loaded the preview")
     for stage in ("vbsp", "vvis", "vrad"):
         check(f"Valve Software - {stage}.exe" in console, f"Missing {stage} output")
-    for event in ("doorexit1-counter.Add(1)", "@exit_door.Open()", "doorexit1-counter.Subtract(1)", "@exit_door.Close()"):
-        check(event in console, f"Missing button or door event {event}")
-    for state in ("closed", "opened", "timeout"):
+    play = console.split(f"Host_NewGame on map puzzlemaker/0/{name}", 1)[1]
+    positions = re.findall(r"^setpos ([-.\d]+) ([-.\d]+) ([-.\d]+);setang ", play, re.MULTILINE)
+    check(len(positions) == 2, "Missing entrance positions")
+    # getpos reports the view origin, 64 units above the floor.
+    x, y, z = map(float, positions[0])
+    check(abs(x - 192) < 2 and abs(y + 96) < 2 and abs(z - 64) < 2, f"Wrong spawn {positions[0]}")
+    check(float(positions[1][1]) > 64, f"Could not walk through the entrance {positions[1]}")
+    events = ("doorexit1-counter.Add(1)", "button5_toggle-texture_toggle.SetTextureIndex(1)", "@exit_door.Open()",
+              "doorexit1-counter.Subtract(1)", "button5_toggle-texture_toggle.SetTextureIndex(0)", "@exit_door.Close()")
+    times = []
+    for event in events:
+        match = re.search(r"^\(([\d.]+)\) input [^\n]*: " + re.escape(event), play, re.MULTILINE)
+        check(match, f"Missing button, indicator or door event {event}")
+        times.append(float(match[1]))
+        play = play[match.end():]
+    check(3.9 <= times[-1] - times[2] <= 4.5, f"Unexpected four-second door cycle {times}")
+    for state in ("spawn", "closed", "opened", "timeout"):
         shot = run / f"{prefix}_{state}.jpg"
         check(shot.is_file() and shot.read_bytes().startswith(b"\xff\xd8"), f"Missing {state} screenshot")
-    print("Editor, compiler pipeline, map load, button, exit opening and timed reset passed")
+    print("Editor, compilers, entrance walk, button, indicators and timed door cycle passed")
     sys.exit(0)
 
 for event in ("Editor visible", "Saved ../sdk_content/puzzles/", "Loaded ../sdk_content/puzzles/",
@@ -84,6 +98,7 @@ for name, delay in (("undo", 3), ("test", 4)):
     data = (run / f"{prefix}_{name}.p2c").read_text()
     check(re.search(rf'"ITEM_PROPERTY_TIMER_DELAY"\s+"{delay}"', data), f"Incorrect {name} timer")
 vmf = (run / f"{prefix}_test.vmf").read_text()
+check(vmf.count("$no_player_start 1") == 3 and "$no_player_start 0" not in vmf, "Wrong developer export spawn")
 check("$timer_delay 4" in vmf and "doorexit1\x1binstance:counter;Add" in vmf, "Missing timer or exit wire")
 check("indicator_toggle.vmf" in vmf and "@button5_indicator" in vmf and
       "signage/indicator_lights/indicator_lights_floor" in vmf, "Missing indicator lights")

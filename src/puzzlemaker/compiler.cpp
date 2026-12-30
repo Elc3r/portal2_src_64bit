@@ -5,10 +5,10 @@
 
 namespace peti
 {
-bool CPuzzleMaker::Export( const std::string &path, bool dev )
+bool CPuzzleMaker::Export( const std::string &path, bool startInElevator )
 {
 	std::string vmf;
-	if ( HasErrors() || !ExportVMF(chamber,catalog,info.m_bIsCoop,dev,vmf) )
+	if ( HasErrors() || !ExportVMF(chamber,catalog,info.m_bIsCoop,startInElevator,vmf) )
 	{
 		Message("Export failed. Check chamber geometry and item placement.");
 		return false;
@@ -71,7 +71,7 @@ void CPuzzleMaker::StartCompile( bool publish )
 	info.m_strMapFileName = path.c_str();
 	path.replace(path.size()-4,4,".vmf");
 	char absolute[MAX_PATH];
-	if ( !Export(path,false) || !fs->RelativePathToFullPath(path.c_str(),"MOD",absolute,sizeof(absolute)) )
+	if ( !Export(path,publish) || !fs->RelativePathToFullPath(path.c_str(),"MOD",absolute,sizeof(absolute)) )
 	{
 		Failed("EXPORT",-1);
 		return;

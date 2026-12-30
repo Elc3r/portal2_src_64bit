@@ -103,8 +103,10 @@ Cell Magnitude( Cell p )
 class Exporter
 {
 public:
-	Exporter( const Chamber &chamber, const Catalog &catalog, bool coop, bool dev )
-		: grid(chamber.grid), coop(coop), dev(dev), catalog(catalog), chamber(chamber) {}
+	Exporter( const Chamber &chamber, const Catalog &catalog, bool coop, bool startInElevator )
+		: grid(chamber.grid), coop(coop),
+		  playerStart(startInElevator ? "$no_player_start 1" : "$no_player_start 0"),
+		  catalog(catalog), chamber(chamber) {}
 
 	int64_t entities = 0, brushes = 0, sides = 0, overlays = 0;
 	bool counting = false;
@@ -151,7 +153,8 @@ public:
 
 private:
 	const Grid &grid;
-	const bool coop, dev;
+	const bool coop;
+	const char *const playerStart;
 	const Catalog &catalog;
 	const Chamber &chamber;
 	string text, indent;
@@ -645,7 +648,7 @@ bool Exporter::Elevators( const Definition &def )
 	{
 		if ( !InstanceAt(def,count-3,{-2000,2000,0},Cell(),"") ) return false;
 		Key("fixup_style","0");
-		Key("replace01",dev ? "$no_player_start 0" : "$no_player_start 1");
+		Key("replace01",playerStart);
 		End();
 	}
 	if ( !InstanceAt(def,count-2,{-2000,-2000,0},Cell(),"") ) return false;
@@ -980,7 +983,7 @@ bool Exporter::ExportItem( const Object &obj )
 	}
 	Replacements(obj);
 	if ( entry || exit )
-		Key(entry ? "replace01" : "replace03",dev ? "$no_player_start 1" : "$no_player_start 0");
+		Key(entry ? "replace01" : "replace03",playerStart);
 	End();
 	if ( type == "ITEM_PANEL_ANGLED" )
 	{
@@ -1050,9 +1053,9 @@ bool Exporter::ExportItem( const Object &obj )
 }
 }
 
-bool ExportVMF( const Chamber &chamber, const Catalog &catalog, bool coop, bool dev, std::string &out )
+bool ExportVMF( const Chamber &chamber, const Catalog &catalog, bool coop, bool startInElevator, std::string &out )
 {
-	return Exporter(chamber,catalog,coop,dev).Write(out);
+	return Exporter(chamber,catalog,coop,startInElevator).Write(out);
 }
 
 bool CountVMF( const Chamber &chamber, const Catalog &catalog, bool coop,

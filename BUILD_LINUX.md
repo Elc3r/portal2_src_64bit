@@ -135,11 +135,12 @@ python3 src/puzzlemaker/tests/run_offscreen.py --preview
 
 This separate scenario places and wires a timed button, saves and reloads
 the puzzle, then launches the three compilers through the editor. It waits
-for the compiled map to load and checks for a leak file. It moves the test
-player into the chamber and sends the button a Press input on the local
-server. The test records the door opening and closing and saves the BSP,
-compiler logs and screenshots alongside the P2C and VMF. The scenario uses
-a fixed simulation step during the interaction to allow time for the reset.
+for the compiled map to load and checks for a leak file. It checks the
+spawn position, walks through the entrance with `+forward` and measures
+the new position. It then moves the camera to face the exit and sends the
+button a Press input on the local server. The test checks the indicator
+and door events in order, including the four-second reset. It saves the
+BSP, compiler logs and screenshots alongside the P2C and VMF.
 
 For manual testing, start a map before opening the editor. The main menu
 otherwise covers the editor on this build.

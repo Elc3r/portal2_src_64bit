@@ -91,7 +91,8 @@ int main( int argc, char **argv )
 	assert(text.find("\"origin\" \"832 704 0\"") != string::npos);
 	assert(text.find("door_frame_black.vmf\"\n\t\"origin\" \"192 64 64\"") != string::npos);
 	assert(text.find("door_frame_white.vmf\"\n\t\"origin\" \"832 704 64\"") != string::npos);
-	assert(Count(text,"$no_player_start 0") == 2);
+	assert(Count(text,"$no_player_start 0") == 3);
+	assert(Count(text,"$no_player_start 1") == 0);
 	int64_t entities, brushes, sides, overlays;
 	assert(CountVMF(chamber,catalog,false,entities,brushes,sides,overlays));
 	assert(entities > 4 && brushes >= 368 && sides >= 368*6 && overlays == 2);
@@ -107,9 +108,11 @@ int main( int argc, char **argv )
 	usage.Calculate(0,0,0,513);
 	assert(usage.progress > 1 && usage.progress == usage.peak);
 	assert(ExportVMF(chamber,catalog,false,true,dev));
-	assert(Count(dev,"$no_player_start 1") == 2);
-	assert(Count(dev,"$no_player_start 0") == 1);
+	assert(Count(dev,"$no_player_start 1") == 3);
+	assert(Count(dev,"$no_player_start 0") == 0);
 	assert(ExportVMF(chamber,catalog,true,false,dev));
+	assert(Count(dev,"$no_player_start 0") == 2);
+	assert(Count(dev,"$no_player_start 1") == 0);
 	assert(dev.find("door_entrance_coop_1.vmf") != string::npos);
 	assert(dev.find("coop_exit.vmf") != string::npos);
 	assert(dev.find("elevator_exit.vmf") == string::npos);

@@ -20,11 +20,25 @@ Test_WaitForCheckPoint FinishedMapLoad
 Test_Wait 4
 gameui_hide
 status
-sv_cheats 1
 Test_RunFrame
 con_drawnotify 0
 developer 2
 host_framerate 10
+Test_StartLoop entrance
+Test_RunFrame
+Test_LoopCount entrance 25
+getpos
+jpeg peti_reconstruct_spawn
+Test_RunFrame
++forward
+Test_StartLoop enter
+Test_RunFrame
+Test_LoopCount enter 12
+-forward
+Test_RunFrame
+getpos
+sv_cheats 1
+Test_RunFrame
 setpos 385 355 16
 setang 8 41 0
 Test_StartLoop settle
