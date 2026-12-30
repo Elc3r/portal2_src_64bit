@@ -1,0 +1,454 @@
+#include "datamodel.h"
+#include "vmf.h"
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <tuple>
+
+namespace peti
+{
+namespace
+{
+const char Standard[] = "CONNECTION_STANDARD";
+const char Polarity[] = "CONNECTION_TBEAM_POLARITY";
+const char Extent[] = "CONNECTION_BARRIER_ANCHOR_TO_EXTENT";
+const char CubeDropper[] = "CONNECTION_BOX_DROPPER";
+const char PaintDropper[] = "CONNECTION_PAINT_DROPPER";
+const char Target[] = "CONNECTION_CATAPULT_TARGET";
+const char Count[] = "ITEM_PROPERTY_CONNECTION_COUNT";
+const char CountPolarity[] = "ITEM_PROPERTY_CONNECTION_COUNT_POLARITY";
+
+bool InRange( const Chamber &chamber, int index )
+{
+	return index >= 0 && size_t(index) < chamber.items.size();
+}
+
+bool Disabled( const Item &item )
+{
+	auto it = item.properties.find("Enabled");
+	return it != item.properties.end() && it->second == "0";
+}
+
+bool DropperEnabled( const Item &item )
+{
+	auto it = item.properties.find("ITEM_PROPERTY_DROPPER_ENABLED");
+	return it == item.properties.end() || it->second != "0";
+}
+
+int ExtentCount( const std::string &type )
+{
+	// IsFullyFormed tests each corresponding child pointer on Linux at
+	// 0xbe2f0, 0xc7400, 0xe3300 and 0xe70a0 respectively.
+	if ( type == "ITEM_BARRIER" ) return 3;
+	if ( type == "ITEM_BARRIER_HAZARD" || type == "ITEM_PISTON_PLATFORM" ) return 2;
+	if ( type == "ITEM_RAIL_PLATFORM" ) return 4;
+	return 0;
+}
+
+Cell FindCeiling( const Grid &grid, Cell p )
+{
+	while ( !grid.Solid(p + Cell(0,0,1)) )
+		++p.z;
+	return p;
+}
+
+bool IsPartner( const Connection &link )
+{
+	return link.type == Target || link.type == CubeDropper || link.type == PaintDropper;
+}
+
+bool CanLink( const Chamber &chamber, const Catalog &catalog, const Connection &link )
+{
+	if ( !InRange(chamber,link.sender) || !InRange(chamber,link.receiver) || link.sender == link.receiver )
+		return false;
+	const Item &from = chamber.items[link.sender], &to = chamber.items[link.receiver];
+	auto sender = catalog.find(from.type), receiver = catalog.find(to.type);
+	if ( sender == catalog.end() || receiver == catalog.end() )
+		return false;
+	if ( link.type == Extent )
+		return to.type == from.type + "_EXTENT" ||
+		       (from.type == "ITEM_ENTRY_DOOR" && to.type == "ITEM_COOP_ENTRY_DOOR") ||
+		       (from.type == "ITEM_EXIT_DOOR" && to.type == "ITEM_COOP_EXIT_DOOR");
+	if ( link.type == CubeDropper )
+		return from.type == "ITEM_CUBE" && to.type == "ITEM_DROPPER_CUBE";
+	if ( link.type == PaintDropper )
+		return from.type == "ITEM_PAINT_SPLAT" && to.type == "ITEM_DROPPER_PAINT";
+	if ( link.type == Target )
+		return from.type == "ITEM_CATAPULT" && to.type == "ITEM_CATAPULT_TARGET";
+	return (link.type == Standard || link.type == Polarity) &&
+	       sender->second.outputs.count(Standard) && receiver->second.inputs.count(link.type);
+}
+
+void CountInputs( Chamber &chamber )
+{
+	std::vector<int> standard(chamber.items.size()), polarity(chamber.items.size());
+	for ( const Connection &link : chamber.connections )
+	{
+		if ( !InRange(chamber,link.receiver) )
+			continue;
+		if ( link.type == Standard ) ++standard[link.receiver];
+		if ( link.type == Polarity ) ++polarity[link.receiver];
+	}
+	for ( size_t i = 0; i < chamber.items.size(); ++i )
+	{
+		Item &item = chamber.items[i];
+		if ( standard[i] || item.properties.count(Count) )
+			item.properties[Count] = std::to_string(standard[i]);
+		if ( polarity[i] || item.properties.count(CountPolarity) )
+			item.properties[CountPolarity] = std::to_string(polarity[i]);
+	}
+}
+
+int Index( Cell p )
+{
+	return p.x + Grid::MaxSize*(p.y + Grid::MaxSize*p.z);
+}
+
+// Source stores positions on a four-part grid. Rotate around its centre,
+// not the corner, so e.g. subcell (0,0,0) becomes (3,0,0) at yaw 90.
+Surface Transform( Surface s, const Basis &basis )
+{
+	Cell relative( 2*s.pos.x - 3, 2*s.pos.y - 3, 2*s.pos.z - 3 );
+	Cell p = basis.Apply(relative) + Cell(3,3,3);
+	return { basis.Apply(s.normal), Cell(p.x/2,p.y/2,p.z/2) };
+}
+
+bool Intersects( const OccupiedVoxel &a, const OccupiedVoxel &b )
+{
+	// OccupiedVoxel::Intersects, Mach-O 0x34bb0. Either mask can
+	// request a collision. Missing surface lists span the whole voxel.
+	if ( !(a.type & b.against) && !(b.type & a.against) )
+		return false;
+	if ( a.surfaces.empty() || b.surfaces.empty() )
+		return true;
+	for ( const Surface &s : a.surfaces )
+		for ( const Surface &t : b.surfaces )
+			if ( s.normal == t.normal && s.pos == t.pos )
+				return true;
+	return false;
+}
+
+struct Footprint
+{
+	int owner;
+	OccupiedVoxel voxel;
+};
+
+bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
+{
+	std::map<int,std::vector<Footprint>> occupied;
+	std::set<int> goo;
+	for ( const Item &item : chamber.items )
+		if ( item.type == "ITEM_GOO" && chamber.grid.Contains(item.pos) )
+			goo.insert(Index(item.pos));
+
+	for ( size_t i = 0; i < chamber.items.size(); ++i )
+	{
+		const Item &item = chamber.items[i];
+		auto found = catalog.find(item.type);
+		if ( found == catalog.end() )
+			return false;
+		const Definition &def = found->second;
+		if ( !chamber.grid.Contains(item.pos) )
+			return false;
+		for ( float coordinate : item.local )
+			if ( !std::isfinite(coordinate) || std::fabs(coordinate) > Grid::MaxSize )
+				return false;
+		if ( Disabled(item) || def.pseudoHandle )
+			continue;
+		const Basis basis(item.angles);
+		const Cell back = basis.Apply( Cell(0,0,-1) );
+		if ( chamber.grid.Solid(item.pos) )
+			return false;
+		if ( item.type != "ITEM_GOO" && !def.anchorOnGoo && goo.count(Index(item.pos)) )
+			return false;
+		const char *surface = back.z == 0 ? "WALL" : back.z > 0 ? "CEILING" : "FLOOR";
+		if ( def.invalidSurface.find(surface) != std::string::npos )
+			return false;
+		if ( def.occupies && !chamber.grid.Solid(item.pos + back) )
+		{
+			bool supported = false;
+			if ( def.anchorOnBarriers )
+				for ( const Item &anchor : chamber.items )
+					if ( anchor.type == "ITEM_BARRIER" && anchor.pos == item.pos )
+						supported = true;
+			if ( !supported )
+				return false;
+		}
+		if ( !def.subTypeProperty.empty() )
+		{
+			auto it = item.properties.find(def.subTypeProperty);
+			if ( it != item.properties.end() )
+			{
+				const std::string &value = it->second;
+				if ( value.size() != 1 || value[0] < '0' || size_t(value[0]-'0') >= def.subtypes.size() )
+					return false;
+			}
+		}
+
+		for ( const OccupiedVoxel &local : def.occupied )
+		{
+			OccupiedVoxel v = local;
+			v.pos = item.pos + basis.Apply(local.pos);
+			if ( chamber.grid.Solid(v.pos) )
+				return false;
+			for ( Surface &s : v.surfaces )
+				s = Transform(s,basis);
+			auto &previous = occupied[Index(v.pos)];
+			for ( const Footprint &other : previous )
+				if ( other.owner != int(i) && Intersects(v,other.voxel) )
+					return false;
+			previous.push_back( { int(i), std::move(v) } );
+		}
+		// Classes that generate collision volumes procedurally can have
+		// multiple handles but never two identical anchor placements.
+		if ( def.occupied.empty() || item.type == "ITEM_GOO" )
+			for ( size_t j = 0; j < i; ++j )
+			{
+				const Item &other = chamber.items[j];
+				if ( item.type == other.type && item.pos == other.pos && item.angles == other.angles &&
+				     std::equal(item.local,item.local+3,other.local) )
+					return false;
+			}
+	}
+	return true;
+}
+
+void ApplyDefaults( Item &item, const Definition &def )
+{
+	item.deletable = item.deletable && def.deletable;
+	item.properties.insert( def.defaults.begin(), def.defaults.end() );
+}
+
+bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
+{
+	const Item item = chamber.items[parent];
+	auto append = [&](const std::string &type, const char *link, Cell pos, Cell angles) {
+		auto it = catalog.find(type);
+		if ( it == catalog.end() )
+			return false;
+		Item child;
+		child.type = type;
+		child.pos = pos;
+		child.angles = angles;
+		ApplyDefaults(child,it->second);
+		for ( auto &kv : child.properties )
+		{
+			auto value = item.properties.find(kv.first);
+			if ( value != item.properties.end() )
+				kv.second = value->second;
+		}
+		chamber.connections.push_back( { parent, int32_t(chamber.items.size()), link } );
+		chamber.items.push_back( std::move(child) );
+		return true;
+	};
+
+	if ( item.type == "ITEM_CUBE" || item.type == "ITEM_PAINT_SPLAT" )
+	{
+		if ( !DropperEnabled(item) )
+			return true;
+		Cell p = FindCeiling(chamber.grid,item.pos);
+		bool cube = item.type == "ITEM_CUBE";
+		return append( cube ? "ITEM_DROPPER_CUBE" : "ITEM_DROPPER_PAINT",
+		               cube ? CubeDropper : PaintDropper, p, Cell(0,180,180) );
+	}
+	if ( item.type == "ITEM_CATAPULT" )
+		return append( "ITEM_CATAPULT_TARGET", Target, item.pos, item.angles );
+
+	// ELF 0xbe3d0, 0xc7db0, 0xe43f0, 0xe7470. The anchor holds
+	// three drag extents for glass, two for fields/lifts, four for rails.
+	int count = ExtentCount(item.type);
+	for ( int i = 0; i < count; ++i )
+		if ( !append( item.type + "_EXTENT", Extent, item.pos, Cell() ) )
+			return false;
+	return true;
+}
+}
+
+bool Chamber::Place( const Catalog &catalog, Item item, int moving )
+{
+	auto def = catalog.find(item.type);
+	if ( def == catalog.end() || !grid.Contains(item.pos) || moving < -1 )
+		return false;
+	ApplyDefaults(item,def->second);
+	if ( moving == -1 )
+	{
+		if ( def->second.pseudoHandle || items.size() > size_t(INT32_MAX)-5 )
+			return false;
+		if ( !def->second.copyable )
+			for ( const Item &other : items )
+				if ( other.type == item.type )
+					return false;
+		size_t count = items.size(), links = connections.size();
+		items.push_back( std::move(item) );
+		if ( AddChildren(*this,catalog,int(count)) && CheckPlacement(*this,catalog) )
+			return true;
+		items.resize(count);
+		connections.resize(links);
+		return false;
+	}
+	if ( !InRange(*this,moving) || items[moving].type != item.type || !grid.Contains(items[moving].pos) )
+		return false;
+	// A move is one edit. If any attached item would collide, restore all
+	// positions, including the dropper across the chamber (ELF 0xd5070).
+	std::map<int,Cell> original;
+	for ( const Connection &link : connections )
+	{
+		if ( link.sender != moving || !InRange(*this,link.receiver) || moving == link.receiver )
+			continue;
+		Item &child = items[link.receiver];
+		if ( !grid.Contains(child.pos) || Disabled(child) )
+			continue;
+		if ( link.type == CubeDropper || link.type == PaintDropper )
+		{
+			original.emplace(link.receiver,child.pos);
+			child.pos = FindCeiling(grid,item.pos);
+		}
+		else if ( link.type == Extent && ExtentCount(item.type) > 0 )
+		{
+			original.emplace(link.receiver,child.pos);
+			const Cell p = items[moving].pos;
+			child.pos = child.pos + Cell(item.pos.x-p.x,item.pos.y-p.y,item.pos.z-p.z);
+		}
+	}
+	std::swap(items[moving],item);
+	if ( CheckPlacement(*this,catalog) )
+		return true;
+	for ( const auto &entry : original )
+		items[entry.first].pos = entry.second;
+	std::swap(items[moving],item);
+	return false;
+}
+
+bool Chamber::Copy( const Catalog &catalog, int index, Cell destination )
+{
+	if ( !InRange(*this,index) )
+		return false;
+	Item item = items[index];
+	auto it = catalog.find(item.type);
+	if ( it == catalog.end() || !it->second.copyable )
+		return false;
+	item.pos = destination;
+	item.properties.erase(Count);
+	item.properties.erase(CountPolarity);
+	return Place( catalog, std::move(item) );
+}
+
+bool Chamber::Remove( int index )
+{
+	if ( !InRange(*this,index) || !items[index].deletable )
+		return false;
+	std::set<int> removed = { index };
+	for ( const Connection &link : connections )
+	{
+		if ( link.sender == index && (IsPartner(link) || link.type == Extent) )
+			removed.insert(link.receiver);
+		if ( link.receiver == index && IsPartner(link) && InRange(*this,link.sender) && items[link.sender].deletable )
+			removed.insert(link.sender);
+	}
+	std::vector<int32_t> remap(items.size(),-1);
+	int32_t next = 0;
+	for ( size_t i = 0; i < items.size(); ++i )
+	{
+		if ( removed.count(int(i)) )
+			continue;
+		if ( size_t(next) != i )
+			items[next] = std::move(items[i]);
+		remap[i] = next++;
+	}
+	auto discard = [&](const Connection &link) {
+		return !InRange(*this,link.sender) || !InRange(*this,link.receiver) ||
+		       remap[link.sender] < 0 || remap[link.receiver] < 0;
+	};
+	connections.erase( std::remove_if(connections.begin(),connections.end(),discard), connections.end() );
+	for ( Connection &link : connections )
+	{
+		link.sender = remap[link.sender];
+		link.receiver = remap[link.receiver];
+	}
+	items.resize(next);
+	CountInputs(*this);
+	return true;
+}
+
+bool Chamber::Connect( const Catalog &catalog, int sender, int receiver, const std::string &type )
+{
+	Connection link = { sender, receiver, type };
+	if ( !CanLink(*this,catalog,link) )
+		return false;
+	for ( const Connection &existing : connections )
+		if ( existing.sender == sender && existing.receiver == receiver && existing.type == type )
+			return false;
+	connections.push_back(link);
+	CountInputs(*this);
+	return true;
+}
+
+bool Chamber::Valid( const Catalog &catalog ) const
+{
+	if ( !CheckPlacement(*this,catalog) )
+		return false;
+	int entrances = 0, exits = 0, observations = 0;
+	for ( const Item &item : items )
+	{
+		if ( Disabled(item) )
+			continue;
+		if ( item.type == "ITEM_ENTRY_DOOR" || item.type == "ITEM_COOP_ENTRY_DOOR" ) ++entrances;
+		if ( item.type == "ITEM_EXIT_DOOR" || item.type == "ITEM_COOP_EXIT_DOOR" ) ++exits;
+		if ( item.type == "ITEM_OBSERVATION_ROOM" ) ++observations;
+	}
+	if ( entrances != 1 || exits != 1 || observations != 1 )
+		return false;
+	std::set<std::tuple<int,int,std::string>> seen;
+	std::vector<int> children(items.size()), parents(items.size());
+	for ( const Connection &link : connections )
+	{
+		if ( !CanLink(*this,catalog,link) || !seen.emplace(link.sender,link.receiver,link.type).second )
+			return false;
+		if ( IsPartner(link) || link.type == Extent )
+		{
+			++children[link.sender];
+			if ( ++parents[link.receiver] > 1 )
+				return false;
+		}
+	}
+	for ( size_t i = 0; i < items.size(); ++i )
+	{
+		const Item &item = items[i];
+		int required = ExtentCount(item.type);
+		if ( required && children[i] != required )
+			return false;
+		if ( (item.type == "ITEM_CATAPULT" || ((item.type == "ITEM_CUBE" || item.type == "ITEM_PAINT_SPLAT")
+		      && DropperEnabled(item))) && children[i] != 1 )
+			return false;
+		if ( (catalog.at(item.type).pseudoHandle || item.type == "ITEM_CATAPULT_TARGET" ||
+		      item.type == "ITEM_DROPPER_CUBE" || item.type == "ITEM_DROPPER_PAINT") && parents[i] != 1 )
+			return false;
+	}
+	return true;
+}
+
+float Chamber::Budget( const Catalog &catalog ) const
+{
+	int64_t entities = 0, brushes = 0, sides = 0, overlays = 0;
+	bool coop = std::any_of(items.begin(),items.end(),[](const Item &item) {
+		return item.type == "ITEM_COOP_ENTRY_DOOR" && !Disabled(item);
+	});
+	// Use precisely the same geometry, variant and helper instance selection
+	// as export. An incomplete chamber reports validation errors separately.
+	if ( !CountVMF(*this,catalog,coop,entities,brushes,sides,overlays) )
+		return 0.0f;
+
+	// ELF 0xa4c70, CEditorUIBudgetBar::FrameUpdate. The limiting
+	// resource dominates as its fraction approaches 100 percent.
+	float fractions[] = { entities/1750.0f, brushes/8192.0f, sides/65536.0f, overlays/512.0f };
+	float peak = *std::max_element(fractions,fractions+4);
+	float mean = (fractions[0]+fractions[1]+fractions[2]+fractions[3])*0.25f;
+	return peak > 1.0f ? peak : peak*peak + (1.0f-peak)*mean;
+}
+
+bool Chamber::OverLimits( const Catalog &catalog ) const
+{
+	return Budget(catalog) > 1.0f;
+}
+}

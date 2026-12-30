@@ -1,0 +1,863 @@
+#include "vmf.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <set>
+
+namespace peti
+{
+namespace
+{
+using std::string;
+using std::to_string;
+
+const int Scale = 128;
+const int Stride = Grid::MaxSize + 2;
+const char NoDraw[] = "TOOLS/TOOLSNODRAW";
+using Point = std::array<int32_t,3>;
+
+Cell Times( Cell p, int scale )
+{
+	return Cell(p.x*scale, p.y*scale, p.z*scale);
+}
+
+string VectorText( Cell p )
+{
+	return to_string(p.x) + " " + to_string(p.y) + " " + to_string(p.z);
+}
+
+string Field( const Fields &fields, const string &key, const string &fallback = "" )
+{
+	auto it = fields.find(key);
+	return it == fields.end() ? fallback : it->second;
+}
+
+// The same face can be referenced by a brush, a sign and multiple antlines.
+// The original reserves a 27^3 lattice for these IDs (ELF 0x6bc88).
+int32_t FaceID( Cell boundary, int axis )
+{
+	return 3 * ((boundary.x*Stride + boundary.y)*Stride + boundary.z) + 4 + axis;
+}
+
+struct Side
+{
+	int32_t id;
+	string material;
+};
+
+using Sides = std::array<Side,6>;
+
+const char *Tile( int face, bool white, bool small = false )
+{
+	if ( !white )
+	{
+		if ( face % 3 == 2 ) return "metal/black_floor_metal_001c";
+		return small ? "metal/black_wall_metal_002b" : "metal/black_wall_metal_002c";
+	}
+	if ( face == 2 ) return "tile/white_floor_tile002a";
+	if ( face == 5 || small ) return "tile/white_wall_tile003f";
+	return "tile/white_wall_tile003a";
+}
+
+struct Object
+{
+	const Item *item = nullptr;
+	const Definition *def = nullptr;
+	const Object *target = nullptr;
+	bool hasDropper = false;
+	string name;
+	Cell origin;
+	Fields values;
+	std::vector<int32_t> faceIDs;
+	std::vector<std::pair<string,string>> outputs;
+	int standard = 0, polarity = 0;
+};
+
+// VMFEntityOutputs / ELF 0x117fa0 uses ESC separators and an empty
+// parameter. The receiver instance resolves the actual counter input.
+void Wire( Object &from, const string &to, const Fields &outputs, const Fields &inputs )
+{
+	for ( const char *action : { "Activate", "Deactivate" } )
+	{
+		string output = Field(outputs,action), input = Field(inputs,action);
+		if ( !output.empty() && !input.empty() )
+			from.outputs.emplace_back(output, to + "\x1b" + input + "\x1b\x1b" "0" "\x1b-1");
+	}
+}
+
+Cell Magnitude( Cell p )
+{
+	return Cell(std::abs(p.x),std::abs(p.y),std::abs(p.z));
+}
+
+class Exporter
+{
+public:
+	Exporter( const Chamber &chamber, const Catalog &catalog, bool coop, bool dev )
+		: grid(chamber.grid), coop(coop), dev(dev), catalog(catalog), chamber(chamber) {}
+
+	int64_t entities = 0, brushes = 0, sides = 0, overlays = 0;
+	bool counting = false;
+
+	bool Write( string &out )
+	{
+		if ( !Prepare() )
+			return false;
+		Begin("versioninfo");
+		Key("editorversion","400");
+		Key("editorbuild","5304");
+		Key("mapversion","1");
+		Key("formatversion","100");
+		Key("prefab","0");
+		End();
+		Begin("visgroups");
+		End();
+		Begin("viewsettings");
+		Key("bSnapToGrid","1");
+		Key("bShowGrid","1");
+		Key("bShowLogicalGrid","0");
+		Key("nGridSpacing","16");
+		Key("bShow3DGrid","0");
+		End();
+		if ( !World() )
+			return false;
+
+		for ( const Object &obj : objects )
+			if ( obj.def && !ExportItem(obj) )
+				return false;
+		Lights();
+		Begin("cameras");
+		Key("activecamera","-1");
+		End();
+		Begin("cordons");
+		Key("active","0");
+		End();
+		if ( failed )
+			return false;
+		out.swap(text);
+		return true;
+	}
+
+private:
+	const Grid &grid;
+	const bool coop, dev;
+	const Catalog &catalog;
+	const Chamber &chamber;
+	string text, indent;
+	bool failed = false, paint = false;
+	int32_t nextID = 3*Stride*Stride*Stride + 4;
+	int32_t brushCount = 0;
+	std::vector<Object> objects;
+	std::set<Point> cutouts;
+
+	void Begin( const char *name )
+	{
+		if ( counting ) return;
+		text += indent + name + "\n" + indent + "{\n";
+		indent += '\t';
+	}
+	void End()
+	{
+		if ( counting ) return;
+		indent.pop_back();
+		text += indent + "}\n";
+	}
+	void Key( const string &key, const string &val )
+	{
+		if ( counting ) return;
+		if ( key.find_first_of("\"\r\n") != string::npos || val.find_first_of("\"\r\n") != string::npos ||
+			key.find('\0') != string::npos || val.find('\0') != string::npos )
+		{
+			failed = true;
+			return;
+		}
+		text += indent + "\"" + key + "\" \"" + val + "\"\n";
+	}
+	void Entity( const char *kind, const string &name = "" )
+	{
+		++entities;
+		if ( counting ) return;
+		Begin("entity");
+		Key("id",to_string(++nextID));
+		Key("classname",kind);
+		if ( !name.empty() )
+			Key("targetname",name);
+	}
+
+	bool Prepare();
+	bool World();
+	void Brush( Cell low, Cell high, const Sides &sides );
+	Sides Uniform( const string &material );
+	void Lights();
+	void Goo( Cell p );
+	bool Hazard( const Object &obj );
+	void Catapult( const Object &obj );
+	bool ExportItem( const Object &obj );
+	bool InstanceAt( const Definition &def, size_t index, Cell origin, Cell angles, const string &name );
+	void Replacements( const Object &obj );
+	bool Elevators( const Definition &def );
+	void ExitSigns( const Object &obj );
+	void Sign( const string &name, const string &material, int32_t id, Cell pos,
+	           Cell normal, Cell u, Cell v, int width, int height );
+	bool Signs( const Object &obj );
+	bool Portalable( Cell p, Cell normal ) const;
+};
+
+bool Exporter::Portalable( Cell p, Cell normal ) const
+{
+	Cell boundary = p;
+	for ( int i = 0; i < 3; ++i )
+	{
+		if ( !normal.Axis(i) ) continue;
+		if ( normal.Axis(i) > 0 ) boundary = p + normal;
+		return grid.At(boundary).portal[i];
+	}
+	return false;
+}
+
+bool Exporter::Prepare()
+{
+	objects.resize(chamber.items.size());
+	for ( size_t i = 0; i < objects.size(); ++i )
+	{
+		const Item &item = chamber.items[i];
+		if ( Field(item.properties,"Enabled") == "0" ||
+		     ((item.type == "ITEM_DROPPER_PAINT" || item.type == "ITEM_DROPPER_CUBE") &&
+		      Field(item.properties,"ITEM_PROPERTY_DROPPER_ENABLED") == "0") )
+			continue;
+		bool isCoopDoor = item.type == "ITEM_COOP_ENTRY_DOOR" || item.type == "ITEM_COOP_EXIT_DOOR";
+		bool isDoor = isCoopDoor || item.type == "ITEM_ENTRY_DOOR" || item.type == "ITEM_EXIT_DOOR";
+		string type = item.type;
+		if ( isDoor && isCoopDoor != coop )
+		{
+			// New single-player chambers may not have saved their alternate doors yet.
+			type = coop ? "ITEM_COOP_" + type.substr(5) : "ITEM_" + type.substr(10);
+			if ( std::any_of(chamber.items.begin(),chamber.items.end(),
+				[&type](const Item &other) { return other.type == type && Field(other.properties,"Enabled") != "0"; }) )
+				continue;
+		}
+		auto it = catalog.find(type);
+		if ( it == catalog.end() || !grid.Contains(item.pos) )
+			return false;
+		const Definition &def = it->second;
+		Object &obj = objects[i];
+		obj.item = &item;
+		obj.def = &def;
+		obj.name = def.targetName + to_string(i);
+		obj.values = def.defaults;
+		for ( const auto &p : item.properties )
+			obj.values[p.first] = p.second;
+		for ( float f : item.local )
+			if ( !std::isfinite(f) || std::fabs(f) > Grid::MaxSize )
+				return false;
+		// VMFEntityOrigin (ELF 0xeebd0) scales both the cell and local
+		// position, then adds the unrotated Exporting/Offset in map units.
+		obj.origin = Times(item.pos,Scale) + def.offset + Cell(
+			int(std::round(item.local[0]*Scale)), int(std::round(item.local[1]*Scale)),
+			int(std::round(item.local[2]*Scale)) );
+		if ( type == "ITEM_BARRIER_HAZARD" )
+		{
+			auto out = def.outputs.find("CONNECTION_HAZARD");
+			auto brush = def.inputs.find("CONNECTION_HAZARD_BRUSH");
+			auto model = def.inputs.find("CONNECTION_HAZARD_MODEL");
+			if ( out == def.outputs.end() || model == def.inputs.end() || brush == def.inputs.end() )
+				return false;
+			Wire(obj,obj.name+"_brush",out->second,brush->second);
+			Wire(obj,obj.name+"_modelStart",out->second,model->second);
+			Wire(obj,obj.name+"_modelEnd",out->second,model->second);
+		}
+		if ( item.type == "ITEM_PAINT_SPLAT" || item.type == "ITEM_DROPPER_PAINT" )
+			paint = true;
+		Basis basis(item.angles);
+		for ( Cell local : def.embedded )
+		{
+			Cell q = item.pos + basis.Apply(local + Cell(0,0,-1));
+			cutouts.insert({{q.x,q.y,q.z}});
+		}
+	}
+
+	for ( const Connection &link : chamber.connections )
+	{
+		if ( size_t(link.sender) >= objects.size() || size_t(link.receiver) >= objects.size() ||
+			link.sender == link.receiver )
+			return false;
+		Object &from = objects[link.sender], &to = objects[link.receiver];
+		if ( !from.def || !to.def )
+			continue;
+		if ( link.type == "CONNECTION_BOX_DROPPER" || link.type == "CONNECTION_PAINT_DROPPER" )
+		{
+			from.hasDropper = true;
+			continue;
+		}
+		if ( link.type == "CONNECTION_CATAPULT_TARGET" )
+		{
+			from.target = &to;
+			from.values["ITEM_PROPERTY_TARGET_NAME"] = from.name + "-target";
+			continue;
+		}
+		bool polarity = link.type == "CONNECTION_TBEAM_POLARITY";
+		auto src = from.def->outputs.find(polarity ? "CONNECTION_STANDARD" : link.type);
+		auto dst = to.def->inputs.find(link.type);
+		if ( link.type == "CONNECTION_STANDARD" ) ++to.standard;
+		if ( polarity ) ++to.polarity;
+		if ( src == from.def->outputs.end() || dst == to.def->inputs.end() )
+		{
+			// Mechanical dependencies (e.g. anchor to extent) aren't Source I/O.
+			if ( polarity || link.type == "CONNECTION_STANDARD" ) return false;
+			continue;
+		}
+		Wire(from,to.name,src->second,dst->second);
+	}
+	return true;
+}
+
+// CMapFile::PlaneFromPoints uses (p0-p1) cross (p2-p1). The cyclic
+// permutation of axes keeps the normal pointing away from the solid.
+void Exporter::Brush( Cell low, Cell high, const Sides &sides )
+{
+	++brushCount;
+	if ( (!counting && brushCount > 8192) || low.x >= high.x || low.y >= high.y || low.z >= high.z )
+	{
+		failed = true;
+		return;
+	}
+	++brushes;
+	this->sides += 6;
+	if ( counting ) return;
+	Begin("solid");
+	Key("id",to_string(++nextID));
+	for ( int i = 0; i < 6; ++i )
+	{
+		const int axis = i % 3, u = (axis+1)%3, v = (axis+2)%3;
+		Cell delta(high.x-low.x,high.y-low.y,high.z-low.z);
+		Cell base = low;
+		if ( i < 3 )
+			base = base + Times(Grid::Normal(axis+3),delta.Axis(axis));
+		Cell a = base + Times(Grid::Normal(u+3),delta.Axis(u));
+		Cell b = base + Times(Grid::Normal(v+3),delta.Axis(v));
+		if ( i >= 3 ) std::swap(a,b);
+		Begin("side");
+		Key("id",to_string(sides[i].id ? sides[i].id : ++nextID));
+		Key("plane","(" + VectorText(a) + ") (" + VectorText(base) + ") (" + VectorText(b) + ")");
+		Key("material",sides[i].material);
+		Key("uaxis",axis == 0 ? "[0 1  0 0] 0.25" : axis == 1 ? "[1 0  0 0] 0.25" : "[1  0 0 0] 0.25");
+		Key("vaxis",axis == 2 ? "[0 -1 0 0] 0.25" : "[0 0 -1 0] 0.25");
+		Key("rotation","0");
+		Key("lightmapscale","16");
+		Key("smoothing_groups","0");
+		End();
+	}
+	Begin("editor");
+	Key("color","0 183 193");
+	Key("visgroupshown","1");
+	Key("visgroupautoshown","1");
+	End();
+	End();
+}
+
+Sides Exporter::Uniform( const string &material )
+{
+	Sides sides;
+	for ( Side &s : sides ) s = {0,material};
+	return sides;
+}
+
+bool Exporter::World()
+{
+	Begin("world");
+	Key("id",to_string(++nextID));
+	Key("mapversion","1");
+	Key("classname","worldspawn");
+	Key("detailmaterial","detail/detailsprites");
+	Key("detailvbsp","detail.vbsp");
+	Key("maxblobcount","250");
+	Key("maxpropscreenwidth","-1");
+	Key("skyname","sky_black_nofog");
+	Key("paintinmap",paint ? "1" : "0");
+	Cell size = grid.Size();
+	for ( int x = -1; x <= size.x; ++x )
+		for ( int y = -1; y <= size.y; ++y )
+			for ( int z = -1; z <= size.z; ++z )
+			{
+				Cell p(x,y,z);
+				if ( !grid.Solid(p) || cutouts.count({{x,y,z}}) )
+					continue;
+				Sides sides = Uniform(NoDraw);
+				bool visible = false;
+				for ( int i = 0; i < 6; ++i )
+				{
+					Cell n = Grid::Normal((i+3)%6);
+					Cell air = p + n;
+					if ( grid.Solid(air) ) continue;
+					Cell boundary = i < 3 ? air : p;
+					sides[i] = { FaceID(boundary,i%3), Tile(i,grid.At(boundary).portal[i%3]) };
+					visible = true;
+				}
+				if ( visible )
+					Brush(Times(p,Scale),Times(p+Cell(1,1,1),Scale),sides);
+				if ( failed ) return false;
+			}
+	for ( Object &obj : objects )
+	{
+		if ( !obj.def || obj.hasDropper ) continue;
+		const Item &item = *obj.item;
+		Basis basis(item.angles);
+		for ( const EmbedFace &face : obj.def->faces )
+		{
+			Cell center = Times(item.pos,Scale) + Cell(64,64,64)
+				+ basis.Apply(face.center + Cell(-64,-64,-192));
+			Cell extent = basis.Apply(face.dimensions);
+			extent = Cell(std::abs(extent.x)/2,std::abs(extent.y)/2,std::abs(extent.z)/2);
+			int side = 0;
+			while ( side < 6 && !(Grid::Normal((side+3)%6) == basis.z) ) ++side;
+			if ( side == 6 ) return false;
+			Sides walls = Uniform(NoDraw);
+			walls[side].material = Tile(side,Portalable(item.pos,Times(basis.z,-1)),face.grid == "4x4");
+			if ( !obj.def->overlays.empty() )
+			{
+				walls[side].id = ++nextID;
+				obj.faceIDs.push_back(nextID);
+			}
+			// The requested center names the exposed plane, not the brush center.
+			center = center + Times(basis.z,-face.dimensions.z/2);
+			Brush(center + Times(extent,-1), center + extent,walls);
+		}
+		// The door clears a 3x3 volume. Its exit overlays still need a
+		// brush side in this VMF (instance side IDs are remapped by VBSP).
+		// The backing panel in newchamber.bsp is four units deep.
+		if ( obj.def->type == "ITEM_EXIT_DOOR" && !basis.z.z )
+		{
+			Cell above = item.pos + Cell(0,0,1);
+			Cell panel = above + Times(basis.z,-1);
+			if ( !grid.Solid(above) && grid.Solid(panel) &&
+			     cutouts.count({{panel.x,panel.y,panel.z}}) )
+			{
+				int axis = basis.z.x ? 0 : 1;
+				int side = axis + (basis.z.Axis(axis) < 0 ? 3 : 0);
+				Cell boundary = side < 3 ? above : panel;
+				Sides walls = Uniform(NoDraw);
+				walls[side] = { FaceID(boundary,axis), Tile(side,grid.At(boundary).portal[axis]) };
+				Cell low = Times(panel,Scale), high = low + Cell(128,128,128);
+				if ( side < 3 ) low = low + Times(basis.z,124);
+				else high = high + Times(basis.z,124);
+				Brush(low,high,walls);
+			}
+		}
+		if ( item.type == "ITEM_GOO" )
+		{
+			Sides liquid = Uniform(NoDraw);
+			liquid[2].material = "nature/toxicslime_puzzlemaker_cheap";
+			Cell p = Times(item.pos,Scale);
+			Brush(p,p+Cell(128,128,96),liquid);
+		}
+	}
+	End();
+	return brushCount != 0 && !failed;
+}
+
+void Exporter::Lights()
+{
+	// The shipped newchamber has lights at 64 and 576 on each horizontal axis.
+	Cell size = grid.Size();
+	auto it = catalog.find("ITEM_POINT_LIGHT");
+	if ( it == catalog.end() ) return;
+	for ( int x = 0; x < size.x; x += 4 )
+		for ( int y = 0; y < size.y; y += 4 )
+			for ( int z = 0; z < size.z; z += 4 )
+			{
+				Cell p(x,y,z);
+				if ( grid.Solid(p) ) continue;
+				if ( !InstanceAt(it->second,0,Times(p,Scale)+it->second.offset,Cell(),"") )
+				{
+					failed = true;
+					return;
+				}
+				End();
+			}
+}
+
+void Exporter::Goo( Cell p )
+{
+	Cell floor = Times(p,Scale);
+	Entity("trigger_hurt");
+	Key("damage","1000");
+	Key("damagecap","1000");
+	Key("damagemodel","0");
+	Key("damagetype","262144");
+	Key("nodmgforce","0");
+	Key("spawnflags","4097");
+	Key("StartDisabled","0");
+	Brush(floor,floor+Cell(128,128,96),Uniform("TOOLS/TOOLSTRIGGER"));
+	End();
+	Entity("trigger_multiple");
+	Key("spawnflags","4104");
+	Key("StartDisabled","0");
+	Key("wait","0.1");
+	Begin("connections");
+	Key("OnStartTouch","!activator\x1bSilentDissolve\x1b\x1b" "0\x1b-1");
+	Key("OnStartTouch","!activator\x1bKill\x1b\x1b" "0.1\x1b-1");
+	End();
+	Brush(floor,floor+Cell(128,128,96),Uniform("TOOLS/TOOLSTRIGGER"));
+	End();
+}
+
+bool Exporter::InstanceAt( const Definition &def, size_t index, Cell origin, Cell angles, const string &name )
+{
+	if ( index >= def.instances.size() || def.instances[index].name.empty() )
+		return false;
+	if ( counting )
+	{
+		const Instance &instance = def.instances[index];
+		entities += instance.entities;
+		brushes += instance.brushes;
+		sides += instance.sides;
+		return true;
+	}
+	Entity("func_instance",name);
+	Key("file",def.instances[index].name);
+	Key("origin",VectorText(origin));
+	Key("angles",VectorText(angles));
+	return true;
+}
+
+bool Exporter::Elevators( const Definition &def )
+{
+	// Elevator and transition instances are the tail of the entrance list.
+	const size_t count = def.instances.size();
+	if ( count < (coop ? 2u : 3u) ) return false;
+	if ( !coop )
+	{
+		if ( !InstanceAt(def,count-3,{-2000,2000,0},Cell(),"") ) return false;
+		Key("fixup_style","0");
+		Key("replace01",dev ? "$no_player_start 0" : "$no_player_start 1");
+		End();
+	}
+	if ( !InstanceAt(def,count-2,{-2000,-2000,0},Cell(),"") ) return false;
+	Key("fixup_style","0");
+	End();
+	int location = coop ? -3000 : -2500;
+	if ( !InstanceAt(def,count-1,{location,location,0},Cell(),"") ) return false;
+	Key("fixup_style","0");
+	Key("replace01","$arrival_video ???");
+	Key("replace02","$departure_video ???");
+	End();
+	return true;
+}
+
+void Exporter::Replacements( const Object &obj )
+{
+	std::map<int,string> replacements;
+	for ( const auto &pair : obj.def->variables )
+	{
+		auto index = obj.def->indices.find(pair.first);
+		if ( index == obj.def->indices.end() || index->second <= 0 ) continue;
+		string value = Field(obj.values,pair.first);
+		if ( pair.second == "connectioncount" ) value = to_string(obj.standard);
+		if ( pair.second == "connectioncount_polarity" ) value = to_string(obj.polarity);
+		if ( pair.second == "disable_autodrop" || pair.second == "disable_autorespawn" )
+			value = value == "0" ? "1" : "0";
+		if ( !value.empty() && !pair.second.empty() )
+			replacements[index->second] = "$" + pair.second + " " + value;
+	}
+	if ( obj.def->type == "ITEM_DROPPER_PAINT" )
+	{
+		// CItemPaintDropper::Export, ELF 0xdfa40. Bombs have a separate
+		// instance without the continuous stream controls.
+		const string flow = Field(obj.values,"ITEM_PROPERTY_PAINT_FLOW_TYPE","1");
+		if ( flow.size() != 1 || flow[0] < '0' || flow[0] > '4' )
+		{
+			failed = true;
+			return;
+		}
+		int rate = flow[0]-'0';
+		if ( rate < 4 )
+		{
+			static const int blobs[] = {5,10,20,1}, sound[] = {2,2,3,1};
+			replacements[5] = Field(obj.values,"ITEM_PROPERTY_ALLOW_STREAK_PAINT") == "1"
+				? "$streak_time 0.35" : "$streak_time 0";
+			replacements[6] = "$blobs_per_second " + to_string(blobs[rate]);
+			replacements[7] = rate == 3 ? "$spread_angle 0" : "$spread_angle 8";
+			replacements[8] = rate == 3 ? "$render_mode 1" : "$render_mode 0";
+			replacements[9] = "$ambient_sound " + to_string(sound[rate]);
+			replacements[10] = rate == 3 ? "$angled_blobs_per_second 0" : "$angled_blobs_per_second 3";
+		}
+	}
+	for ( const auto &pair : replacements )
+		Key((pair.first < 10 ? "replace0" : "replace") + to_string(pair.first),pair.second);
+}
+
+bool Exporter::Hazard( const Object &obj )
+{
+	// Both model relays and the field brush listen to the base instance.
+	// The laser version shares its targetname across the damage and visible
+	// brushes so Enable and Disable always affect both (ELF 0xc8a20).
+	const bool laser = Field(obj.values,"ITEM_PROPERTY_BARRIER_HAZARD_TYPE") == "1";
+	const Cell angles = obj.item->angles;
+	const Basis basis(angles);
+	int length = 0;
+	while ( !grid.Solid(obj.item->pos + Times(basis.z,length)) ) ++length;
+	if ( length == 0 ) return false;
+	Cell end = obj.origin + Times(basis.z,(length-1)*Scale);
+	Cell reversed(angles.x,angles.y,angles.z%360+180);
+	for ( int i = 0; i < 2; ++i )
+	{
+		if ( !InstanceAt(*obj.def,1,i ? end : obj.origin,i ? reversed : angles,
+		                 obj.name + (i ? "_modelEnd" : "_modelStart")) )
+			return false;
+		Key("replace01",laser ? "$skin 2" : "$skin 0");
+		End();
+	}
+	const Cell center = obj.origin + Times(basis.z,(length-1)*64);
+	const Cell extent = Magnitude(basis.Apply(Cell(64,1,length*64)));
+	const string name = obj.name+"_brush";
+	if ( laser )
+	{
+		Entity("trigger_hurt",name);
+		Key("origin",VectorText(center));
+		Key("damage","500");
+		Key("damagecap","500");
+		Key("damagemodel","0");
+		Key("damagetype","256");
+		Key("nodmgforce","1");
+		Key("spawnflags","1");
+		Key("StartDisabled","0");
+		Brush(center+Times(extent,-1),center+extent,Uniform("tools/toolstrigger"));
+		End();
+		Entity("func_brush",name);
+		Key("origin",VectorText(center));
+		Key("renderamt","255");
+		Key("rendercolor","255 255 255");
+		Key("renderfx","14");
+		Key("rendermode","0");
+		Key("Solidity","1");
+		Key("spawnflags","2");
+		Key("StartDisabled","0");
+		Brush(center+Times(extent,-1),center+extent,Uniform("effects/laserplane"));
+	}
+	else
+	{
+		Entity("trigger_portal_cleanser",name);
+		Key("origin",VectorText(center));
+		Key("drawinfastreflection","0");
+		Key("spawnflags","4105");
+		Key("StartDisabled","0");
+		Key("UseScanline","1");
+		Key("Visible","1");
+		const Cell tile = Magnitude(basis.Apply(Cell(64,1,64)));
+		for ( int i = 0; i < length; ++i )
+		{
+			Cell pos = obj.origin + Times(basis.z,i*Scale);
+			Sides walls = Uniform(NoDraw);
+			for ( int axis = 0; axis < 3; ++axis )
+			{
+				if ( !basis.y.Axis(axis) ) continue;
+				if ( length == 1 )
+					walls[axis].material = walls[axis+3].material = "EFFECTS/FIZZLER";
+				else if ( i == 0 || i == length-1 )
+				{
+					bool left = (i == 0) == (basis.y.Axis(axis) > 0);
+					walls[axis].material = left ? "EFFECTS/FIZZLER_L" : "EFFECTS/FIZZLER_R";
+					walls[axis+3].material = left ? "EFFECTS/FIZZLER_R" : "EFFECTS/FIZZLER_L";
+				}
+				else
+					walls[axis].material = walls[axis+3].material = "EFFECTS/FIZZLER_CENTER";
+			}
+			Brush(pos+Times(tile,-1),pos+tile,walls);
+		}
+	}
+	End();
+	return !failed;
+}
+
+void Exporter::Catapult( const Object &obj )
+{
+	const Basis basis(obj.item->angles);
+	Cell target = obj.target->origin;
+	Cell pos = obj.origin + Times(basis.z,-56);
+	Cell extent = Magnitude(basis.Apply(Cell(48,48,8)));
+	string speed = Field(obj.values,"ITEM_PROPERTY_CATAPULT_SPEED","500");
+	bool straight = pos.x == target.x && pos.y == target.y;
+	Entity("info_target",obj.name+"-target");
+	Key("origin",VectorText(target));
+	End();
+	Entity("trigger_catapult",obj.name+"-trigger");
+	Key("origin",VectorText(pos));
+	Key("launchTarget",obj.name+"-target");
+	Key("spawnflags","4105");
+	Key("StartDisabled","0");
+	Key("Visible","0");
+	Key("physicsSpeed",speed);
+	Key("playerSpeed",speed);
+	Key("AirCtrlSupressionTime","0");
+	Begin("connections");
+	Key("OnCatapulted",obj.name+"\x1binstance:animate_" + (straight ? "straightup" : "angled") +
+	    "_relay;Trigger\x1b\x1b" "0\x1b-1");
+	End();
+	Brush(pos+Times(extent,-1),pos+extent,Uniform("tools/toolstrigger"));
+	End();
+}
+
+void Exporter::Sign( const string &name, const string &material, int32_t id, Cell pos,
+                     Cell normal, Cell u, Cell v, int width, int height )
+{
+	++overlays;
+	Entity("info_overlay",name);
+	Key("material",material);
+	Key("origin",VectorText(pos));
+	Key("BasisOrigin",VectorText(pos));
+	Key("BasisNormal",VectorText(normal));
+	Key("BasisU",VectorText(u));
+	Key("BasisV",VectorText(v));
+	Key("StartU","0");
+	Key("EndU","1");
+	Key("StartV","1");
+	Key("EndV","0");
+	Key("sides",to_string(id));
+	Key("uv0",VectorText({-width/2,-height/2,0}));
+	Key("uv1",VectorText({-width/2,height/2,0}));
+	Key("uv2",VectorText({width/2,height/2,0}));
+	Key("uv3",VectorText({width/2,-height/2,0}));
+	End();
+}
+
+bool Exporter::Signs( const Object &obj )
+{
+	const Basis basis(obj.item->angles);
+	for ( const Overlay &sign : obj.def->overlays )
+	{
+		// Embedded surfaces get their own side IDs. Resolve in local space
+		// so rotating the item preserves the attachment of each pictogram.
+		size_t i = 0;
+		for ( ; i < obj.faceIDs.size(); ++i )
+		{
+			const EmbedFace &face = obj.def->faces[i];
+			if ( std::abs(sign.center.x-face.center.x)*2 <= face.dimensions.x &&
+			     std::abs(sign.center.y-face.center.y)*2 <= face.dimensions.y )
+				break;
+		}
+		if ( i == obj.faceIDs.size() ) return false;
+		Cell pos = obj.origin + basis.Apply(sign.center + Cell(-64,-64,-64));
+		Basis rotation(Cell(0,sign.rotation,0));
+		Sign("",sign.material,obj.faceIDs[i],pos,basis.z,basis.Apply(rotation.x),
+		     basis.Apply(rotation.y),sign.dimensions.x,sign.dimensions.y);
+	}
+	return true;
+}
+
+void Exporter::ExitSigns( const Object &obj )
+{
+	const Item &item = *obj.item;
+	Basis basis(item.angles);
+	Cell above = item.pos + Cell(0,0,1);
+	if ( !grid.Contains(above) || grid.Solid(above) ||
+		!grid.Solid(above + Times(basis.z,-1)) || basis.z.z != 0 )
+		return;
+	Cell boundary = above;
+	if ( basis.z.x < 0 || basis.z.y < 0 ) boundary = above + Times(basis.z,-1);
+	int32_t id = FaceID(boundary,basis.z.x ? 0 : 1);
+	Cell u = Times(basis.y,-1);
+	for ( int sign = 0; sign < 2; ++sign )
+	{
+		Cell origin = obj.origin + Cell(0,0,144) + Times(basis.z,-64) + Times(u,sign ? -16 : -48);
+		Sign(sign ? "exitdoor_arrow" : "exitdoor_stickman",
+		     sign ? "signage/signage_overlay_arrow" : "signage/signage_exit",
+		     id,origin,basis.z,u,{0,0,1},32,32);
+	}
+}
+
+bool Exporter::ExportItem( const Object &obj )
+{
+	const Item &item = *obj.item;
+	const Definition &def = *obj.def;
+	const string &type = def.type;
+	if ( type == "ITEM_GOO" )
+	{
+		Goo(item.pos);
+		return true;
+	}
+	if ( type.find("_EXTENT") != string::npos || type == "ITEM_CATAPULT_TARGET" || obj.hasDropper )
+		return true;
+	if ( !obj.def->overlays.empty() && !Signs(obj) )
+		return false;
+	const bool entry = type == "ITEM_ENTRY_DOOR" || type == "ITEM_COOP_ENTRY_DOOR";
+	const bool exit = type == "ITEM_EXIT_DOOR" || type == "ITEM_COOP_EXIT_DOOR";
+	const bool white = Portalable(item.pos,Times(Basis(item.angles).z,-1));
+	size_t index = 0;
+	string selector;
+	if ( entry || exit )
+		selector = Field(obj.values,"DoorInstanceID",Field(obj.values,"ITEM_PROPERTY_DOOR_INSTANCE_ID","0"));
+	else if ( type == "ITEM_BUTTON_FLOOR" || type == "ITEM_CUBE" )
+		selector = Field(obj.values,def.subTypeProperty,"0");
+	if ( !selector.empty() )
+	{
+		if ( selector.size() > 3 ) return false;
+		for ( char digit : selector )
+		{
+			if ( digit < '0' || digit > '9' ) return false;
+			index = index * 10 + digit - '0';
+		}
+	}
+	if ( type == "ITEM_BUTTON_FLOOR" ) index = index*2 + !white;
+	if ( type == "ITEM_DROPPER_PAINT" && Field(obj.values,"ITEM_PROPERTY_PAINT_FLOW_TYPE") == "4" )
+		index = 1;
+	if ( type == "ITEM_RAIL_PLATFORM" )
+		index = Field(obj.values,"ITEM_PROPERTY_RAIL_OSCILLATE") == "1" ? 5 : 4;
+	if ( !InstanceAt(def,index,obj.origin,item.angles,obj.name) )
+		return false;
+	if ( !obj.outputs.empty() )
+	{
+		Begin("connections");
+		for ( const auto &output : obj.outputs )
+			Key(output.first,output.second);
+		End();
+	}
+	Replacements(obj);
+	if ( entry || exit )
+		Key(entry ? "replace01" : "replace03",dev ? "$no_player_start 1" : "$no_player_start 0");
+	End();
+	if ( type == "ITEM_BARRIER_HAZARD" ) return Hazard(obj);
+	if ( type == "ITEM_CATAPULT" )
+	{
+		if ( !obj.target ) return false;
+		Catapult(obj);
+	}
+	if ( entry || exit )
+	{
+		size_t tail = entry ? (coop ? 4 : 5) : 2;
+		if ( def.instances.size() <= tail || index >= def.instances.size()-tail ) return false;
+		size_t frame = def.instances.size() - tail + (!white && !(coop && entry));
+		if ( !InstanceAt(def,frame,obj.origin,item.angles,"") ) return false;
+		End();
+		if ( entry ) return Elevators(def);
+		if ( !coop ) ExitSigns(obj);
+	}
+	if ( type == "ITEM_TBEAM" || type == "ITEM_RAIL_PLATFORM" )
+	{
+		if ( !InstanceAt(def,type == "ITEM_TBEAM" ? 1 + !white : 6,obj.origin,item.angles,"") )
+			return false;
+		End();
+	}
+	return true;
+}
+}
+
+bool ExportVMF( const Chamber &chamber, const Catalog &catalog, bool coop, bool dev, std::string &out )
+{
+	return Exporter(chamber,catalog,coop,dev).Write(out);
+}
+
+bool CountVMF( const Chamber &chamber, const Catalog &catalog, bool coop,
+               int64_t &entities, int64_t &brushes, int64_t &sides, int64_t &overlays )
+{
+	Exporter exporter(chamber,catalog,coop,false);
+	exporter.counting = true;
+	string unused;
+	if ( !exporter.Write(unused) ) return false;
+	entities = exporter.entities;
+	brushes = exporter.brushes;
+	sides = exporter.sides;
+	overlays = exporter.overlays;
+	return true;
+}
+}

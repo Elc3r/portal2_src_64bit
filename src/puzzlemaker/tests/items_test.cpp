@@ -1,0 +1,133 @@
+#include "../datamodel.h"
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <set>
+#include "tier1/keyvalues.h"
+
+using namespace peti;
+
+#define CHECK( expression ) do { if ( !(expression) ) { \
+	std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expression); return 1; } } while (0)
+
+static Item Make( const char *type, Cell pos, Cell angles = Cell() )
+{
+	Item item;
+	item.type = type;
+	item.pos = pos;
+	item.angles = angles;
+	return item;
+}
+
+int main( int argc, char **argv )
+{
+	CHECK( argc == 2 );
+	std::ifstream file(argv[1]);
+	CHECK( file.good() );
+	std::string text( (std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>() );
+	KeyValues::AutoDelete data( "ItemData" );
+	CHECK( data->LoadFromBuffer(argv[1], text.c_str()) );
+	Catalog catalog;
+	CHECK( ParseCatalog(*data,catalog) && catalog.size() == 42 );
+	auto &button = catalog.at("ITEM_BUTTON_PEDESTAL");
+	CHECK( button.defaults.at("ITEM_PROPERTY_TIMER_DELAY") == "3" );
+	CHECK( button.indices.at("ITEM_PROPERTY_TIMER_DELAY") == 1 );
+	CHECK( button.variables.at("ITEM_PROPERTY_TIMER_DELAY") == "timer_delay" );
+	CHECK( button.outputs.at("CONNECTION_STANDARD").at("Activate") == "instance:relay_activated;OnTrigger" );
+	CHECK( button.instances.size() == 1 && button.instances.front().entities == 7 );
+	CHECK( button.subtypes[0].models[0].mesh == "switch.3ds" );
+	CHECK( button.subtypes[0].sounds.at("SOUND_CREATED") == "P2Editor.PlaceButton" );
+	CHECK( catalog.at("ITEM_ENTRY_DOOR").embedded.size() == 36 );
+	CHECK( catalog.at("ITEM_CATAPULT").overlays.size() == 3 );
+	CHECK( catalog.at("ITEM_LASER_CATCHER_CENTER").faces.size() == 4 );
+	CHECK( catalog.at("ITEM_CUBE").subtypes.size() == 5 );
+	CHECK( !catalog.at("ITEM_OBSERVATION_ROOM").copyable );
+
+	Chamber c;
+	c.Initialize();
+	CHECK( c.Valid(catalog) && !c.OverLimits(catalog) );
+	// CPuzzleMaker::NewPuzzle also creates two inactive cooperative doors.
+	// Their zeroed transforms do not take part in collision detection.
+	Chamber withCoop = c;
+	for ( Item &item : withCoop.items )
+		item.properties = catalog.at(item.type).defaults;
+	for ( int i = 0; i < 2; ++i )
+	{
+		withCoop.items[i].properties["Enabled"] = "1";
+		Item door = Make(i ? "ITEM_COOP_EXIT_DOOR" : "ITEM_COOP_ENTRY_DOOR",Cell());
+		door.deletable = false;
+		door.properties = { {"Enabled","0"}, {"DoorInstanceID","0"}, {"Facing","0 0 0"},
+			{"ITEM_PROPERTY_CONNECTION_COUNT","0"}, {"ITEM_PROPERTY_START_OPEN","1"} };
+		withCoop.connections.push_back({i,int32_t(withCoop.items.size()),"CONNECTION_BARRIER_ANCHOR_TO_EXTENT"});
+		withCoop.items.push_back(door);
+	}
+	CHECK( withCoop.Valid(catalog) && withCoop.Budget(catalog) == c.Budget(catalog) );
+	withCoop.items[3].properties["Enabled"] = "1";
+	CHECK( !withCoop.Valid(catalog) );
+	CHECK( !c.Remove(0) && !c.Copy(catalog,1,Cell(4,5,0)) );
+	CHECK( !c.Place(catalog, Make("ITEM_CUBE",{3,0,1},{-90,-90,0})) );
+	CHECK( !c.Place(catalog, Make("ITEM_BUTTON_PEDESTAL",{2,2,2})) );
+	CHECK( !c.Place(catalog, Make("ITEM_TURRET",{2,2,-1})) );
+	CHECK( !c.Place(catalog, Make("ITEM_UNKNOWN",{0,0,0})) );
+	CHECK( c.Place(catalog, Make("ITEM_BUTTON_PEDESTAL",{2,3,0})) );
+	CHECK( !c.Place(catalog, Make("ITEM_BUTTON_FLOOR",{2,3,0})) );
+	CHECK( c.Place(catalog, Make("ITEM_TBEAM",{3,2,0})) );
+	CHECK( c.Connect(catalog,3,4,"CONNECTION_STANDARD") );
+	CHECK( !c.Connect(catalog,3,4,"CONNECTION_STANDARD") );
+	CHECK( !c.Connect(catalog,4,3,"CONNECTION_STANDARD") );
+	CHECK( c.Connect(catalog,3,4,"CONNECTION_TBEAM_POLARITY") );
+	CHECK( c.items[4].properties.at("ITEM_PROPERTY_CONNECTION_COUNT_POLARITY") == "1" );
+	CHECK( c.Copy(catalog,3,{3,3,0}) && c.Connect(catalog,5,4,"CONNECTION_STANDARD") );
+	CHECK( c.Remove(3) && c.connections.size() == 1 );
+	CHECK( c.connections.front().sender == 4 && c.connections.front().receiver == 3 );
+	CHECK( c.items[3].properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "1" );
+	CHECK( c.items[3].properties.at("ITEM_PROPERTY_CONNECTION_COUNT_POLARITY") == "0" );
+	CHECK( c.Place(catalog, Make("ITEM_CUBE",{4,2,0})) );
+	CHECK( c.items[6].type == "ITEM_DROPPER_CUBE" && c.items[6].pos == Cell(4,2,3) );
+	CHECK( c.Place(catalog,Make("ITEM_CUBE",{4,3,0}),5) );
+	CHECK( c.items[6].pos == Cell(4,3,3) );
+	CHECK( !c.Place(catalog,Make("ITEM_CUBE",{4,2,1}),5) );
+	CHECK( c.items[5].pos == Cell(4,3,0) && c.items[6].pos == Cell(4,3,3) );
+	CHECK( c.Valid(catalog) && c.Remove(5) && c.items.size() == 5 && c.connections.size() == 1 );
+	CHECK( c.Place(catalog,Make("ITEM_LASER_CATCHER_CENTER",{4,2,0})) );
+	CHECK( c.Place(catalog,Make("ITEM_LIGHT_PANEL",{4,2,0})) );
+	CHECK( c.Place(catalog,Make("ITEM_BARRIER_HAZARD",{5,2,0})) );
+	CHECK( c.Connect(catalog,5,7,"CONNECTION_STANDARD") && c.Valid(catalog) );
+	Chamber incomplete = c;
+	incomplete.connections.erase(incomplete.connections.begin()+1);
+	CHECK( !incomplete.Valid(catalog) );
+	CHECK( !c.Connect(catalog,-1,7,"CONNECTION_STANDARD") );
+	CHECK( c.Remove(7) && c.items.size() == 7 && c.connections.size() == 1 );
+
+	std::set<int> palette;
+	for ( const auto &pair : catalog )
+	{
+		const Definition &def = pair.second;
+		for ( size_t i = 0; i < def.subtypes.size(); ++i )
+		{
+			const SubType &sub = def.subtypes[i];
+			if ( sub.palette.x < 0 )
+				continue;
+			CHECK( palette.insert(sub.palette.y*4 + sub.palette.x).second );
+			Chamber fresh;
+			fresh.Initialize();
+			Item item = Make(def.type.c_str(), {3,3,0});
+			if ( !def.subTypeProperty.empty() )
+				item.properties[def.subTypeProperty] = std::to_string(i);
+			if ( def.invalidSurface.find("FLOOR") != std::string::npos )
+			{
+				item.pos = Cell(3,0,2);
+				item.angles = Cell(-90,-90,0);
+			}
+			CHECK( fresh.Place(catalog,item) && fresh.Valid(catalog) );
+			CHECK( fresh.Remove(3) && fresh.items.size() == 3 && fresh.connections.empty() );
+		}
+	}
+	CHECK( palette.size() == 32 );
+	button.instances[0].entities = 1751;
+	CHECK( c.OverLimits(catalog) );
+	KeyValues::AutoDelete invalid( "ItemData" );
+	CHECK( invalid->LoadFromBuffer("invalid", "\"ItemData\" { \"Item\" { \"Type\" \"ITEM_X\" \"Exporting\" { \"Offset\" \"1 nope 3\" } } }") );
+	CHECK( !ParseCatalog(*invalid,catalog) && catalog.size() == 42 );
+	std::puts("PuzzleMaker catalog, placement, links and limits passed");
+}
