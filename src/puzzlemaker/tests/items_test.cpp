@@ -187,6 +187,7 @@ int main( int argc, char **argv )
 	CHECK( c.Place(catalog, Make("ITEM_CUBE",{4,2,0})) );
 	CHECK( c.items[6].type == "ITEM_DROPPER_CUBE" && c.items[6].pos == Cell(4,2,3) );
 	CHECK( c.SetProperty(catalog,5,"ITEM_PROPERTY_CUBE_TYPE","2") );
+	CHECK( c.items[5].Variant(catalog.at("ITEM_CUBE"))->name == "PORTAL2_PuzzleEditor_Item_reflection_cube" );
 	CHECK( c.items[6].properties.at("ITEM_PROPERTY_CUBE_TYPE") == "2" );
 	CHECK( !c.SetProperty(catalog,5,"ITEM_PROPERTY_CUBE_TYPE","7") );
 	CHECK( c.items[5].properties.at("ITEM_PROPERTY_CUBE_TYPE") == "2" );

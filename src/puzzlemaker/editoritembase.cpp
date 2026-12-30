@@ -336,6 +336,14 @@ bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
 }
 }
 
+const SubType *Item::Variant( const Definition &def ) const
+{
+	if ( def.subtypes.empty() ) return nullptr;
+	auto it = properties.find(def.subTypeProperty);
+	size_t n = it != properties.end() && it->second.size() == 1 ? size_t(it->second[0]-'0') : 0;
+	return &def.subtypes[n < def.subtypes.size() ? n : 0];
+}
+
 bool Item::Active() const
 {
 	auto it = properties.find("Enabled");

@@ -117,6 +117,8 @@ and reloads it as a grating. Screenshots, logs and exports go under
 python3 src/devtools/build_portal2_linux.py --no-steam
 src/puzzlemaker/tests/run_linux.sh
 python3 src/puzzlemaker/tests/run_offscreen.py
+# Exercise the Czech DLC labels
+PETI_LANGUAGE=czech python3 src/puzzlemaker/tests/run_offscreen.py
 ```
 
 For manual testing, start a map before opening the editor. The main menu
@@ -134,7 +136,7 @@ either door to switch between solo and cooperative puzzles.
 
 Drag across a wall to select a rectangle or double-click for a connected
 surface. P sets a common portal state, O inverts each tile and the square
-brackets enable or disable portals. Use + or - to move the selected tiles.
+brackets enable or disable portals. Press - to expand the room or + to add solid tiles.
 WASD pans the view, Q/E and R/F orbit it and Home or H resets it. Shift
 with a middle or right drag also pans. Ctrl+Z undoes an edit and Ctrl+Shift+Z
 redoes it. F9 starts the compiler.

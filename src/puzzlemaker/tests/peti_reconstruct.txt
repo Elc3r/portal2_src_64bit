@@ -76,7 +76,7 @@ Test_PuzzleMakerDrag 206 191 301 222
 Test_RunFrame
 Test_PuzzleMakerKey o
 Test_RunFrame
-Test_PuzzleMakerDrag 530 58 530 58
+Test_PuzzleMakerKey -
 Test_Wait 1
 jpeg peti_reconstruct_wall
 Test_Wait 1

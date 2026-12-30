@@ -29,6 +29,7 @@ try:
         subprocess.run(
             [sys.executable, "src/devtools/build_portal2_linux.py", "--no-steam", "--run",
              "-novid", "-nosound", "-windowed", "-w", "640", "-h", "480",
+             "-language", os.environ.get("PETI_LANGUAGE", "english"),
              "-dev", "-condebug", "+mat_autoload_glshaders", "0",
              "+map", "puzzlemaker/newchamber", "-testscript", script.name],
             cwd=repo, check=True, stdout=out, stderr=subprocess.STDOUT,

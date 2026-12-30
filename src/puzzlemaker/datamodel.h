@@ -146,6 +146,7 @@ struct Item
 	bool deletable = true;
 	Fields properties;
 	bool Active() const;
+	const SubType *Variant( const Definition &def ) const;
 };
 bool RotateOnSurface( Item &item );
 struct Connection

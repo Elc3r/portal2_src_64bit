@@ -12,7 +12,37 @@
 
 namespace peti
 {
-static const char *const actions[] = { "Save", "Undo", "Redo", "Connect", "Build", "Exit" };
+namespace
+{
+struct Caption
+{
+	const char *token, *fallback;
+};
+
+const Caption actions[] = {
+	{ "MainMenu_Save", "Save" }, { "MainMenu_Undo_Button", "Undo" },
+	{ "MainMenu_Redo_Button", "Redo" }, { "ContextMenu_connect_to", "Connect" },
+	{ "MainMenu_Rebuild_Button", "Build" }, { "MainMenu_Exit_Button", "Exit" }
+};
+const Caption faceActions[] = {
+	{ "ContextMenu_carve", "Move out" }, { "ContextMenu_extrude", "Move in" },
+	{ "ContextMenu_portalable", "Portalable" }
+};
+
+std::wstring Translate( vgui::IVGUILocalize *localize, const std::string &key, const std::string &fallback )
+{
+	if ( localize && !key.empty() )
+		if ( const wchar_t *text = localize->Find(key.c_str()) )
+			if ( *text ) return text;
+	wchar_t converted[512];
+	V_UTF8ToUnicode(fallback.c_str(),converted,sizeof(converted));
+	return converted;
+}
+
+std::wstring CaptionText( vgui::IVGUILocalize *localize, const Caption &caption )
+{
+	return Translate(localize,std::string("#PORTAL2_PuzzleEditor_")+caption.token,caption.fallback);
+}
 
 struct Option
 {
@@ -38,8 +68,8 @@ static const Option options[] = {
 	{ "ITEM_PROPERTY_PAINT_TYPE", "Gel type", 0, 3 },
 	{ "ITEM_PROPERTY_PAINT_FLOW_TYPE", "Gel flow", 0, 4 },
 	{ "ITEM_PROPERTY_ALLOW_STREAK_PAINT", "Allow streaks", 0, 1 },
-	{ "ITEM_PROPERTY_BARRIER_TYPE", "Grating", 0, 1 },
-	{ "ITEM_PROPERTY_BARRIER_HAZARD_TYPE", "Laser field", 0, 1 },
+	{ "ITEM_PROPERTY_BARRIER_TYPE", "Barrier type", 0, 1 },
+	{ "ITEM_PROPERTY_BARRIER_HAZARD_TYPE", "Hazard type", 0, 1 },
 	{ "ITEM_PROPERTY_PISTON_LIFT_BOTTOM_LEVEL", "Bottom level", 0, 3 },
 	{ "ITEM_PROPERTY_PISTON_LIFT_TOP_LEVEL", "Top level", 1, 4 },
 	{ "ITEM_PROPERTY_PISTON_LIFT_START_UP", "Start raised", 0, 1 },
@@ -109,14 +139,51 @@ static int Value( const Item &item, const Definition &def, const Option &option 
 	return option.first;
 }
 
-static const char *const faceActions[] = { "Move out  +", "Move in  -", "Invert portals  O" };
-static const int optionWidth = 162, optionHeight = 28;
+std::wstring OptionLabel( vgui::IVGUILocalize *localize, const Option &option )
+{
+	if ( !option.key ) return Translate(localize,"",option.label);
+	std::string suffix = option.key + (sizeof("ITEM_PROPERTY_") - 1);
+	if ( suffix == "DOOR_IS_COOP" ) suffix = "coop_puzzle";
+	return Translate(localize,"#PORTAL2_PuzzleEditor_ContextMenu_"+suffix,option.label);
+}
+
+std::wstring OptionValue( vgui::IVGUILocalize *localize, const Option &option, int value )
+{
+	// Property IDs follow editoritems.txt, not localization file order.
+	static const struct Choice
+	{
+		const char *key, *prefix, *names[5];
+	} choices[] = {
+		{ "ITEM_PROPERTY_CUBE_TYPE", "cube_type_", { "standard","companion","reflective","sphere","frankenturret" } },
+		{ "ITEM_PROPERTY_BUTTON_TYPE", "button_type_", { "weighted","cube","sphere" } },
+		{ "ITEM_PROPERTY_PAINT_TYPE", "paint_type_", { "bounce","speed","conversion","water" } },
+		{ "ITEM_PROPERTY_PAINT_FLOW_TYPE", "paint_flow_type_", { "light","medium","heavy","drip","bomb" } },
+		{ "ITEM_PROPERTY_BARRIER_TYPE", "barrier_type_", { "glass","grating" } },
+		{ "ITEM_PROPERTY_BARRIER_HAZARD_TYPE", "hazard_type_", { "fizzler","laserfield" } }
+	};
+	if ( option.key )
+	{
+		for ( const Choice &choice : choices )
+			if ( !V_strcmp(choice.key,option.key) && size_t(value) < ARRAYSIZE(choice.names) && choice.names[value] )
+				return Translate(localize,std::string("#PORTAL2_PuzzleEditor_ContextMenu_")+choice.prefix+
+				                 choice.names[value],choice.names[value]);
+		if ( !V_strcmp(option.key,"ITEM_PROPERTY_ANGLED_PANEL_TYPE") )
+			return std::to_wstring(AngledPanelDegrees(value))+L"\u00b0";
+	}
+	if ( option.last == 1 ) return value ? L"[x]" : L"[ ]";
+	return std::to_wstring(value);
+}
+
+const int optionHeight = 28;
+int OptionWidth( int w ) { return clamp(w/3,236,336); }
+}
 
 bool CPuzzleMaker::ClickOption()
 {
 	if ( mouseY < 44 ) return false;
 	int w,h;
 	surface->GetScreenSize(w,h);
+	int optionWidth = OptionWidth(w);
 	int x = mouseX - (w-optionWidth-8);
 	if ( x < 0 || x >= optionWidth ) return false;
 	size_t index = (mouseY-44)/optionHeight;
@@ -238,28 +305,36 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 		surface->DrawSetColor(color);
 		surface->DrawFilledRect(ox+x,oy+y,ox+x+width,oy+y+height);
 	};
-	auto label = [&]( int x, int y, const char *text, Color color ) {
-		if ( !font || !*text ) return;
-		wchar_t converted[512];
-		const wchar_t *wide = localize && *text == '#' ? localize->Find(text) : nullptr;
-		if ( !wide )
-		{
-			V_UTF8ToUnicode(text,converted,sizeof(converted));
-			wide = converted;
-		}
-		surface->DrawSetTextFont(font);
-		surface->DrawSetTextColor(color);
-		surface->DrawSetTextPos(ox+x,oy+y);
-		surface->DrawUnicodeString(wide);
+	auto width = [&]( const std::wstring &text ) {
+		int wide,tall;
+		surface->GetTextSize(font,text.c_str(),wide,tall);
+		return wide;
 	};
-	const Color ink(22,33,42,235), white(238,246,250,255), blue(49,163,221,255), orange(255,154,54,255);
+	auto label = [&]( int x, int y, int available, const std::wstring &text ) {
+		if ( !font || text.empty() || available <= 0 ) return;
+		surface->DrawSetTextFont(font);
+		surface->DrawSetTextColor(Color(238,246,250,255));
+		surface->DrawSetTextPos(ox+x,oy+y);
+		if ( width(text) <= available ) { surface->DrawUnicodeString(text.c_str()); return; }
+		size_t lo = 0, hi = text.size();
+		while ( hi-lo > 1 )
+		{
+			size_t mid = (lo+hi)/2;
+			if ( width(text.substr(0,mid)+L"...") <= available ) lo = mid;
+			else hi = mid;
+		}
+		if ( sizeof(wchar_t) == 2 && lo && (text[lo-1] & 0xfc00) == 0xd800 ) --lo;
+		surface->DrawUnicodeString((text.substr(0,lo)+L"...").c_str());
+	};
+	const int optionWidth = OptionWidth(w);
+	const Color ink(22,33,42,235), blue(49,163,221,255), orange(255,154,54,255);
 	int size = TileSize();
 	rect(0,0,w,36,ink);
 	for ( int i = 0; i < 6; ++i )
 	{
 		if ( (mouseX >= 0 && mouseY >= 0 && mouseY < 36 && mouseX*6/w == i) || (i == 3 && connectFrom >= 0) )
 			rect(i*w/6,0,w/6,36,blue);
-		label(i*w/6+14,9,actions[i],white);
+		label(i*w/6+8,9,w/6-14,CaptionText(localize,actions[i]));
 	}
 	int hover = TileAt(mouseX,mouseY);
 	rect(6,44,size*4+4,size*8+4,ink);
@@ -287,61 +362,58 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 			bool over = mouseX >= x && mouseX < x+optionWidth && mouseY >= y && mouseY < y+optionHeight;
 			rect(x,y,optionWidth,optionHeight-1,over ? blue : ink);
 			int value = option->key ? Value(item,def,*option) : extents.Field(*option);
-			if ( option->key && !V_strcmp(option->key,"ITEM_PROPERTY_ANGLED_PANEL_TYPE") )
-				value = AngledPanelDegrees(value);
-			std::string text = option->last == 1 ? (value ? "On" : "Off") : std::to_string(value);
-			label(x+8,y+5,"-",white);
-			label(x+23,y+5,option->label,white);
-			label(x+119,y+5,text.c_str(),white);
-			label(x+147,y+5,"+",white);
+			std::wstring text = OptionValue(localize,*option,value);
+			int valueWidth = MIN(width(text),optionWidth/2-18);
+			label(x+8,y+5,14,L"-");
+			label(x+23,y+5,optionWidth-54-valueWidth,OptionLabel(localize,*option));
+			label(x+optionWidth-23-valueWidth,y+5,valueWidth,text);
+			label(x+optionWidth-15,y+5,14,L"+");
 			y += optionHeight;
 		}
 	}
 	else if ( !selection.empty() )
 	{
 		int x = w-optionWidth-8, y = 44;
-		for ( const char *action : faceActions )
+		const wchar_t *keys[] = { L"-",L"+",L"O" };
+		int index = 0;
+		for ( const Caption &action : faceActions )
 		{
 			bool over = mouseX >= x && mouseX < x+optionWidth && mouseY >= y && mouseY < y+optionHeight;
 			rect(x,y,optionWidth,optionHeight-1,over ? blue : ink);
-			label(x+10,y+5,action,white);
+			label(x+10,y+5,optionWidth-36,CaptionText(localize,action));
+			label(x+optionWidth-18,y+5,16,keys[index++]);
 			y += optionHeight;
 		}
 	}
 	rect(0,h-30,w,30,ink);
 	if ( budget < 0 ) budget = chamber.Budget(catalog);
 	rect(0,h-33,int(w*MIN(1.0f,budget)),3,budget > 1 ? orange : blue);
-	std::string hint = "Drag an item   |   Right drag to orbit   |   Wheel to zoom   |   P for portals   |   +/- to move a wall";
+	std::wstring hint = CaptionText(localize,{"Hint_Edit_26","Right drag to orbit"});
 	if ( selected >= 0 )
 	{
-		const auto &def = catalog.at(chamber.items[selected].type);
-		std::string name = def.type;
-		if ( !def.subtypes.empty() && localize )
-		{
-			std::string token = "#"+def.subtypes.front().name;
-			if ( const wchar_t *title = localize->Find(token.c_str()) )
-			{
-				char labelText[256];
-				if ( V_UnicodeToUTF8(title,labelText,sizeof(labelText)) > 0 ) name = labelText;
-			}
-		}
-		hint = name+"   |   Shift+R to rotate   |   Delete to remove   |   K to connect   |   C to copy";
+		const Item &item = chamber.items[selected];
+		const auto &def = catalog.at(item.type);
+		const SubType *sub = item.Variant(def);
+		hint = Translate(localize,sub ? "#"+sub->name : "",def.type);
+		if ( def.copyable ) hint += L"   |   "+CaptionText(localize,{"Hint_Edit_12","Ctrl-drag to duplicate"});
+		else if ( !def.inputs.empty() ) hint += L"   |   "+CaptionText(localize,{"Hint_Edit_35","K to connect"});
 	}
 	if ( !selection.empty() )
-		hint = std::to_string(selection.size())+" tiles   |   Drag to select a rectangle   |   Double click for a connected surface";
+		hint = std::to_wstring(selection.size())+L"   |   "+CaptionText(localize,{"Hint_Edit_17","Double-click for a connected surface"});
 	if ( hover >= 0 || tile >= 0 )
 	{
 		const Tile &t = palette[hover >= 0 ? hover : tile];
-		hint = "#"+catalog.at(t.type).subtypes[t.subtype].tooltip;
+		hint = Translate(localize,"#"+catalog.at(t.type).subtypes[t.subtype].tooltip,t.type);
 	}
-	if ( connectFrom >= 0 ) hint = "Select the receiving item. Shift for polarity.";
-	if ( Plat_FloatTime() < statusUntil ) hint = status;
+	if ( connectFrom >= 0 )
+		hint = CaptionText(localize,actions[3])+L"   |   Shift   "+CaptionText(localize,{"ContextMenu_polarity","Polarity"});
+	if ( Plat_FloatTime() < statusUntil ) hint = Translate(localize,"",status);
 	if ( IsCompiling() )
 	{
 		const char *stage = step == PUZZLE_COMPILE_VBSP ? "VBSP" : step == PUZZLE_COMPILE_VVIS ? "VVIS" : "VRAD";
-		hint = std::string(stage)+"  "+std::to_string(int(progress*100))+"%    Esc to cancel";
+		hint = Translate(localize,"",stage)+L"  "+std::to_wstring(int(progress*100))+L"%    Esc";
 	}
-	label(10,h-24,hint.c_str(),white);
+	label(10,h-24,w-20,hint);
 }
 
 void CPuzzleMaker::ClearSelection()
@@ -448,10 +520,9 @@ void CPuzzleMaker::Submit( int x, int y )
 	selected = moving >= 0 ? moving : int(chamber.items.size());
 	history.Record(chamber);
 	chamber = std::move(next);
-	const auto &subtypes = catalog.at(item.type).subtypes;
-	if ( !subtypes.empty() )
+	if ( const SubType *sub = item.Variant(catalog.at(item.type)) )
 	{
-		auto &sounds = subtypes.front().sounds;
+		const auto &sounds = sub->sounds;
 		auto s = sounds.find("SOUND_CREATED");
 		if ( s != sounds.end() ) Play(s->second.c_str());
 	}
@@ -667,8 +738,9 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 		}
 		else Message("This surface cannot change portalability");
 	}
-	else if ( code == KEY_EQUAL || code == KEY_PAD_PLUS || code == KEY_PAD_ENTER ) EditFace(true);
-	else if ( code == KEY_MINUS || code == KEY_PAD_MINUS ) EditFace(false);
+	// SelectionSolid and SelectionVoid (Mach-O 0x12e1a0 and 0x12e240).
+	else if ( code == KEY_EQUAL || code == KEY_PAD_PLUS || code == KEY_PAD_ENTER ) EditFace(false);
+	else if ( code == KEY_MINUS || code == KEY_PAD_MINUS ) EditFace(true);
 	else if ( code == STEAMCONTROLLER_A || code == KEY_XBUTTON_A ) OnMousePressed(MOUSE_LEFT);
 	else if ( code == STEAMCONTROLLER_DPAD_UP || code == KEY_XBUTTON_UP || code == KEY_UP ) viewport.Orbit(0,-12);
 	else if ( code == STEAMCONTROLLER_DPAD_DOWN || code == KEY_XBUTTON_DOWN || code == KEY_DOWN ) viewport.Orbit(0,12);

@@ -317,14 +317,9 @@ struct Viewport::Scene
 
 	void BuildModel( const Item &item, const Definition &def, int index, bool selected, size_t modelIndex )
 	{
-		if ( def.subtypes.empty() || !item.Active() )
-			return;
-		auto subtype = item.properties.find(def.subTypeProperty);
-		size_t n = subtype != item.properties.end() && subtype->second.size() == 1 ?
-		           size_t(subtype->second[0]-'0') : 0;
-		const SubType &sub = def.subtypes[n < def.subtypes.size() ? n : 0];
-		if ( modelIndex >= sub.models.size() ) return;
-		const Model &model = sub.models[modelIndex];
+		const SubType *sub = item.Variant(def);
+		if ( !item.Active() || !sub || modelIndex >= sub->models.size() ) return;
+		const Model &model = sub->models[modelIndex];
 		const Mesh &mesh = ModelMesh(model.mesh);
 		if ( mesh.vertices.empty() )
 			return;
