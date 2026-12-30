@@ -210,6 +210,7 @@ private:
 	bool Hazard( const Object &obj, const HazardLine &line );
 	bool BarrierTiles( const Object &obj );
 	void Catapult( const Object &obj );
+	bool PaintBomb( const Object &obj );
 	bool ExportItem( const Object &obj );
 	bool InstanceAt( const Definition &def, size_t index, Cell origin, Cell angles, const string &name );
 	void Replacements( const Object &obj );
@@ -323,6 +324,12 @@ bool Exporter::Prepare()
 			continue;
 		if ( link.type == "CONNECTION_BOX_DROPPER" || link.type == "CONNECTION_PAINT_DROPPER" )
 		{
+			if ( link.type == "CONNECTION_PAINT_DROPPER" )
+			{
+				if ( from.def->type != "ITEM_PAINT_SPLAT" || to.def->type != "ITEM_DROPPER_PAINT" || to.target )
+					return false;
+				to.target = &from;
+			}
 			from.hasDropper = true;
 			continue;
 		}
@@ -663,6 +670,60 @@ bool Exporter::Elevators( const Definition &def )
 	return true;
 }
 
+// GetCenterOnPlane (ELF 0x115ee0) returns the center of the mounting face.
+Cell MountingPoint( const Item &item )
+{
+	return Times(item.pos,Scale) + Cell(64,64,64) + Times(Basis(item.angles).z,-Scale/2);
+}
+
+struct PaintTrajectory
+{
+	Cell nozzle, target;
+	char speed[32];
+
+	bool Compute( const Object &dropper, bool bomb )
+	{
+		if ( !dropper.target ) return false;
+		nozzle = MountingPoint(*dropper.item) + Times(Basis(dropper.item->angles).z,48);
+		target = MountingPoint(*dropper.target->item);
+		Cell delta = target + Times(nozzle,-1);
+		if ( delta.z >= 0 ) return false;
+
+		// RecomputeBlobSpeed (0xdf600) uses horizontal distance. GetBombSpeed
+		// (0xdec10) uses the full displacement and half the acceleration.
+		float time = std::sqrt(delta.z * (-2.0f / (bomb ? 300.0f : 600.0f)));
+		int squared = delta.x*delta.x + delta.y*delta.y;
+		if ( bomb ) squared += delta.z*delta.z;
+		V_snprintf(speed,sizeof(speed),"%g",std::sqrt(float(squared))/time);
+		return true;
+	}
+};
+
+bool Exporter::PaintBomb( const Object &obj )
+{
+	// Vertical bombs fall freely. Wall dispensers use a 32-unit trigger
+	// extending from the nozzle in the launch direction (ELF 0xded80).
+	const Cell normal = Basis(obj.item->angles).z;
+	if ( normal.z ) return true;
+	PaintTrajectory path;
+	if ( !path.Compute(obj,true) ) return false;
+	Entity("info_target",obj.name+"-target");
+	Key("origin",VectorText(path.target));
+	End();
+	Entity("trigger_catapult",obj.name+"-catapult");
+	Key("origin",VectorText(path.nozzle));
+	Key("spawnflags","4105");
+	Key("StartDisabled","0");
+	Key("Visible","0");
+	Key("launchTarget",obj.name+"-target");
+	Key("physicsSpeed",path.speed);
+	Key("playerSpeed",path.speed);
+	Cell center = path.nozzle + Times(normal,16);
+	Brush(center+Cell(-16,-16,-16),center+Cell(16,16,16),Uniform("tools/toolstrigger"));
+	End();
+	return true;
+}
+
 void Exporter::Replacements( const Object &obj )
 {
 	std::map<int,string> replacements;
@@ -698,6 +759,13 @@ void Exporter::Replacements( const Object &obj )
 		int rate = flow[0]-'0';
 		if ( rate < 4 )
 		{
+			PaintTrajectory path;
+			if ( !path.Compute(obj,false) )
+			{
+				failed = true;
+				return;
+			}
+			replacements[4] = string("$max_blob_speed ") + path.speed;
 			static const int blobs[] = {5,10,20,1}, sound[] = {2,2,3,1};
 			replacements[5] = Field(obj.values,"ITEM_PROPERTY_ALLOW_STREAK_PAINT") == "1"
 				? "$streak_time 0.35" : "$streak_time 0";
@@ -985,6 +1053,7 @@ bool Exporter::ExportItem( const Object &obj )
 	if ( entry || exit )
 		Key(entry ? "replace01" : "replace03",playerStart);
 	End();
+	if ( type == "ITEM_DROPPER_PAINT" && index == 1 ) return PaintBomb(obj);
 	if ( type == "ITEM_PANEL_ANGLED" )
 	{
 		const auto top = BuildAngledPanelBrush(item,obj.name,white);

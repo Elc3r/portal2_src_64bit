@@ -23,9 +23,38 @@ for test in save wheel items rail piston panel vmf assets barrier shell; do
     echo "Running $test"
     case "$test" in
         save|wheel) "$TMPDIR/$test" ;;
-        items|rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
+        items)
+            if [[ ${PETI_TEST_PALETTE:-0} == 1 ]]; then
+                mkdir "$TMPDIR/palette"
+                "$TMPDIR/items" "$data/scripts/editoritems.txt" "$TMPDIR/palette"
+                (
+                    cd ../../game
+                    maps=("$TMPDIR"/palette/*.vmf)
+                    test "${#maps[@]}" == 32
+                    for map in "${maps[@]}"; do
+                        echo "Compiling ${map##*/}"
+                        bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$map"
+                        test -s "${map%.vmf}.bsp"
+                        test -s "${map%.vmf}.prt"
+                        test ! -e "${map%.vmf}.lin"
+                        if [[ $map == */ITEM_PAINT_SPLAT_* ]]; then
+                            bsp=${map%.vmf}.bsp
+                            test "$(grep -ac '"min_speed" "0"' "$bsp")" -ge 2
+                            test "$(grep -ac '"max_speed" "0"' "$bsp")" -ge 2
+                            if grep -aqF '$max_blob_speed' "$bsp"; then
+                                echo "Unresolved gel speed in $bsp" >&2
+                                exit 1
+                            fi
+                        fi
+                    done
+                    echo "All 32 palette maps compiled without leaks"
+                )
+            else
+                "$TMPDIR/items" "$data/scripts/editoritems.txt"
+            fi ;;
+        rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
         vmf)
-            "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/full.vmf"
+            "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/full.vmf" "$TMPDIR/bomb.vmf"
             if [[ -f ../../game/bin/portal2.fgd && -d ../../game/sdk_content/maps/instances/p2editor ]]; then
                 (
                     cd ../../game
@@ -33,6 +62,11 @@ for test in save wheel items rail piston panel vmf assets barrier shell; do
                     test -s "$TMPDIR/full.prt"
                     test ! -e "$TMPDIR/full.lin"
                     grep -aq 'doorexit1-counter' "$TMPDIR/full.bsp"
+                    bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/bomb.vmf"
+                    test -s "$TMPDIR/bomb.prt"
+                    test ! -e "$TMPDIR/bomb.lin"
+                    grep -aq '"launchTarget" "paintdropper4-target"' "$TMPDIR/bomb.bsp"
+                    grep -aq '"physicsSpeed" "392.173"' "$TMPDIR/bomb.bsp"
                     echo "Stock chamber instance assembly passed"
                 )
             else

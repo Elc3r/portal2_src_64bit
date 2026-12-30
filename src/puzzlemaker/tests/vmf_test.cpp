@@ -65,7 +65,7 @@ static void CheckBrushes( const string &text )
 
 int main( int argc, char **argv )
 {
-	assert(argc == 2 || argc == 3);
+	assert(argc >= 2 && argc <= 4);
 	std::ifstream file(argv[1]);
 	string source((std::istreambuf_iterator<char>(file)),std::istreambuf_iterator<char>());
 	KeyValues *data = new KeyValues("ItemData");
@@ -122,7 +122,7 @@ int main( int argc, char **argv )
 	chamber.items.push_back(button);
 	chamber.connections.push_back({int32_t(chamber.items.size()-1),1,"CONNECTION_STANDARD"});
 	assert(ExportVMF(chamber,catalog,false,true,text));
-	if ( argc == 3 )
+	if ( argc >= 3 )
 	{
 		std::ofstream out(argv[2]);
 		out << text;
@@ -190,6 +190,7 @@ int main( int argc, char **argv )
 	assert(Count(text,"item_dropper.vmf") == 1);
 	assert(Count(text,"cube_standard.vmf") == 0);
 	assert(Count(text,"paint_splat.vmf") == 0);
+	assert(Count(text,"\"replace04\" \"$max_blob_speed 0\"") == 1);
 	assert(Count(text,"$blobs_per_second 10") == 1);
 	assert(Count(text,"\"paintinmap\" \"1\"") == 1);
 	assert(Count(text,"instance:animate_angled_relay;Trigger") == 1);
@@ -197,12 +198,62 @@ int main( int argc, char **argv )
 	assert(CountVMF(chamber,catalog,false,entities,brushes,sides,overlays) && overlays == 5);
 	assert(Count(text,"\"launchTarget\" \"catapult10-target\"") == 1);
 	CheckBrushes(text);
+	// A wall nozzle sits 48 units into the chamber. The floor target
+	// is 400 units away horizontally and 320 units below it.
+	chamber.items[paint].pos = {1,0,2};
+	chamber.items[paint].angles = {-90,-90,0};
+	chamber.items[gel].pos = {1,3,0};
+	for ( int flow = 0; flow < 4; ++flow )
+	{
+		chamber.items[paint].properties["ITEM_PROPERTY_PAINT_FLOW_TYPE"] = std::to_string(flow);
+		assert(ExportVMF(chamber,catalog,false,false,text));
+		assert(Count(text,"$max_blob_speed 387.298\"") == 1);
+	}
+	chamber.items[paint].pos.z = 1;
+	assert(ExportVMF(chamber,catalog,false,false,text));
+	assert(Count(text,"$max_blob_speed 500\"") == 1);
+	chamber.items[gel].pos.z = 2;
+	assert(!ExportVMF(chamber,catalog,false,false,text));
+	chamber.items[gel].pos.z = 0;
 	chamber.items[dropper].properties["ITEM_PROPERTY_DROPPER_ENABLED"] = "0";
 	chamber.items[paint].properties["ITEM_PROPERTY_PAINT_FLOW_TYPE"] = "4";
 	assert(ExportVMF(chamber,catalog,false,false,text));
 	assert(Count(text,"cube_standard.vmf") == 1);
 	assert(Count(text,"paint_dropper_bomb.vmf") == 1);
+	assert(Count(text,"$max_blob_speed") == 0);
 	assert(Count(text,"$blobs_per_second") == 0);
+	assert(Count(text,"\"launchTarget\" \"paintdropper9-target\"") == 1);
+	assert(Count(text,"\"physicsSpeed\" \"392.173\"") == 1);
+	assert(Count(text,"\"playerSpeed\" \"392.173\"") == 1);
 	CheckBrushes(text);
+
+	chamber.Initialize();
+	Item splat;
+	splat.type = "ITEM_PAINT_SPLAT";
+	splat.pos = {3,3,0};
+	assert(chamber.Place(catalog,splat));
+	assert(chamber.SetProperty(catalog,4,"ITEM_PROPERTY_PAINT_FLOW_TYPE","4"));
+	assert(ExportVMF(chamber,catalog,false,false,text));
+	assert(Count(text,"paint_dropper_bomb.vmf") == 1 && Count(text,"trigger_catapult") == 0);
+	assert(CountVMF(chamber,catalog,false,entities,brushes,sides,overlays));
+	Item wall = chamber.items[4];
+	wall.pos = {0,3,1};
+	wall.angles = {-90,180,0};
+	assert(chamber.Place(catalog,wall,4) && chamber.Valid(catalog));
+	assert(ExportVMF(chamber,catalog,false,false,text));
+	assert(Count(text,"\"targetname\" \"paintdropper4-target\"\n\t\"origin\" \"448 448 0\"") == 1);
+	assert(Count(text,"\"targetname\" \"paintdropper4-catapult\"\n\t\"origin\" \"48 448 192\"") == 1);
+	assert(Count(text,"\"physicsSpeed\" \"392.173\"") == 1);
+	int64_t e, b, s, o;
+	assert(CountVMF(chamber,catalog,false,e,b,s,o));
+	assert(e == entities+2 && b == brushes+1 && s == sides+6 && o == overlays);
+	CheckBrushes(text);
+	if ( argc == 4 )
+	{
+		std::ofstream out(argv[3]);
+		out << text;
+		out.close();
+		assert(out.good());
+	}
 	std::puts("VMF geometry, IDs, preview/export, coop, I/O, fields, droppers and catapults passed");
 }

@@ -24,7 +24,7 @@ static Item Make( const char *type, Cell pos, Cell angles = Cell() )
 
 int main( int argc, char **argv )
 {
-	CHECK( argc == 2 );
+	CHECK( argc == 2 || argc == 3 );
 	std::ifstream file(argv[1]);
 	CHECK( file.good() );
 	std::string text( (std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>() );
@@ -290,6 +290,14 @@ int main( int argc, char **argv )
 			{
 				std::string gel = "$paint_type " + std::to_string(i ? i+1 : 0);
 				CHECK( vmf.find(gel) != std::string::npos );
+				CHECK( vmf.find("$max_blob_speed 0\"") != std::string::npos );
+			}
+			if ( argc == 3 )
+			{
+				std::ofstream out(std::string(argv[2]) + "/" + def.type + "_" + std::to_string(i) + ".vmf");
+				out << vmf;
+				out.close();
+				CHECK( out.good() );
 			}
 			CHECK( fresh.Remove(3) && fresh.items.size() == 3 && fresh.connections.empty() );
 		}

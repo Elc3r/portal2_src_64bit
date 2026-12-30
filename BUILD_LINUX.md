@@ -127,9 +127,12 @@ installation available under `game/`. VBSP reads `portal2.fgd`, `portal.fgd`,
 `halflife2.fgd` and `base.fgd` from `game/bin/`. It also searches
 `game/sdk_content/maps/instances/p2editor/` for the VMFs, including nested
 instances. Symlinks to an external installation work. The Linux tests check
-stock instance assembly automatically when the data is present.
+stock instance assembly for a button and a wall-mounted gel bomb automatically
+when the data is present. For a longer test, set `PETI_TEST_PALETTE=1` to
+compile a separate map for each of the 32 palette slots.
 
 ```sh
+PETI_TEST_PALETTE=1 src/puzzlemaker/tests/run_linux.sh
 python3 src/puzzlemaker/tests/run_offscreen.py --preview
 ```
 
