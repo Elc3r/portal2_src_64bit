@@ -1,14 +1,111 @@
 #include "../vmf.h"
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <set>
 #include <sstream>
+#include <tuple>
+#include <vector>
 #include "tier1/keyvalues.h"
 
 using namespace peti;
 using std::string;
+
+struct ParsedOverlay
+{
+	std::map<string,string> kv;
+	string Get( const string &k ) const
+	{
+		auto it = kv.find(k);
+		return it == kv.end() ? string() : it->second;
+	}
+};
+
+static std::vector<ParsedOverlay> ParseOverlays( const string &text )
+{
+	std::istringstream input(text);
+	string line;
+	std::vector<ParsedOverlay> result;
+	bool inEntity = false;
+	int depth = 0;
+	ParsedOverlay current;
+	while ( std::getline(input,line) )
+	{
+		if ( line == "entity" )
+		{
+			inEntity = true;
+			current.kv.clear();
+			continue;
+		}
+		if ( line.find('{') != string::npos ) { ++depth; continue; }
+		if ( line.find('}') != string::npos )
+		{
+			--depth;
+			if ( inEntity && depth == 0 )
+			{
+				if ( current.Get("classname") == "info_overlay" )
+					result.push_back(current);
+				inEntity = false;
+			}
+			continue;
+		}
+		if ( !inEntity || depth != 1 ) continue;
+		size_t q0 = line.find('"');
+		if ( q0 == string::npos ) continue;
+		size_t q1 = line.find('"',q0+1);
+		size_t q2 = q1 == string::npos ? string::npos : line.find('"',q1+1);
+		size_t q3 = q2 == string::npos ? string::npos : line.find('"',q2+1);
+		if ( q3 != string::npos )
+			current.kv[line.substr(q0+1,q1-q0-1)] = line.substr(q2+1,q3-q2-1);
+	}
+	return result;
+}
+
+static Cell ParseVec( const string &s )
+{
+	int x = 0, y = 0, z = 0;
+	assert(std::sscanf(s.c_str(),"%d %d %d",&x,&y,&z) == 3);
+	return Cell(x,y,z);
+}
+
+static void CheckAntLineOverlay( const ParsedOverlay &ov )
+{
+	const string mat = ov.Get("material");
+	const bool corner = mat == "signage/indicator_lights/indicator_lights_corner_floor";
+	const bool straight = mat == "signage/indicator_lights/indicator_lights_floor";
+	assert(corner || straight);
+	assert(ov.Get("origin") == ov.Get("BasisOrigin"));
+	assert(ov.Get("StartU") == "0" && ov.Get("EndV") == "0");
+	Cell n = ParseVec(ov.Get("BasisNormal"));
+	Cell u = ParseVec(ov.Get("BasisU"));
+	Cell v = ParseVec(ov.Get("BasisV"));
+	auto dot = [](Cell a, Cell b) { return a.x*b.x + a.y*b.y + a.z*b.z; };
+	Cell cross(u.y*v.z-u.z*v.y, u.z*v.x-u.x*v.z, u.x*v.y-u.y*v.x);
+	assert(dot(n,n) == 1 && dot(u,u) == 1 && dot(v,v) == 1);
+	assert(dot(n,u) == 0 && dot(n,v) == 0 && dot(u,v) == 0);
+	assert(cross == n);
+	Cell uv0 = ParseVec(ov.Get("uv0")), uv1 = ParseVec(ov.Get("uv1"));
+	Cell uv2 = ParseVec(ov.Get("uv2")), uv3 = ParseVec(ov.Get("uv3"));
+	assert(uv0.z == 0 && uv1.z == 0 && uv2.z == 0 && uv3.z == 0);
+	assert(uv0.x == -8 && uv1.x == -8 && uv2.x == 8 && uv3.x == 8);
+	assert(uv0.y == -uv1.y && uv2.y == uv1.y && uv3.y == uv0.y && uv1.y > 0);
+	int length = uv1.y * 2;
+	if ( corner )
+	{
+		assert(length == 16);
+		assert(ov.Get("EndU") == "1" && ov.Get("StartV") == "1");
+	}
+	else
+	{
+		assert(length == 64 || length == 48 || length == 32);
+		assert(ov.Get("EndU") == "0.25");
+		assert(ov.Get("StartV") == std::to_string(length/16));
+	}
+}
 
 static size_t Count( const string &text, const string &needle )
 {
@@ -136,10 +233,55 @@ int main( int argc, char **argv )
 	assert(text.find("$indicator_name @button3_indicator") != string::npos);
 	assert(text.find("indicator_toggle.vmf") != string::npos);
 	assert(text.find("signage/indicator_lights/indicator_lights_floor") != string::npos);
+	assert(text.find("signage/indicator_lights/indicator_lights_corner_floor") != string::npos);
 	auto route = RouteConnection(chamber.grid,button,chamber.items[1]);
 	assert(!route.empty() && route.front().face == 2 && route.back().face == 4);
 	for ( size_t i = 1; i < route.size(); ++i )
 		assert(route[i-1].to == route[i].from);
+	{
+		auto parsed = ParseOverlays(text);
+		int64_t pe, pb, ps, po;
+		assert(CountVMF(chamber,catalog,false,pe,pb,ps,po));
+		assert(int64_t(parsed.size()) == po);
+		MapBudget b = chamber.MeasureBudget(catalog);
+		assert(b.fractions[3] == po/512.0f);
+		int straight64 = 0, straight48 = 0, corners = 0;
+		bool foundCorner = false, foundIn = false, foundOut = false;
+		for ( const auto &ov : parsed )
+		{
+			if ( ov.Get("targetname") != "@button3_indicator" ) continue;
+			CheckAntLineOverlay(ov);
+			if ( ov.Get("material") == "signage/indicator_lights/indicator_lights_corner_floor" )
+			{
+				++corners;
+				if ( ov.Get("origin") == "832 448 0" )
+				{
+					assert(ov.Get("BasisNormal") == "0 0 1");
+					assert(ov.Get("BasisU") == "0 -1 0");
+					assert(ov.Get("BasisV") == "1 0 0");
+					foundCorner = true;
+				}
+			}
+			else
+			{
+				if ( ov.Get("StartV") == "4" ) ++straight64;
+				else if ( ov.Get("StartV") == "3" ) ++straight48;
+				if ( ov.Get("origin") == "792 448 0" )
+				{
+					assert(ov.Get("StartV") == "3" && ov.Get("BasisV") == "1 0 0" && ov.Get("BasisU") == "0 -1 0");
+					foundIn = true;
+				}
+				if ( ov.Get("origin") == "832 488 0" )
+				{
+					assert(ov.Get("StartV") == "3" && ov.Get("BasisV") == "0 1 0" && ov.Get("BasisU") == "1 0 0");
+					foundOut = true;
+				}
+			}
+		}
+		assert(corners == 1 && straight48 == 2 && straight64 == 11);
+		assert(foundCorner && foundIn && foundOut);
+		assert(po == 2 + 14);
+	}
 	CheckBrushes(text);
 	dev = text;
 	chamber.connections.front().receiver = -1;
@@ -255,5 +397,170 @@ int main( int argc, char **argv )
 		out.close();
 		assert(out.good());
 	}
-	std::puts("VMF geometry, IDs, preview/export, coop, I/O, fields, droppers and catapults passed");
+
+	// Antline corner coverage: straight-with-3D-fold (no coplanar corner),
+	// 3D outside fold around a pillar (no coplanar corner), wall and ceiling
+	// coplanar 90-degree corners, multiple links per sender (shared prefix,
+	// T-junction, shared corner, no duplicates, one toggle), and cutout skip.
+	{
+		auto checkAntlineChamber = [&](const Chamber &c, const string &senderName,
+		                               int &straightCount, int &cornerCount) -> std::vector<ParsedOverlay> {
+			string out;
+			assert(ExportVMF(c,catalog,false,false,out));
+			CheckBrushes(out);
+			int64_t ce, cb, cs, co;
+			assert(CountVMF(c,catalog,false,ce,cb,cs,co));
+			auto all = ParseOverlays(out);
+			assert(int64_t(all.size()) == co);
+			MapBudget mb = c.MeasureBudget(catalog);
+			assert(mb.fractions[3] == co/512.0f);
+			straightCount = cornerCount = 0;
+			std::set<std::tuple<string,string,string>> unique;
+			std::vector<ParsedOverlay> mine;
+			for ( const auto &ov : all )
+			{
+				if ( ov.Get("targetname") != senderName ) continue;
+				CheckAntLineOverlay(ov);
+				assert(unique.insert(std::make_tuple(ov.Get("targetname"),ov.Get("material"),ov.Get("origin"))).second);
+				if ( ov.Get("material") == "signage/indicator_lights/indicator_lights_corner_floor" )
+					++cornerCount;
+				else
+					++straightCount;
+				mine.push_back(ov);
+			}
+			return mine;
+		};
+
+		// 1. Straight floor-to-wall 3D inside fold: no coplanar corner.
+		Chamber c;
+		c.Initialize();
+		Item b;
+		b.type = "ITEM_BUTTON_PEDESTAL";
+		b.pos = {6,3,0};
+		c.items.push_back(b);
+		c.connections.push_back({3,1,"CONNECTION_STANDARD"});
+		int sc = 0, cc = 0;
+		auto ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
+		assert(cc == 0 && sc == 5);
+		for ( const auto &ov : ovs ) assert(ov.Get("StartV") == "4");
+
+		// 2. 3D outside fold over a solid step across the chamber: no coplanar corner.
+		c.Initialize();
+		for ( int y = 0; y < 6; ++y ) c.grid.At({4,y,0}).solid = true;
+		b.pos = {3,2,0};
+		c.items.push_back(b);
+		Item r;
+		r.type = "ITEM_LIGHT_BRIDGE";
+		r.pos = {5,2,0};
+		c.items.push_back(r);
+		c.connections.push_back({3,4,"CONNECTION_STANDARD"});
+		auto stepRoute = RouteConnection(c.grid,c.items[3],c.items[4]);
+		assert(!stepRoute.empty());
+		bool sawOutsideFace = false;
+		for ( const auto &seg : stepRoute )
+			if ( seg.face == 3 || seg.face == 0 ) sawOutsideFace = true;
+		assert(sawOutsideFace);
+		ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
+		assert(cc == 0 && sc == int(stepRoute.size()));
+		for ( const auto &ov : ovs ) assert(ov.Get("StartV") == "4");
+
+		// 3. Coplanar 90-degree corners on all non-floor orientations (walls 0,1,3,4 and ceiling 5).
+		struct FaceCase { Cell a, b, angles, cornerOrigin, normal, u, v; const char *link; };
+		const FaceCase faceCases[] = {
+			{ {0,1,0}, {0,3,2}, {-90,180,0}, {0,448,64},    {1,0,0},  {0,0,-1}, {0,1,0},  "CONNECTION_STANDARD" },
+			{ {2,0,0}, {4,0,2}, {-90,-90,0}, {576,0,64},    {0,1,0},  {0,0,-1}, {-1,0,0}, "CONNECTION_STANDARD" },
+			{ {7,1,0}, {7,3,2}, {-90,0,0},   {1024,448,64}, {-1,0,0}, {0,0,-1}, {0,-1,0}, "CONNECTION_STANDARD" },
+			{ {1,5,0}, {3,5,2}, {-90,90,0},  {448,768,64},  {0,-1,0}, {0,0,-1}, {1,0,0},  "CONNECTION_STANDARD" },
+			{ {1,1,3}, {3,3,3}, {0,180,180}, {448,192,512}, {0,0,-1}, {0,1,0},  {1,0,0},  "CONNECTION_TBEAM_POLARITY" },
+		};
+		for ( const FaceCase &fc : faceCases )
+		{
+			c.Initialize();
+			Item s, t;
+			s.type = "ITEM_LASER_CATCHER_CENTER";
+			s.pos = fc.a;
+			s.angles = fc.angles;
+			t.type = "ITEM_TBEAM";
+			t.pos = fc.b;
+			t.angles = fc.angles;
+			c.items.push_back(s);
+			c.items.push_back(t);
+			c.connections.push_back({3,4,fc.link});
+			ovs = checkAntlineChamber(c,"@lasercatch3_indicator",sc,cc);
+			assert(cc == 1);
+			bool cornerOk = false;
+			for ( const auto &ov : ovs )
+			{
+				if ( ov.Get("material") == "signage/indicator_lights/indicator_lights_corner_floor" )
+				{
+					assert(ParseVec(ov.Get("origin")) == fc.cornerOrigin);
+					assert(ParseVec(ov.Get("BasisNormal")) == fc.normal);
+					assert(ParseVec(ov.Get("BasisU")) == fc.u);
+					assert(ParseVec(ov.Get("BasisV")) == fc.v);
+					cornerOk = true;
+				}
+			}
+			assert(cornerOk);
+		}
+
+		// 4. Multiple links per sender: shared prefix, T-junction at (4,3,0),
+		// second corner at (6,3,0), duplicate-free segments/corners, single toggle.
+		c.Initialize();
+		b.pos = {2,3,0};
+		c.items.push_back(b); // 3
+		Item r1, r2;
+		r1.type = "ITEM_LIGHT_BRIDGE";
+		r1.pos = {7,3,0};
+		c.items.push_back(r1); // 4
+		r2.type = "ITEM_TBEAM";
+		r2.pos = {4,5,0};
+		c.items.push_back(r2); // 5
+		c.connections.push_back({3,4,"CONNECTION_STANDARD"});      // straight to (7,3,0)
+		c.connections.push_back({3,5,"CONNECTION_STANDARD"});      // turns +Y at (4,3,0)
+		c.connections.push_back({3,5,"CONNECTION_TBEAM_POLARITY"}); // identical route to (4,5,0): must not duplicate
+		c.connections.push_back({3,1,"CONNECTION_STANDARD"});      // turns +Y at (6,3,0) -> exit
+		string multiOut;
+		assert(ExportVMF(c,catalog,false,false,multiOut));
+		assert(Count(multiOut,"indicator_toggle.vmf") == 1);
+		assert(Count(multiOut,"button3_toggle") == 3); // Activate + Deactivate wire + toggle targetname
+		ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
+		assert(cc == 2);
+		int tArms = 0;
+		for ( const auto &ov : ovs )
+		{
+			if ( ov.Get("material") == "signage/indicator_lights/indicator_lights_floor" )
+			{
+				string o = ov.Get("origin");
+				// T-junction at (4,3,0) = (576,448,0): incoming (536,448,0), straight (616,448,0), turn (576,488,0)
+				if ( o == "536 448 0" || o == "616 448 0" || o == "576 488 0" )
+				{
+					assert(ov.Get("StartV") == "3");
+					++tArms;
+				}
+			}
+		}
+		assert(tArms == 3);
+
+		// 5. Cutout directly at a coplanar 90-degree corner cell (4,3,0): skip both corner and segments on cutout.
+		c.Initialize();
+		b.pos = {2,3,0};
+		c.items.push_back(b); // 3
+		Item rCut;
+		rCut.type = "ITEM_LIGHT_BRIDGE";
+		rCut.pos = {4,5,0};
+		c.items.push_back(rCut); // 4
+		Item panel;
+		panel.type = "ITEM_PANEL_ANGLED";
+		panel.pos = {4,3,0};
+		c.items.push_back(panel); // 5 (embedded cutout at (4,3,-1))
+		c.connections.push_back({3,4,"CONNECTION_STANDARD"});
+		ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
+		assert(cc == 0);
+		for ( const auto &ov : ovs )
+		{
+			Cell p = ParseVec(ov.Get("origin"));
+			assert(!(p.x >= 512 && p.x < 640 && p.y >= 384 && p.y < 512 && p.z == 0));
+		}
+	}
+	std::puts("VMF geometry, IDs, preview/export, coop, I/O, fields, droppers, catapults and antline corners passed");
 }

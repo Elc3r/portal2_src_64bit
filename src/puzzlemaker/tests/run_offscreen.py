@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -83,7 +84,17 @@ if args.keys:
     sys.exit(0)
 if preview:
     name = prefix + "_preview"
-    check((run / (name + ".bsp")).read_bytes()[:4] == b"VBSP", "Missing compiled map")
+    bsp = (run / (name + ".bsp")).read_bytes()
+    check(bsp[:4] == b"VBSP", "Missing compiled map")
+    # Check the compiled overlay accessors. The toggle can fire successfully
+    # even when VBSP drops an overlay or it has a different target name.
+    offset, length = struct.unpack_from("<ii", bsp, 8)  # LUMP_ENTITIES
+    lights = [entity for entity in bsp[offset:offset + length].split(b"}")
+              if b'"classname" "info_overlay_accessor"' in entity and
+              b'"targetname" "@button5_indicator"' in entity]
+    for suffix, count in (("floor", 9), ("corner_floor", 1)):
+        material = f'"material" "signage/indicator_lights/indicator_lights_{suffix}"'.encode()
+        check(sum(material in light for light in lights) == count, f"Wrong compiled {suffix} indicator count")
     check((run / (name + ".prt")).is_file() and not (run / (name + ".lin")).exists(), "Leaking chamber")
     check(f"Host_NewGame on map puzzlemaker/0/{name}" in console, "Client never loaded the preview")
     for stage in ("vbsp", "vvis", "vrad"):
@@ -120,7 +131,8 @@ vmf = (run / f"{prefix}_test.vmf").read_text()
 check(vmf.count("$no_player_start 1") == 3 and "$no_player_start 0" not in vmf, "Wrong developer export spawn")
 check("$timer_delay 4" in vmf and "doorexit1\x1binstance:counter;Add" in vmf, "Missing timer or exit wire")
 check("indicator_toggle.vmf" in vmf and "@button5_indicator" in vmf and
-      "signage/indicator_lights/indicator_lights_floor" in vmf, "Missing indicator lights")
+      "signage/indicator_lights/indicator_lights_floor" in vmf and
+      "signage/indicator_lights/indicator_lights_corner_floor" in vmf, "Missing indicator lights")
 for name, mode, target in (("solo", 0, 1), ("coop", 1, 4)):
     save = (run / f"{prefix}_{name}.p2c").read_text()
     check(re.search(rf'"Coop"\s+"{mode}"', save) and
