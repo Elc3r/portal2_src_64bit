@@ -25,6 +25,7 @@ static const Option options[] = {
 	{ "ITEM_PROPERTY_START_OPEN", "Start open", 0, 1 },
 	{ "ITEM_PROPERTY_BUTTON_TYPE", "Button type", 0, 2 },
 	{ "ITEM_PROPERTY_CUBE_TYPE", "Cube type", 0, 4 },
+	{ "ITEM_PROPERTY_DROPPER_ENABLED", "Dropper", 0, 1 },
 	{ "ITEM_PROPERTY_AUTO_RESPAWN_CUBE", "Auto respawn", 0, 1 },
 	{ "ITEM_PROPERTY_AUTO_DROP_CUBE", "Auto drop", 0, 1 },
 	{ "ITEM_PROPERTY_DROPPER_FALL_STRAIGHT_DOWN", "Drop straight", 0, 1 },
@@ -81,6 +82,13 @@ bool CPuzzleMaker::ClickOption()
 	{
 		history.Record(chamber);
 		chamber = std::move(next);
+		if ( !chamber.items[selected].Active() )
+			for ( const Connection &link : chamber.connections )
+				if ( link.receiver == selected && (link.type == "CONNECTION_BOX_DROPPER" || link.type == "CONNECTION_PAINT_DROPPER") )
+				{
+					selected = link.sender;
+					break;
+				}
 		Changed();
 	}
 	else Message("Property would invalidate this item");

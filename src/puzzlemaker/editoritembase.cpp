@@ -23,15 +23,16 @@ bool InRange( const Chamber &chamber, int index )
 	return index >= 0 && size_t(index) < chamber.items.size();
 }
 
-bool Disabled( const Item &item )
+const char DropperSwitch[] = "ITEM_PROPERTY_DROPPER_ENABLED";
+
+bool IsDropper( const Item &item )
 {
-	auto it = item.properties.find("Enabled");
-	return it != item.properties.end() && it->second == "0";
+	return item.type == "ITEM_DROPPER_CUBE" || item.type == "ITEM_DROPPER_PAINT";
 }
 
 bool DropperEnabled( const Item &item )
 {
-	auto it = item.properties.find("ITEM_PROPERTY_DROPPER_ENABLED");
+	auto it = item.properties.find(DropperSwitch);
 	return it == item.properties.end() || it->second != "0";
 }
 
@@ -45,10 +46,10 @@ int ExtentCount( const std::string &type )
 	return 0;
 }
 
-Cell FindCeiling( const Grid &grid, Cell p )
+Cell FindSupport( const Grid &grid, Cell p, int dz )
 {
-	while ( !grid.Solid(p + Cell(0,0,1)) )
-		++p.z;
+	while ( !grid.Solid(p + Cell(0,0,dz)) )
+		p.z += dz;
 	return p;
 }
 
@@ -154,7 +155,7 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 		for ( float coordinate : item.local )
 			if ( !std::isfinite(coordinate) || std::fabs(coordinate) > Grid::MaxSize )
 				return false;
-		if ( Disabled(item) || def.pseudoHandle )
+		if ( !item.Active() || def.pseudoHandle )
 			continue;
 		const Basis basis(item.angles);
 		const Cell back = basis.Apply( Cell(0,0,-1) );
@@ -245,9 +246,9 @@ bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
 
 	if ( item.type == "ITEM_CUBE" || item.type == "ITEM_PAINT_SPLAT" )
 	{
-		if ( !DropperEnabled(item) )
-			return true;
-		Cell p = FindCeiling(chamber.grid,item.pos);
+		// IsFullyFormed tests the partner even when the dropper is off
+		// (ELF 0xd3ef0 and 0xe0b10). Keep its index and links in P2C.
+		Cell p = FindSupport(chamber.grid,item.pos,1);
 		bool cube = item.type == "ITEM_CUBE";
 		return append( cube ? "ITEM_DROPPER_CUBE" : "ITEM_DROPPER_PAINT",
 		               cube ? CubeDropper : PaintDropper, p, Cell(0,180,180) );
@@ -263,6 +264,12 @@ bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
 			return false;
 	return true;
 }
+}
+
+bool Item::Active() const
+{
+	auto it = properties.find("Enabled");
+	return (it == properties.end() || it->second != "0") && (!IsDropper(*this) || DropperEnabled(*this));
 }
 
 // Turn around the local attachment normal. Source Euler roll alone
@@ -293,7 +300,8 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 	ApplyDefaults(item,def->second);
 	if ( moving == -1 )
 	{
-		if ( def->second.pseudoHandle || items.size() > size_t(INT32_MAX)-5 )
+		if ( def->second.pseudoHandle || IsDropper(item) || item.type == "ITEM_CATAPULT_TARGET" ||
+		     items.size() > size_t(INT32_MAX)-5 )
 			return false;
 		if ( !def->second.copyable )
 			for ( const Item &other : items )
@@ -314,15 +322,27 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 	std::map<int,Cell> original;
 	for ( const Connection &link : connections )
 	{
+		// Dragging the ceiling dispenser also moves its partner to the
+		// first floor below the new cell (CItemCubeDropper::OnMoved).
+		if ( link.receiver == moving && InRange(*this,link.sender) &&
+		     (link.type == CubeDropper || (link.type == PaintDropper && Basis(item.angles).z.z == -1)) )
+		{
+			Item &parent = items[link.sender];
+			if ( link.type == CubeDropper || Basis(parent.angles).z.z == 1 )
+			{
+				original.emplace(link.sender,parent.pos);
+				parent.pos = FindSupport(grid,item.pos,-1);
+			}
+		}
 		if ( link.sender != moving || !InRange(*this,link.receiver) || moving == link.receiver )
 			continue;
 		Item &child = items[link.receiver];
-		if ( !grid.Contains(child.pos) || Disabled(child) )
+		if ( !grid.Contains(child.pos) )
 			continue;
 		if ( link.type == CubeDropper || link.type == PaintDropper )
 		{
 			original.emplace(link.receiver,child.pos);
-			child.pos = FindCeiling(grid,item.pos);
+			child.pos = FindSupport(grid,item.pos,1);
 		}
 		else if ( link.type == Extent && ExtentCount(item.type) > 0 )
 		{
@@ -394,7 +414,7 @@ bool Chamber::Remove( int index )
 bool Chamber::Connect( const Catalog &catalog, int sender, int receiver, const std::string &type )
 {
 	Connection link = { sender, receiver, type };
-	if ( !CanLink(*this,catalog,link) )
+	if ( !CanLink(*this,catalog,link) || !items[sender].Active() || !items[receiver].Active() )
 		return false;
 	for ( const Connection &existing : connections )
 		if ( existing.sender == sender && existing.receiver == receiver && existing.type == type )
@@ -422,13 +442,16 @@ bool Chamber::SetProperty( const Catalog &catalog, int index, const std::string 
 	if ( !InRange(*this,index) || key == Count || key == CountPolarity ) return false;
 	auto def = catalog.find(items[index].type);
 	if ( def == catalog.end() || !def->second.defaults.count(key) ) return false;
+	if ( key == DropperSwitch && value != "0" && value != "1" ) return false;
 	Chamber next = *this;
 	next.items[index].properties[key] = value;
 	for ( const Connection &link : connections )
 	{
 		if ( link.type != CubeDropper && link.type != PaintDropper ) continue;
 		int other = index == link.sender ? link.receiver : index == link.receiver ? link.sender : -1;
-		if ( InRange(next,other) && next.items[other].properties.count(key) )
+		if ( !InRange(next,other) ) continue;
+		auto partner = catalog.find(next.items[other].type);
+		if ( partner != catalog.end() && partner->second.defaults.count(key) )
 			next.items[other].properties[key] = value;
 	}
 	if ( items[index].type == "ITEM_PISTON_PLATFORM" )
@@ -482,6 +505,18 @@ bool Chamber::EditFace( const Catalog &catalog, Cell &cell, int face, bool expan
 		if ( next.grid.Solid(p) ) return false;
 	}
 	next.grid.Portal(p,face) = portal;
+	// Follow an edited ceiling before validating the pair. A sideways
+	// paint dispenser has an independent trajectory and stays on its wall.
+	for ( const Connection &link : next.connections )
+	{
+		if ( link.type != CubeDropper && link.type != PaintDropper ) continue;
+		if ( !InRange(next,link.sender) || !InRange(next,link.receiver) ) return false;
+		Item &dropper = next.items[link.receiver];
+		const Item &parent = next.items[link.sender];
+		if ( Basis(dropper.angles).z.z == -1 && Basis(parent.angles).z.z == 1 &&
+		     dropper.pos.x == parent.pos.x && dropper.pos.y == parent.pos.y )
+			dropper.pos = FindSupport(next.grid,parent.pos,1);
+	}
 	if ( !next.Valid(catalog) ) return false;
 	*this = std::move(next);
 	cell = p;
@@ -495,7 +530,7 @@ bool Chamber::Valid( const Catalog &catalog ) const
 	int entrances = 0, exits = 0, observations = 0;
 	for ( const Item &item : items )
 	{
-		if ( Disabled(item) )
+		if ( !item.Active() )
 			continue;
 		if ( item.type == "ITEM_ENTRY_DOOR" || item.type == "ITEM_COOP_ENTRY_DOOR" ) ++entrances;
 		if ( item.type == "ITEM_EXIT_DOOR" || item.type == "ITEM_COOP_EXIT_DOOR" ) ++exits;
@@ -522,8 +557,8 @@ bool Chamber::Valid( const Catalog &catalog ) const
 		int required = ExtentCount(item.type);
 		if ( required && children[i] != required )
 			return false;
-		if ( (item.type == "ITEM_CATAPULT" || ((item.type == "ITEM_CUBE" || item.type == "ITEM_PAINT_SPLAT")
-		      && DropperEnabled(item))) && children[i] != 1 )
+		if ( (item.type == "ITEM_CATAPULT" || item.type == "ITEM_CUBE" || item.type == "ITEM_PAINT_SPLAT")
+		     && children[i] != 1 )
 			return false;
 		if ( (catalog.at(item.type).pseudoHandle || item.type == "ITEM_CATAPULT_TARGET" ||
 		      item.type == "ITEM_DROPPER_CUBE" || item.type == "ITEM_DROPPER_PAINT") && parents[i] != 1 )
@@ -536,7 +571,7 @@ float Chamber::Budget( const Catalog &catalog ) const
 {
 	int64_t entities = 0, brushes = 0, sides = 0, overlays = 0;
 	bool coop = std::any_of(items.begin(),items.end(),[](const Item &item) {
-		return item.type == "ITEM_COOP_ENTRY_DOOR" && !Disabled(item);
+		return item.type == "ITEM_COOP_ENTRY_DOOR" && item.Active();
 	});
 	// Use precisely the same geometry, variant and helper instance selection
 	// as export. An incomplete chamber reports validation errors separately.

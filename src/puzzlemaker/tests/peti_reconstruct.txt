@@ -33,6 +33,18 @@ Test_Wait 1
 jpeg peti_reconstruct_shadows
 Test_Wait 1
 puzzlemaker_shadows 0
+Test_PuzzleMakerDrag 22 94 437 321
+Test_RunFrame
+Test_PuzzleMakerDrag 618 84 618 84
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_cube
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_cube
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_cube
+Test_Wait 1
+jpeg peti_reconstruct_cube
+Test_Wait 1
 puzzlemaker_show 0
 Test_Wait 0.4
 quit

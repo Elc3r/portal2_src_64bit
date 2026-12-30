@@ -300,8 +300,7 @@ struct Viewport::Scene
 
 	void BuildItem( const Item &item, const Definition &def, int index, bool selected )
 	{
-		auto enabled = item.properties.find("Enabled");
-		if ( def.subtypes.empty() || (enabled != item.properties.end() && enabled->second == "0") )
+		if ( def.subtypes.empty() || !item.Active() )
 			return;
 		auto subtype = item.properties.find(def.subTypeProperty);
 		size_t n = subtype != item.properties.end() && subtype->second.size() == 1 ?
@@ -353,6 +352,8 @@ struct Viewport::Scene
 		{
 			const Connection &link = chamber.connections[i];
 			if ( size_t(link.sender) >= chamber.items.size() || size_t(link.receiver) >= chamber.items.size() )
+				continue;
+			if ( !chamber.items[link.sender].Active() || !chamber.items[link.receiver].Active() )
 				continue;
 			bool active = link.sender == selected || link.receiver == selected;
 			if ( !active && link.type != "CONNECTION_STANDARD" && link.type != "CONNECTION_TBEAM_POLARITY" )

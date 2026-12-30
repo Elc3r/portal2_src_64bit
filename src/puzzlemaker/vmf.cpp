@@ -225,9 +225,7 @@ bool Exporter::Prepare()
 	for ( size_t i = 0; i < objects.size(); ++i )
 	{
 		const Item &item = chamber.items[i];
-		if ( Field(item.properties,"Enabled") == "0" ||
-		     ((item.type == "ITEM_DROPPER_PAINT" || item.type == "ITEM_DROPPER_CUBE") &&
-		      Field(item.properties,"ITEM_PROPERTY_DROPPER_ENABLED") == "0") )
+		if ( !item.Active() )
 			continue;
 		bool isCoopDoor = item.type == "ITEM_COOP_ENTRY_DOOR" || item.type == "ITEM_COOP_EXIT_DOOR";
 		bool isDoor = isCoopDoor || item.type == "ITEM_ENTRY_DOOR" || item.type == "ITEM_EXIT_DOOR";
@@ -608,6 +606,13 @@ void Exporter::Replacements( const Object &obj )
 		auto index = obj.def->indices.find(pair.first);
 		if ( index == obj.def->indices.end() || index->second <= 0 ) continue;
 		string value = Field(obj.values,pair.first);
+		// The Franken cube uses palette slot 4 and instance type 6.
+		// The conversion is local to export (ELF 0xd6ec0).
+		if ( obj.def->type == "ITEM_DROPPER_CUBE" && pair.second == "cube_type" )
+		{
+			if ( value == "4" ) value = "6";
+			else if ( value.size() != 1 || value[0] < '0' || value[0] > '3' ) value = "0";
+		}
 		if ( pair.second == "connectioncount" ) value = to_string(obj.standard);
 		if ( pair.second == "connectioncount_polarity" ) value = to_string(obj.polarity);
 		if ( pair.second == "disable_autodrop" || pair.second == "disable_autorespawn" )

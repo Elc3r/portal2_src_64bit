@@ -143,6 +143,7 @@ struct Item
 	float local[3] = {};
 	bool deletable = true;
 	Fields properties;
+	bool Active() const;
 };
 bool RotateOnSurface( Item &item );
 struct Connection

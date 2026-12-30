@@ -4,7 +4,8 @@
 #include <fstream>
 #include <iterator>
 #include <set>
-#include "tier1/keyvalues.h"
+#include "../interface.h"
+#include "../save_versioning.h"
 
 using namespace peti;
 
@@ -140,6 +141,58 @@ int main( int argc, char **argv )
 	CHECK( !incomplete.Valid(catalog) );
 	CHECK( !c.Connect(catalog,-1,7,"CONNECTION_STANDARD") );
 	CHECK( c.Remove(7) && c.items.size() == 7 && c.connections.size() == 1 );
+
+	// Droppers share their parent's properties, including after saving with
+	// the device off. Inactive devices can be covered by another item.
+	const char *toggle = "ITEM_PROPERTY_DROPPER_ENABLED";
+	for ( bool cube : { true,false } )
+	{
+		Chamber pair;
+		pair.Initialize();
+		Item parent = Make(cube ? "ITEM_CUBE" : "ITEM_PAINT_SPLAT",{3,2,0});
+		parent.properties[toggle] = "0";
+		CHECK( pair.Place(catalog,parent) && pair.Valid(catalog) );
+		CHECK( pair.items.size() == 5 && pair.items[3].Active() && !pair.items[4].Active() );
+		CHECK( pair.connections.size() == 1 && pair.connections[0].receiver == 4 );
+		CHECK( pair.Copy(catalog,3,{4,2,0}) && !pair.items[6].Active() && pair.Valid(catalog) );
+		CHECK( pair.Remove(5) && pair.items.size() == 5 );
+		std::string vmf;
+		CHECK( ExportVMF(pair,catalog,false,false,vmf) );
+		CHECK( vmf.find(cube ? "cube_standard.vmf" : "paint_splat.vmf") != std::string::npos );
+		CHECK( vmf.find(cube ? "item_dropper.vmf" : "paint_dropper.vmf") == std::string::npos );
+		KeyValues::AutoDelete puzzle("portal2_puzzle");
+		PuzzleFilesInfo_t info = {};
+		WritePuzzle(*puzzle,pair,info,true);
+		bool dirty = false;
+		CHECK( ReadPuzzle(*puzzle,pair,info,dirty) && pair.Valid(catalog) && dirty );
+		CHECK( !pair.items[4].Active() && pair.items[4].pos == Cell(3,2,3) );
+		CHECK( pair.Place(catalog,Make("ITEM_LASER_EMITTER_CENTER",{3,2,3},{0,180,180})) );
+		CHECK( !pair.SetProperty(catalog,3,toggle,"1") && !pair.items[4].Active() );
+		CHECK( pair.Remove(5) && pair.SetProperty(catalog,3,toggle,"1") && pair.items[4].Active() );
+		CHECK( !pair.SetProperty(catalog,3,toggle,"2") );
+		Item top = pair.items[4];
+		top.pos = Cell(4,2,3);
+		CHECK( pair.Place(catalog,top,4) && pair.items[3].pos == Cell(4,2,0) );
+		Cell ceiling = top.pos;
+		CHECK( pair.EditFace(catalog,ceiling,5,true) && pair.items[4].pos == Cell(4,2,4) );
+		CHECK( pair.EditFace(catalog,ceiling,5,false) && pair.items[4].pos == top.pos );
+		CHECK( pair.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{2,3,0})) );
+		CHECK( pair.Connect(catalog,5,4,"CONNECTION_STANDARD") );
+		CHECK( pair.SetProperty(catalog,4,toggle,"0") && pair.items[3].properties.at(toggle) == "0" );
+		CHECK( ExportVMF(pair,catalog,false,false,vmf) && vmf.find("dropper4") == std::string::npos );
+		CHECK( pair.SetProperty(catalog,3,toggle,"1") );
+		CHECK( ExportVMF(pair,catalog,false,false,vmf) && vmf.find("dropper4") != std::string::npos );
+		if ( cube )
+			for ( int i = 0; i < 5; ++i )
+			{
+				std::string value = std::to_string(i);
+				CHECK( pair.SetProperty(catalog,4,"ITEM_PROPERTY_CUBE_TYPE",value) );
+				CHECK( ExportVMF(pair,catalog,false,false,vmf) );
+				CHECK( vmf.find("$cube_type "+std::to_string(i == 4 ? 6 : i)) != std::string::npos );
+				CHECK( pair.items[3].properties.at("ITEM_PROPERTY_CUBE_TYPE") == value );
+				CHECK( pair.items[4].properties.at("ITEM_PROPERTY_CUBE_TYPE") == value );
+			}
+	}
 
 	std::set<int> palette;
 	for ( const auto &pair : catalog )

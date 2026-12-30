@@ -238,6 +238,7 @@ void CPuzzleMaker::GetTagsForCurrentPuzzle( CUtlVector<const char *> &tags )
 	};
 	for ( const Item &item : chamber.items )
 	{
+		if ( !item.Active() ) continue;
 		const std::string &type = item.type;
 		auto prop = [&item](const char *name, int count) {
 			auto found = item.properties.find(name);

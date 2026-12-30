@@ -59,7 +59,12 @@ vmf = (run / f"{prefix}_test.vmf").read_text()
 check("$timer_delay 4" in vmf and "doorexit1\x1binstance:counter;Add" in vmf, "Missing timer or exit wire")
 check("indicator_toggle.vmf" in vmf and "@button5_indicator" in vmf and
       "signage/indicator_lights/indicator_lights_floor" in vmf, "Missing indicator lights")
-for name in ("selection", "frame", "shadows"):
+cube = (run / f"{prefix}_cube.p2c").read_text()
+check(len(re.findall(r'"ITEM_PROPERTY_DROPPER_ENABLED"\s+"0"', cube)) == 2 and
+      "CONNECTION_BOX_DROPPER" in cube, "Disabled dropper pair lost")
+export = (run / f"{prefix}_cube.vmf").read_text()
+check("cube_standard.vmf" in export and "item_dropper.vmf" not in export, "Wrong cube instance")
+for name in ("selection", "frame", "shadows", "cube"):
     shots = list(run.glob(f"{prefix}_{name}*.jpg"))
     check(len(shots) == 1 and shots[0].read_bytes().startswith(b"\xff\xd8"), f"Missing {name} JPEG")
-print("Editor input, undo/redo, save, load, VMF wiring and screenshots passed")
+print("Editor input, undo/redo, save, load, VMF wiring, disabled dropper and screenshots passed")
