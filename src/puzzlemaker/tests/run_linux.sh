@@ -26,13 +26,20 @@ for test in save items vmf assets shell; do
         items|vmf) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
         shell)
             map="$TMPDIR/chamber.vmf"
-            "$TMPDIR/$test" "$map"
+            "$TMPDIR/$test" "$map" "$TMPDIR/limit.vmf"
             (
                 cd ../../game
                 bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$map"
                 bin/vvis_linux -game "$PWD/portal2" "$map"
                 bin/vrad_linux -final -staticproppolys -staticproplighting -textureshadows -hdr -game "$PWD/portal2" "$map"
                 test -s "$TMPDIR/chamber.bsp"
+                result=0
+                bin/vbsp_linux -entity_limit 32 -game "$PWD/portal2" "$TMPDIR/limit.vmf" || result=$?
+                if [[ $result != 2 ]]; then
+                    echo "Expected VBSP entity limit code 2, got $result" >&2
+                    exit 1
+                fi
+                echo "VBSP, VVIS, VRAD and VBSP entity limit code 2 passed"
             ) ;;
         assets)
             mapfile -d '' paths < <(find "$data"/{models,materials}/puzzlemaker -type f \( -name '*.3ds' -o -name '*.png' \) -print0)

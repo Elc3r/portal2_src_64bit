@@ -1,6 +1,6 @@
 # Linux x86-64 development build
 
-The Linux target builds all 59 native x86-64 Portal 2 targets from source,
+The Linux target builds all 67 native x86-64 Portal 2 targets from source,
 including the launcher, engine, matchmaking, client, server, vendored libpng
 and supporting libraries. By default it builds with Steamworks SDK **1.53a**
 (matching macOS and Windows x64), SDL2, ToGL, vendored Protobuf 2.3.0 and the
@@ -101,13 +101,44 @@ For a quick headless startup and shutdown check (exit code `0`):
 python3 src/devtools/build_portal2_linux.py --run -novid -windowed -w 640 -h 480 +mat_autoload_glshaders 0 +quit
 ```
 
+## PuzzleMaker
+
+Build with `--no-steam` before running the data tests from the repository
+root. The offscreen test also builds with `--no-steam`, starts the supplied
+chamber map, places a button, changes its timer, exercises undo and redo,
+connects the button to the exit, then saves, reloads and exports the chamber.
+Screenshots, logs and the exported files go to a new directory under
+`~/puzzlemaker_bins/`.
+
+```sh
+python3 src/devtools/build_portal2_linux.py --no-steam
+src/puzzlemaker/tests/run_linux.sh
+python3 src/puzzlemaker/tests/run_offscreen.py
+```
+
+For manual testing, start a map before opening the editor. The main menu
+otherwise covers the editor on this build.
+
+```sh
+python3 src/devtools/build_portal2_linux.py --run -novid -windowed -w 1280 -h 720 +map puzzlemaker/newchamber
+```
+
+After the map loads, enter `puzzlemaker_show 1` in the console. Drag an icon
+onto a surface, right-drag to orbit and use the wheel to zoom. Select an item
+to edit its available properties. Press C and click a receiver to toggle a
+connection. Shift selects polarity. R rotates an item, P changes a selected
+surface's portalability and + or - moves that surface. Use Ctrl+Z and Ctrl+Y
+for undo and redo. F9 starts the compiler.
+
 ## Current limitations
 
 - Building with Steamworks enabled requires `redistributable_bin/linux64/libsteam_api.so`
   from Steamworks SDK **1.53a** (use `--no-steam` for offline/headless builds
   without Steamworks).
-- The 32-bit-only `puzzlemaker_lib` editor library is excluded, as on macOS and
-  Windows x64.
+- PuzzleMaker is linked statically. Its [reconstruction ledger](docs/puzzlemaker_reconstruct_ledger.md)
+  tracks remaining differences. Compiling complete chambers requires the
+  Portal 2 FGD and p2editor VMF instances. The standalone shell test runs
+  without these files.
 - `src/togl/linuxwin` has not yet been upgraded to the newer CS:GO ToGL layer
   used by macOS (`src/togl/osx`).
 - Steam's OpenGL overlay requires X11/XWayland (`SDL_VIDEODRIVER=x11`, set

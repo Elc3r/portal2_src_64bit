@@ -204,6 +204,7 @@ bool Upgrade( KeyValues &root )
 void WritePuzzle( KeyValues &root, const Chamber &c, const PuzzleFilesInfo_t &info, bool dirty )
 {
 	root.SetName("portal2_puzzle");
+	root.UsesEscapeSequences(true);
 	root.SetInt("AppID",PuzzleAppID);
 	root.SetInt("Version",SAVE_FILE_VERSION_NUMBER);
 	root.SetString("Title",info.m_strPuzzleTitle.Get());

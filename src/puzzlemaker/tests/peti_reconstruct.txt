@@ -1,0 +1,38 @@
+Test_Wait 6
+developer 0
+gameui_hide
+puzzlemaker_show 1
+Test_Wait 1
+Test_PuzzleMakerDrag 22 60 370 303
+Test_RunFrame
+Test_PuzzleMakerDrag 618 56 618 56
+Test_RunFrame
+jpeg peti_reconstruct_selection
+Test_Wait 1
+Test_PuzzleMakerDrag 160 18 160 18
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_undo
+Test_PuzzleMakerDrag 260 18 260 18
+Test_RunFrame
+Test_PuzzleMakerDrag 363 286 363 286
+Test_RunFrame
+Test_PuzzleMakerDrag 350 16 350 16
+Test_RunFrame
+Test_PuzzleMakerDrag 380 219 380 219
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_test
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_test
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_test
+Test_Wait 1
+jpeg peti_reconstruct_frame
+Test_Wait 1
+puzzlemaker_shadows 1
+Test_Wait 1
+jpeg peti_reconstruct_shadows
+Test_Wait 1
+puzzlemaker_shadows 0
+puzzlemaker_show 0
+Test_Wait 0.4
+quit

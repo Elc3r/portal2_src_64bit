@@ -211,6 +211,7 @@ struct Viewport::Scene
 	std::map<IMaterial *,Triangles> batches;
 	Triangles glow;
 	std::vector<Hit> hits;
+	std::map<size_t,std::vector<LineSegment>> routes;
 
 	IMaterial *Material( const std::string &name )
 	{
@@ -348,13 +349,34 @@ struct Viewport::Scene
 	void BuildLinks( const Chamber &chamber, int selected )
 	{
 		Triangles &lines = batches[Material("")];
-		for ( const Connection &link : chamber.connections )
+		for ( size_t i = 0; i < chamber.connections.size(); ++i )
 		{
+			const Connection &link = chamber.connections[i];
 			if ( size_t(link.sender) >= chamber.items.size() || size_t(link.receiver) >= chamber.items.size() )
 				continue;
 			bool active = link.sender == selected || link.receiver == selected;
 			if ( !active && link.type != "CONNECTION_STANDARD" && link.type != "CONNECTION_TBEAM_POLARITY" )
 				continue;
+			Color color = active ? Color(255,176,35) : Color(65,194,249);
+			if ( link.type == "CONNECTION_STANDARD" || link.type == "CONNECTION_TBEAM_POLARITY" )
+			{
+				if ( !routes.count(i) )
+					routes[i] = RouteConnection(chamber.grid,chamber.items[link.sender],chamber.items[link.receiver]);
+				if ( !routes[i].empty() )
+				{
+					for ( const auto &piece : routes[i] )
+					{
+						Vector normal = -Point(Grid::Normal(piece.face));
+						Vector start = Point(piece.from)*0.5f+normal*0.004f;
+						if ( DotProduct(camera.eye-start,normal) <= 0 ) continue;
+						Vector axis = Point(piece.to)-Point(piece.from);
+						Vector width = CrossProduct(normal,axis)*(active ? 0.035f : 0.024f);
+						for ( int dot = 0; dot < 4; ++dot )
+							Quad(lines,start+axis*((dot+0.5f)*0.125f),axis*0.034f,width,normal,color);
+					}
+					continue;
+				}
+			}
 			Vector from = Origin(chamber.items[link.sender]);
 			Vector to = Origin(chamber.items[link.receiver]);
 			Vector axis = to-from;
@@ -366,7 +388,6 @@ struct Viewport::Scene
 			width *= active ? 0.029f : 0.018f;
 			int steps = 1 + int(length*5);
 			Vector step = axis / float(steps);
-			Color color = active ? Color(255,176,35) : Color(65,194,249);
 			for ( int i = 0; i < steps; ++i )
 				Quad(lines,from+step*(i+0.5f),step*0.31f,width,-camera.forward,color);
 		}
@@ -400,6 +421,11 @@ void Viewport::Shutdown()
 		delete scene;
 		scene = nullptr;
 	}
+}
+
+void Viewport::InvalidateRoutes()
+{
+	if ( scene ) scene->routes.clear();
 }
 
 void Viewport::Orbit( int dx, int dy )

@@ -8,7 +8,7 @@ int main( int argc, char **argv )
 	chamber.Initialize();
 	chamber.items.clear();
 	std::string vmf;
-	if ( argc != 2 || !peti::ExportVMF(chamber,{},false,false,vmf) )
+	if ( argc != 3 || !peti::ExportVMF(chamber,{},false,false,vmf) )
 		return 1;
 	vmf.insert(vmf.find("cameras\n"), R"VMF(entity
 {
@@ -27,5 +27,13 @@ entity
 	std::ofstream out(argv[1]);
 	out << vmf;
 	out.close();
-	return out.fail();
+	if ( out.fail() ) return 1;
+	// VBSP only accepts limits of 32 and up. Force an actual exit code 2.
+	for ( int i = 0; i < 32; ++i )
+		vmf.insert(vmf.find("cameras\n"), "entity\n{\n\t\"id\" \""+std::to_string(90000+i)+
+			"\"\n\t\"classname\" \"info_target\"\n\t\"origin\" \"128 128 128\"\n}\n");
+	std::ofstream overLimit(argv[2]);
+	overLimit << vmf;
+	overLimit.close();
+	return overLimit.fail();
 }

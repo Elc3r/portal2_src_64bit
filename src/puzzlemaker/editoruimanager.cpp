@@ -10,6 +10,83 @@ namespace peti
 {
 static const char *const actions[] = { "Save", "Undo", "Redo", "Connect", "Build", "Exit" };
 
+struct Option
+{
+	const char *key, *label;
+	int first, last;
+};
+
+static const Option options[] = {
+	{ "ITEM_PROPERTY_TIMER_DELAY", "Timer (s)", 1, 30 },
+	{ "ITEM_PROPERTY_TIMER_SOUND", "Timer sound", 0, 1 },
+	{ "ITEM_PROPERTY_START_ENABLED", "Start enabled", 0, 1 },
+	{ "ITEM_PROPERTY_START_DEPLOYED", "Start deployed", 0, 1 },
+	{ "ITEM_PROPERTY_START_REVERSED", "Start reversed", 0, 1 },
+	{ "ITEM_PROPERTY_START_OPEN", "Start open", 0, 1 },
+	{ "ITEM_PROPERTY_BUTTON_TYPE", "Button type", 0, 2 },
+	{ "ITEM_PROPERTY_CUBE_TYPE", "Cube type", 0, 4 },
+	{ "ITEM_PROPERTY_AUTO_RESPAWN_CUBE", "Auto respawn", 0, 1 },
+	{ "ITEM_PROPERTY_AUTO_DROP_CUBE", "Auto drop", 0, 1 },
+	{ "ITEM_PROPERTY_DROPPER_FALL_STRAIGHT_DOWN", "Drop straight", 0, 1 },
+	{ "ITEM_PROPERTY_PAINT_TYPE", "Gel type", 0, 3 },
+	{ "ITEM_PROPERTY_PAINT_FLOW_TYPE", "Gel flow", 0, 4 },
+	{ "ITEM_PROPERTY_ALLOW_STREAK_PAINT", "Allow streaks", 0, 1 },
+	{ "ITEM_PROPERTY_BARRIER_HAZARD_TYPE", "Laser field", 0, 1 },
+	{ "ITEM_PROPERTY_PISTON_LIFT_BOTTOM_LEVEL", "Bottom level", 0, 3 },
+	{ "ITEM_PROPERTY_PISTON_LIFT_TOP_LEVEL", "Top level", 1, 4 },
+	{ "ITEM_PROPERTY_PISTON_LIFT_START_UP", "Start raised", 0, 1 },
+	{ "ITEM_PROPERTY_PISTON_ALLOW_AUTO_TRIGGER", "Auto trigger", 0, 1 },
+	{ "ITEM_PROPERTY_RAIL_OSCILLATE", "Oscillate", 0, 1 },
+	{ "ITEM_PROPERTY_RAIL_START_ACTIVE", "Start active", 0, 1 },
+	{ "ITEM_PROPERTY_PORTALABLE", "Portalable", 0, 1 },
+};
+
+static std::vector<const Option *> Options( const Definition &def )
+{
+	std::vector<const Option *> result;
+	for ( const Option &option : options )
+		if ( def.defaults.count(option.key) ) result.push_back(&option);
+	return result;
+}
+
+static int Value( const Item &item, const Definition &def, const Option &option )
+{
+	auto it = item.properties.find(option.key);
+	std::string value = it == item.properties.end() ? def.defaults.at(option.key) : it->second;
+	for ( int i = option.first; i <= option.last; ++i )
+		if ( value == std::to_string(i) ) return i;
+	return option.first;
+}
+
+static const int optionWidth = 162, optionHeight = 28;
+
+bool CPuzzleMaker::ClickOption()
+{
+	if ( selected < 0 || mouseY < 44 ) return false;
+	int w,h;
+	surface->GetScreenSize(w,h);
+	int x = mouseX - (w-optionWidth-8);
+	if ( x < 0 || x >= optionWidth ) return false;
+	const Item &item = chamber.items[selected];
+	const Definition &def = catalog.at(item.type);
+	auto fields = Options(def);
+	size_t index = (mouseY-44)/optionHeight;
+	if ( index >= fields.size() ) return false;
+	const Option &option = *fields[index];
+	int value = Value(item,def,option) + (x < 24 ? -1 : 1);
+	if ( value > option.last ) value = option.first;
+	if ( value < option.first ) value = option.last;
+	Chamber next = chamber;
+	if ( next.SetProperty(catalog,selected,option.key,std::to_string(value)) )
+	{
+		history.Record(chamber);
+		chamber = std::move(next);
+		Changed();
+	}
+	else Message("Property would invalidate this item");
+	return true;
+}
+
 void CPuzzleMaker::LoadAssets()
 {
 	if ( assets || !fs || !surface ) return;
@@ -108,7 +185,7 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 	rect(0,0,w,36,ink);
 	for ( int i = 0; i < 6; ++i )
 	{
-		if ( (mouseY < 36 && mouseX*6/w == i) || (i == 3 && connectFrom >= 0) )
+		if ( (mouseX >= 0 && mouseY >= 0 && mouseY < 36 && mouseX*6/w == i) || (i == 3 && connectFrom >= 0) )
 			rect(i*w/6,0,w/6,36,blue);
 		label(i*w/6+14,9,actions[i],white);
 	}
@@ -126,11 +203,43 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 			surface->DrawTexturedRect(ox+x+2,oy+y+2,ox+x+size-3,oy+y+size-3);
 		}
 	}
+	if ( selected >= 0 )
+	{
+		const Item &item = chamber.items[selected];
+		const Definition &def = catalog.at(item.type);
+		int x = w-optionWidth-8, y = 44;
+		for ( const Option *option : Options(def) )
+		{
+			bool over = mouseX >= x && mouseX < x+optionWidth && mouseY >= y && mouseY < y+optionHeight;
+			rect(x,y,optionWidth,optionHeight-1,over ? blue : ink);
+			int value = Value(item,def,*option);
+			std::string text = option->last == 1 ? (value ? "On" : "Off") : std::to_string(value);
+			label(x+8,y+5,"-",white);
+			label(x+23,y+5,option->label,white);
+			label(x+119,y+5,text.c_str(),white);
+			label(x+147,y+5,"+",white);
+			y += optionHeight;
+		}
+	}
 	rect(0,h-30,w,30,ink);
 	if ( budget < 0 ) budget = chamber.Budget(catalog);
 	rect(0,h-33,int(w*MIN(1.0f,budget)),3,budget > 1 ? orange : blue);
-	std::string hint = "Drag an item   |   Right drag: orbit   |   Wheel: zoom   |   P: portal   |   +/-: wall";
-	if ( selected >= 0 ) hint = chamber.items[selected].type+"   |   R: rotate   |   Delete: remove   |   C: connect";
+	std::string hint = "Drag an item   |   Right drag to orbit   |   Wheel to zoom   |   P for portals   |   +/- to move a wall";
+	if ( selected >= 0 )
+	{
+		const auto &def = catalog.at(chamber.items[selected].type);
+		std::string name = def.type;
+		if ( !def.subtypes.empty() && localize )
+		{
+			std::string token = "#"+def.subtypes.front().name;
+			if ( const wchar_t *title = localize->Find(token.c_str()) )
+			{
+				char labelText[256];
+				if ( V_UnicodeToUTF8(title,labelText,sizeof(labelText)) > 0 ) name = labelText;
+			}
+		}
+		hint = name+"   |   R to rotate   |   Delete to remove   |   C to connect";
+	}
 	if ( hover >= 0 || tile >= 0 )
 	{
 		const Tile &t = palette[hover >= 0 ? hover : tile];
@@ -138,7 +247,11 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 	}
 	if ( connectFrom >= 0 ) hint = "Select the receiving item. Shift for polarity.";
 	if ( Plat_FloatTime() < statusUntil ) hint = status;
-	if ( IsCompiling() ) hint = "Compiling... Esc to cancel";
+	if ( IsCompiling() )
+	{
+		const char *stage = step == PUZZLE_COMPILE_VBSP ? "VBSP" : step == PUZZLE_COMPILE_VVIS ? "VVIS" : "VRAD";
+		hint = std::string(stage)+"  "+std::to_string(int(progress*100))+"%    Esc to cancel";
+	}
 	label(10,h-24,hint.c_str(),white);
 }
 
@@ -152,6 +265,7 @@ void CPuzzleMaker::Changed()
 {
 	confirmQuitUntil = 0;
 	dirty = previewDirty = true;
+	viewport.InvalidateRoutes();
 	budget = -1;
 	statusUntil = 0;
 }
@@ -198,43 +312,13 @@ void CPuzzleMaker::Action( int index )
 
 void CPuzzleMaker::EditFace( bool expand )
 {
-	if ( face < 0 || !chamber.grid.Contains(cell) ) return;
 	Chamber next = chamber;
 	Cell p = cell;
-	bool portal = next.grid.Portal(cell,face);
-	if ( expand )
+	if ( !next.EditFace(catalog,p,face,expand) )
 	{
-		p = p + Grid::Normal(face);
-		if ( !next.grid.Contains(p) )
-		{
-			const Cell size = next.grid.Size();
-			Cell shift = face < 3 ? Grid::Normal(face+3) : Cell();
-			Cell bigger = size + Grid::Normal(face%3+3);
-			if ( !next.grid.Resize(bigger) ) { Message("Chamber size limit"); return; }
-			if ( face < 3 )
-			{
-				for ( int z = 0; z <= size.z; ++z )
-					for ( int y = 0; y <= size.y; ++y )
-						for ( int x = 0; x <= size.x; ++x )
-						{
-							Cell src(x,y,z);
-							next.grid.At(src+shift) = chamber.grid.At(src);
-							if ( !src.Axis(face) ) next.grid.At(src).solid = true;
-						}
-				for ( Item &item : next.items ) item.pos = item.pos+shift;
-				p = p+shift;
-			}
-		}
-		next.grid.At(p).solid = false;
+		Message("Check wall selection, attached items and chamber size");
+		return;
 	}
-	else
-	{
-		next.grid.At(p).solid = true;
-		p = p + Grid::Normal((face+3)%6);
-		if ( next.grid.Solid(p) ) return;
-	}
-	next.grid.Portal(p,face) = portal;
-	if ( !next.Valid(catalog) ) { Message("Move the attached items first"); return; }
 	history.Record(chamber);
 	chamber = std::move(next);
 	cell = p;
@@ -317,6 +401,7 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 		if ( mouseX >= 0 && mouseX < w ) Action(mouseX*6/w);
 		return;
 	}
+	if ( ClickOption() ) return;
 	int slot = TileAt(mouseX,mouseY);
 	if ( slot >= 0 ) { ClearSelection(); tile = slot; dragging = true; return; }
 	if ( tile >= 0 || copying ) { dragging = true; return; }
@@ -325,8 +410,8 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	if ( connectFrom >= 0 && hit >= 0 )
 	{
 		Chamber next = chamber;
-		const char *kind = input->IsKeyDown(KEY_LSHIFT) ? "CONNECTION_TBEAM_POLARITY" : "CONNECTION_STANDARD";
-		if ( next.Connect(catalog,connectFrom,hit,kind) )
+		const char *kind = (input->IsKeyDown(KEY_LSHIFT) || input->IsKeyDown(KEY_RSHIFT)) ? "CONNECTION_TBEAM_POLARITY" : "CONNECTION_STANDARD";
+		if ( next.Disconnect(connectFrom,hit,kind) || next.Connect(catalog,connectFrom,hit,kind) )
 		{
 			history.Record(chamber);
 			chamber = std::move(next);
@@ -372,19 +457,18 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	}
 	if ( IsCompiling() ) return;
 	bool ctrl = input->IsKeyDown(KEY_LCONTROL) || input->IsKeyDown(KEY_RCONTROL);
-#ifdef OSX
+	// Both ELF 0x104210 and Mach-O 0xfd790 use the Control mask for Meta.
 	ctrl |= input->IsKeyDown(KEY_LWIN) || input->IsKeyDown(KEY_RWIN);
-#endif
 	if ( code == KEY_S && ctrl ) Action(0);
-	else if ( code == KEY_Z && ctrl ) Action(input->IsKeyDown(KEY_LSHIFT) ? 2 : 1);
+	else if ( code == KEY_Z && ctrl ) Action((input->IsKeyDown(KEY_LSHIFT) || input->IsKeyDown(KEY_RSHIFT)) ? 2 : 1);
 	else if ( code == KEY_Y && ctrl ) Action(2);
 	else if ( code == KEY_C && ctrl && selected >= 0 )
 	{
 		copying = catalog.at(chamber.items[selected].type).copyable;
 		Message(copying ? "Select a destination" : "This item cannot be copied");
 	}
-	else if ( code == KEY_C || code == STEAMCONTROLLER_Y ) Action(3);
-	else if ( code == KEY_F9 || code == STEAMCONTROLLER_START ) Action(4);
+	else if ( code == KEY_C || code == STEAMCONTROLLER_Y || code == KEY_XBUTTON_Y ) Action(3);
+	else if ( code == KEY_F9 || code == STEAMCONTROLLER_START || code == KEY_XBUTTON_START ) Action(4);
 	else if ( code == KEY_Q && ctrl )
 	{
 		if ( CanQuitGame() || Plat_FloatTime() < confirmQuitUntil ) QuitGame();
@@ -423,10 +507,10 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	else if ( code == KEY_EQUAL || code == KEY_PAD_PLUS ) EditFace(true);
 	else if ( code == KEY_MINUS || code == KEY_PAD_MINUS ) EditFace(false);
 	else if ( code == STEAMCONTROLLER_A || code == KEY_XBUTTON_A ) OnMousePressed(MOUSE_LEFT);
-	else if ( code == STEAMCONTROLLER_DPAD_UP || code == KEY_UP ) viewport.Orbit(0,-12);
-	else if ( code == STEAMCONTROLLER_DPAD_DOWN || code == KEY_DOWN ) viewport.Orbit(0,12);
-	else if ( code == STEAMCONTROLLER_DPAD_LEFT || code == KEY_LEFT ) viewport.Orbit(-12,0);
-	else if ( code == STEAMCONTROLLER_DPAD_RIGHT || code == KEY_RIGHT ) viewport.Orbit(12,0);
+	else if ( code == STEAMCONTROLLER_DPAD_UP || code == KEY_XBUTTON_UP || code == KEY_UP ) viewport.Orbit(0,-12);
+	else if ( code == STEAMCONTROLLER_DPAD_DOWN || code == KEY_XBUTTON_DOWN || code == KEY_DOWN ) viewport.Orbit(0,12);
+	else if ( code == STEAMCONTROLLER_DPAD_LEFT || code == KEY_XBUTTON_LEFT || code == KEY_LEFT ) viewport.Orbit(-12,0);
+	else if ( code == STEAMCONTROLLER_DPAD_RIGHT || code == KEY_XBUTTON_RIGHT || code == KEY_RIGHT ) viewport.Orbit(12,0);
 }
 
 void CPuzzleMaker::OnKeyCodeReleased( ButtonCode_t code )

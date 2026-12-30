@@ -120,6 +120,7 @@ private:
 	void UnloadAssets();
 	void ClearSelection();
 	void Changed();
+	bool ClickOption();
 	void EditFace( bool expand );
 	void Submit( int x, int y );
 	void Action( int index );

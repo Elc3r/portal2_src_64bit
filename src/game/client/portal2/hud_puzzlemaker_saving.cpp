@@ -87,6 +87,8 @@ void CHUDPuzzleMakerSaving::ApplySchemeSettings( IScheme *pScheme )
 void CHUDPuzzleMakerSaving::OnThink()
 {
 	BaseClass::OnThink();
+	if ( !g_pPuzzleMaker->IsVisible() && g_pPuzzleMaker->IsSaving() )
+		g_pPuzzleMaker->FrameUpdate( true );
 
 	//Update spinner
 	int nAnimFrame = ( uint64 )( Plat_FloatTime() * 10 );

@@ -404,6 +404,90 @@ bool Chamber::Connect( const Catalog &catalog, int sender, int receiver, const s
 	return true;
 }
 
+bool Chamber::Disconnect( int sender, int receiver, const std::string &type )
+{
+	if ( type != Standard && type != Polarity ) return false;
+	for ( auto it = connections.begin(); it != connections.end(); ++it )
+		if ( it->sender == sender && it->receiver == receiver && it->type == type )
+		{
+			connections.erase(it);
+			CountInputs(*this);
+			return true;
+		}
+	return false;
+}
+
+bool Chamber::SetProperty( const Catalog &catalog, int index, const std::string &key, const std::string &value )
+{
+	if ( !InRange(*this,index) || key == Count || key == CountPolarity ) return false;
+	auto def = catalog.find(items[index].type);
+	if ( def == catalog.end() || !def->second.defaults.count(key) ) return false;
+	Chamber next = *this;
+	next.items[index].properties[key] = value;
+	for ( const Connection &link : connections )
+	{
+		if ( link.type != CubeDropper && link.type != PaintDropper ) continue;
+		int other = index == link.sender ? link.receiver : index == link.receiver ? link.sender : -1;
+		if ( InRange(next,other) && next.items[other].properties.count(key) )
+			next.items[other].properties[key] = value;
+	}
+	if ( items[index].type == "ITEM_PISTON_PLATFORM" )
+	{
+		const Fields &props = next.items[index].properties;
+		auto top = props.find("ITEM_PROPERTY_PISTON_LIFT_TOP_LEVEL");
+		auto bottom = props.find("ITEM_PROPERTY_PISTON_LIFT_BOTTOM_LEVEL");
+		if ( top != props.end() && bottom != props.end() && bottom->second >= top->second ) return false;
+	}
+	if ( !next.Valid(catalog) ) return false;
+	*this = std::move(next);
+	return true;
+}
+
+bool Chamber::EditFace( const Catalog &catalog, Cell &cell, int face, bool expand )
+{
+	if ( face < 0 || face >= 6 || grid.Solid(cell) ||
+	     !grid.Solid(cell+Grid::Normal(face)) ) return false;
+	Chamber next = *this;
+	Cell p = cell;
+	bool portal = next.grid.Portal(cell,face);
+	if ( expand )
+	{
+		p = p + Grid::Normal(face);
+		if ( !next.grid.Contains(p) )
+		{
+			const Cell size = next.grid.Size();
+			Cell shift = face < 3 ? Grid::Normal(face+3) : Cell();
+			Cell bigger = size + Grid::Normal(face%3+3);
+			if ( !next.grid.Resize(bigger) ) return false;
+			if ( face < 3 )
+			{
+				for ( int z = 0; z <= size.z; ++z )
+					for ( int y = 0; y <= size.y; ++y )
+						for ( int x = 0; x <= size.x; ++x )
+						{
+							Cell src(x,y,z);
+							next.grid.At(src+shift) = grid.At(src);
+							if ( !src.Axis(face) ) next.grid.At(src).solid = true;
+						}
+				for ( Item &item : next.items ) item.pos = item.pos+shift;
+				p = p+shift;
+			}
+		}
+		next.grid.At(p).solid = false;
+	}
+	else
+	{
+		next.grid.At(p).solid = true;
+		p = p + Grid::Normal((face+3)%6);
+		if ( next.grid.Solid(p) ) return false;
+	}
+	next.grid.Portal(p,face) = portal;
+	if ( !next.Valid(catalog) ) return false;
+	*this = std::move(next);
+	cell = p;
+	return true;
+}
+
 bool Chamber::Valid( const Catalog &catalog ) const
 {
 	if ( !CheckPlacement(*this,catalog) )

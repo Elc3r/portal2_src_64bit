@@ -99,7 +99,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File src/devtools/stage_porta
 
 ## Known limitations
 
-- PuzzleMaker, TrackIR and the embedded HTML window are disabled.
+- TrackIR and the embedded HTML window are disabled.
+- The reconstructed PuzzleMaker library is included in the Win64 target list.
+  Its build, Windows Imaging Component decoder and runtime still need a Windows test.
 - The image utilities lack PNG import/export and the legacy DXT/ATI texture
   encoders. Existing compressed game textures still render.
 - Windows tests cover selected campaign maps, portal traversal, video playback

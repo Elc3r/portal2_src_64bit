@@ -15,6 +15,7 @@ public:
 	void Shutdown();
 	void Render( const Chamber &, const Catalog &, int selected, FlashlightState_t *,
 	             CTextureReference *depth, CTextureReference *color, VMatrix *worldToShadow );
+	void InvalidateRoutes();
 	void Glow();
 	bool Shadow( FlashlightState_t & );
 	void Orbit( int dx, int dy );

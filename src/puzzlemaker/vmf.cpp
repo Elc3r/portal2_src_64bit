@@ -126,6 +126,7 @@ public:
 		for ( const Object &obj : objects )
 			if ( obj.def && !ExportItem(obj) )
 				return false;
+		if ( !Indicators() ) return false;
 		Lights();
 		Begin("cameras");
 		Key("activecamera","-1");
@@ -150,6 +151,8 @@ private:
 	int32_t brushCount = 0;
 	std::vector<Object> objects;
 	std::set<Point> cutouts;
+	std::map<int,std::vector<LineSegment>> indicators;
+	bool Indicators();
 
 	void Begin( const char *name )
 	{
@@ -268,7 +271,14 @@ bool Exporter::Prepare()
 			Wire(obj,obj.name+"_modelEnd",out->second,model->second);
 		}
 		if ( item.type == "ITEM_PAINT_SPLAT" || item.type == "ITEM_DROPPER_PAINT" )
+		{
 			paint = true;
+			// OnPreExport, ELF 0xde990. The palette skips REFLECT_POWER.
+			string gel = Field(obj.values,"ITEM_PROPERTY_PAINT_TYPE","0");
+			if ( gel.size() != 1 || gel[0] < '0' || gel[0] > '3' ) return false;
+			if ( gel[0] > '0' ) ++gel[0];
+			obj.values["ITEM_PROPERTY_PAINT_EXPORT_TYPE"] = gel;
+		}
 		Basis basis(item.angles);
 		for ( Cell local : def.embedded )
 		{
@@ -308,6 +318,23 @@ bool Exporter::Prepare()
 			continue;
 		}
 		Wire(from,to.name,src->second,dst->second);
+		// CEditorItemConnectionAntLine::Export (ELF 0x87ef0) names all
+		// overlays from one sender @<target><index>_indicator.
+		if ( link.type == "CONNECTION_STANDARD" || polarity )
+		{
+			auto route = RouteConnection(grid,*from.item,*to.item);
+			if ( route.empty() ) continue;
+			auto &lines = indicators[link.sender];
+			if ( lines.empty() )
+			{
+				auto toggle = catalog.find("ITEM_INDICATOR_TOGGLE");
+				if ( toggle == catalog.end() ) return false;
+				auto inputs = toggle->second.inputs.find("CONNECTION_STANDARD");
+				if ( inputs == toggle->second.inputs.end() ) return false;
+				Wire(from,from.name+"_toggle",src->second,inputs->second);
+			}
+			lines.insert(lines.end(),route.begin(),route.end());
+		}
 	}
 	return true;
 }
@@ -454,6 +481,34 @@ bool Exporter::World()
 	}
 	End();
 	return brushCount != 0 && !failed;
+}
+
+bool Exporter::Indicators()
+{
+	auto toggle = catalog.find("ITEM_INDICATOR_TOGGLE");
+	for ( const auto &entry : indicators )
+	{
+		if ( toggle == catalog.end() ) return false;
+		const Object &sender = objects[entry.first];
+		const string name = "@"+sender.name+"_indicator";
+		Cell origin = Times(sender.item->pos,Scale)+toggle->second.offset;
+		if ( !InstanceAt(toggle->second,0,origin,Cell(),sender.name+"_toggle") ) return false;
+		Key("replace01","$indicator_name "+name);
+		End();
+		for ( const LineSegment &segment : entry.second )
+		{
+			Cell step = Grid::Normal(segment.face), wall = segment.cell+step;
+			if ( cutouts.count({{wall.x,wall.y,wall.z}}) ) continue;
+			Cell boundary = segment.face < 3 ? segment.cell : wall;
+			Cell center = Times(segment.from+segment.to,32);
+			Cell u = segment.to+Times(segment.from,-1);
+			Cell n = Times(step,-1);
+			Cell v(n.y*u.z-n.z*u.y,n.z*u.x-n.x*u.z,n.x*u.y-n.y*u.x);
+			Sign(name,"signage/indicator_lights/indicator_lights_floor",
+			     FaceID(boundary,segment.face%3),center,n,u,v,64,16);
+		}
+	}
+	return true;
 }
 
 void Exporter::Lights()

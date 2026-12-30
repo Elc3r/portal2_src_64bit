@@ -150,6 +150,14 @@ struct Connection
 	int32_t sender, receiver;
 	std::string type;
 };
+struct LineSegment
+{
+	Cell cell;
+	int face;
+	Cell from, to; // Half-cell units, including the shared edge at a corner.
+};
+std::vector<LineSegment> RouteConnection( const Grid &grid, const Item &sender, const Item &receiver );
+
 struct Chamber
 {
 	Grid grid;
@@ -161,6 +169,9 @@ struct Chamber
 	bool Copy( const Catalog &catalog, int index, Cell destination );
 	bool Remove( int index );
 	bool Connect( const Catalog &catalog, int sender, int receiver, const std::string &type );
+	bool Disconnect( int sender, int receiver, const std::string &type );
+	bool SetProperty( const Catalog &catalog, int index, const std::string &key, const std::string &value );
+	bool EditFace( const Catalog &catalog, Cell &cell, int face, bool expand );
 	bool Valid( const Catalog &catalog ) const;
 	float Budget( const Catalog &catalog ) const;
 	bool OverLimits( const Catalog &catalog ) const;

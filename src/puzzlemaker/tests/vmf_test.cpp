@@ -103,6 +103,13 @@ int main( int argc, char **argv )
 	assert(text.find("doorexit1\x1binstance:counter;Add\x1b\x1b" "0\x1b-1") != string::npos);
 	assert(text.find("doorexit1\x1binstance:counter;Subtract") != string::npos);
 	assert(text.find("$connectioncount 1") != string::npos);
+	assert(text.find("$indicator_name @button3_indicator") != string::npos);
+	assert(text.find("indicator_toggle.vmf") != string::npos);
+	assert(text.find("signage/indicator_lights/indicator_lights_floor") != string::npos);
+	auto route = RouteConnection(chamber.grid,button,chamber.items[1]);
+	assert(!route.empty() && route.front().face == 2 && route.back().face == 4);
+	for ( size_t i = 1; i < route.size(); ++i )
+		assert(route[i-1].to == route[i].from);
 	CheckBrushes(text);
 	dev = text;
 	chamber.connections.front().receiver = -1;

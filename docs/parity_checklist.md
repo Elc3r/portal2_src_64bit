@@ -167,9 +167,12 @@ Changes shipped for Windows/Linux after macOS support ended that are still relev
 
 ---
 
-## Part 3 — Major Blocked Parity Gap: PuzzleMaker (PeTI)
+## Part 3 — PuzzleMaker (PeTI)
 
-- [ ] **PuzzleMaker (`PORTAL2_PUZZLEMAKER`) on 64-bit macOS** *(blocked: `puzzlemaker_lib` source is absent from `portal2_src`; currently disabled for `OSX64` in `src/game/client/client_portal2.vpc`)*
+- [x] Link the native static editor into the Linux x86-64 client and run an offscreen editing, save, load and export test.
+- [x] Check all palette entries, noncopyable items, boundary portalability and the light strip, laser catcher and fizzler combination in model tests.
+- [ ] Verify a complete chamber with the stock instance set, controller switching, animated fizzlers, localized UI and live Steam avatar handling.
+- [ ] Build and playtest the editor on macOS arm64, macOS x86-64 and Windows x64. See the [reconstruction ledger](puzzlemaker_reconstruct_ledger.md).
   - Encompasses PeTI fixes from `2020-05-01`, `2021-02-18`, `2021-03-02`, and `2022-01-31` (faster compiles, controller input, light strip + laser catcher + fizzler crash, fizzler retract animation, uncopyable item copy bug, boundary expand portalability, missing avatar crash, PeTI map selection text, game ↔ PuzzleMaker action set switching).
 
 ---

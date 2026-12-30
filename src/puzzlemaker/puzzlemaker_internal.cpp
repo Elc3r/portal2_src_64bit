@@ -164,6 +164,27 @@ void CPuzzleMaker::StopSounds()
 	playing.clear();
 }
 
+static bool ReplaceFileInMod( IFileSystem *fs, const std::string &temp, const std::string &dest )
+{
+#ifdef _WIN32
+	// The Windows CRT rename used by IFileSystem cannot replace a file.
+	if ( fs->FileExists(dest.c_str(),"MOD") )
+	{
+		std::string backup = dest+".bak";
+		if ( !fs->RenameFile(dest.c_str(),backup.c_str(),"MOD") ) return false;
+		if ( fs->RenameFile(temp.c_str(),dest.c_str(),"MOD") )
+		{
+			fs->RemoveFile(backup.c_str(),"MOD");
+			return true;
+		}
+		if ( !fs->RenameFile(backup.c_str(),dest.c_str(),"MOD") )
+			Warning("[PuzzleMaker] Previous file retained at %s\n",backup.c_str());
+		return false;
+	}
+#endif
+	return fs->RenameFile(temp.c_str(),dest.c_str(),"MOD");
+}
+
 bool CPuzzleMaker::FrameUpdate( bool ignore )
 {
 	PollCompile();
@@ -172,7 +193,7 @@ bool CPuzzleMaker::FrameUpdate( bool ignore )
 		// Only accept a new capture, even when replacing an older autosave.
 		std::string temp = screenshot+".capture.jpg";
 		bool ready = fs->FileExists(temp.c_str(),"MOD") && fs->Size(temp.c_str(),"MOD") > 0 &&
-			fs->RenameFile(temp.c_str(),screenshot.c_str(),"MOD");
+			ReplaceFileInMod(fs,temp,screenshot);
 		if ( ready || Plat_FloatTime() > screenshotDeadline )
 		{
 			auto done = callback;
@@ -268,6 +289,7 @@ void CPuzzleMaker::NewPuzzle( bool fromMenu )
 	info.m_uTimeStamp_Created = uint64(std::time(nullptr));
 	info.m_strSteamIDPath = UserDirectory().c_str();
 	history.Reset();
+	viewport.InvalidateRoutes();
 	budget = -1;
 	ClearSelection();
 	dirty = false;
@@ -280,6 +302,7 @@ void CPuzzleMaker::LoadPuzzle( const char *path )
 {
 	if ( !fs || !path || !*path ) return;
 	KeyValues::AutoDelete puzzle("portal2_puzzle");
+	puzzle->UsesEscapeSequences(true);
 	Chamber loaded;
 	PuzzleFilesInfo_t data = {};
 	bool preview;
@@ -303,6 +326,7 @@ void CPuzzleMaker::LoadPuzzle( const char *path )
 	SetPaths(name);
 	info.m_strPuzzleFileName = path;
 	history.Reset();
+	viewport.InvalidateRoutes();
 	budget = -1;
 	ClearSelection();
 	dirty = false;
@@ -320,7 +344,7 @@ static bool Store( IFileSystem *files, const std::string &path, KeyValues *data 
 	std::string temp = path+".tmp";
 	CUtlBuffer text(0,0,CUtlBuffer::TEXT_BUFFER);
 	data->RecursiveSaveToFile(text,0);
-	if ( !files->WriteFile(temp.c_str(),"MOD",text) || !files->RenameFile(temp.c_str(),path.c_str(),"MOD") )
+	if ( !files->WriteFile(temp.c_str(),"MOD",text) || !ReplaceFileInMod(files,temp,path) )
 	{
 		files->RemoveFile(temp.c_str(),"MOD");
 		return false;
@@ -400,12 +424,22 @@ void CPuzzleMaker::UpdateSaveFileVersion( KeyValues *root, const char *file )
 
 void CPuzzleMaker::TakeScreenshotAsync( ScreenshotCallback_t done, bool useName, bool autosave )
 {
-	if ( !screenshot.empty() ) { if ( done ) done(""); return; }
+	if ( !screenshot.empty() )
+	{
+		if ( done ) done("");
+		return;
+	}
 	std::string dir = "puzzles/"+UserDirectory()+"/";
 	fs->CreateDirHierarchy(dir.c_str(),"MOD");
 	screenshot = useName && info.m_strScreenshotFileName.Length() ? info.m_strScreenshotFileName.String()
 		: dir+(autosave ? "autosave.jpg" : "preview.jpg");
-	if ( !autosave ) info.m_strScreenshotFileName = screenshot.c_str();
+	if ( screenshot.size()+sizeof(".capture.jpg") > MAX_PATH )
+	{
+		screenshot.clear();
+		if ( done ) done("");
+		return;
+	}
+	if ( useName && !autosave ) info.m_strScreenshotFileName = screenshot.c_str();
 	callback = done;
 	screenshotDeadline = Plat_FloatTime()+10;
 	std::string temp = screenshot+".capture.jpg";

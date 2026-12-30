@@ -1,5 +1,6 @@
 #include "datamodel.h"
 #include <utility>
+#include <algorithm>
 
 namespace peti
 {
@@ -70,6 +71,71 @@ void Chamber::Initialize()
 	fixed( "ITEM_ENTRY_DOOR", {1,0,0}, {-90,-90,0} );
 	fixed( "ITEM_EXIT_DOOR", {6,5,0}, {-90,90,0} );
 	fixed( "ITEM_OBSERVATION_ROOM", {7,2,3}, {-90,0,0} );
+}
+
+// Walk exposed voxel faces. Adjacent faces either share a plane, meet in
+// an inside corner, or wrap around the outside of a solid block.
+std::vector<LineSegment> RouteConnection( const Grid &grid, const Item &sender, const Item &receiver )
+{
+	struct Face
+	{
+		Cell cell;
+		int side;
+		Cell Center() const
+		{
+			return cell+cell+Cell(1,1,1)+Grid::Normal(side);
+		}
+	};
+	auto attached = [&](const Item &item) {
+		Cell back = Basis(item.angles).Apply({0,0,-1});
+		int side = 0;
+		while ( side < 6 && !(Grid::Normal(side) == back) ) ++side;
+		return Face{ item.pos,side };
+	};
+	const Face first = attached(sender), last = attached(receiver);
+	if ( first.side == 6 || last.side == 6 || grid.Solid(first.cell) || grid.Solid(last.cell) ||
+	     !grid.Solid(first.cell+Grid::Normal(first.side)) || !grid.Solid(last.cell+Grid::Normal(last.side)) )
+		return {};
+	const Cell size = grid.Size();
+	auto key = [size](Face face) {
+		Cell p = face.cell;
+		return 6*(p.x+size.x*(p.y+size.y*p.z))+face.side;
+	};
+	struct Node { Face face; Cell edge; int parent; };
+	std::vector<Node> queue = { { first,{},-1 } };
+	std::vector<bool> visited(6*size.x*size.y*size.z);
+	visited[key(first)] = true;
+	for ( size_t i = 0; i < queue.size(); ++i )
+	{
+		const Face cur = queue[i].face;
+		if ( key(cur) == key(last) )
+		{
+			std::vector<LineSegment> result;
+			for ( int j = int(i); queue[j].parent >= 0; j = queue[j].parent )
+			{
+				const Node &n = queue[j];
+				const Face &prev = queue[n.parent].face;
+				result.push_back({ n.face.cell,n.face.side,n.edge,n.face.Center() });
+				result.push_back({ prev.cell,prev.side,prev.Center(),n.edge });
+			}
+			std::reverse(result.begin(),result.end());
+			return result;
+		}
+		for ( int dir = 0; dir < 6; ++dir )
+		{
+			if ( dir%3 == cur.side%3 ) continue;
+			Cell step = Grid::Normal(dir);
+			Cell p = cur.cell+step;
+			Cell corner = p+Grid::Normal(cur.side);
+			Face next = {p,cur.side};
+			if ( grid.Solid(p) ) next = {cur.cell,dir};
+			else if ( !grid.Solid(corner) ) next = {corner,(dir+3)%6};
+			if ( visited[key(next)] ) continue;
+			visited[key(next)] = true;
+			queue.push_back({next,cur.Center()+step,int(i)});
+		}
+	}
+	return {};
 }
 
 void History::Reset()

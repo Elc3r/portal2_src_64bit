@@ -209,7 +209,7 @@ bool CPuzzleMakerPublishProgress::PublishFile( )
 
 	// TODO: At this point we need to ask Steam if this file is real. If not, we need to publish it
 
-	Msg( "[PORATL2 PUZZLEMAKER]\tPublishing: Querying Steam with FileID %d\n", puzzleInfo.m_uFileID );
+	Msg( "[PORATL2 PUZZLEMAKER]\tPublishing: Querying Steam with FileID %llu\n", puzzleInfo.m_uFileID );
 
 	ISteamRemoteStorage *pRemoteStorage = GetISteamRemoteStorage();
 	if( !pRemoteStorage )
@@ -476,7 +476,7 @@ void CPuzzleMakerPublishProgress::Steam_OnPublishFile( RemoteStoragePublishFileR
 		g_pPuzzleMaker->SetPuzzleInfo( puzzleInfo );
 		g_pPuzzleMaker->SavePuzzle( false );	// Save, so the file handle gets written to disk
 
-		Msg( "[PORATL2 PUZZLEMAKER]\tPublishing: Publish succeeded.  New FileID %d", puzzleInfo.m_uFileID );
+		Msg( "[PORATL2 PUZZLEMAKER]\tPublishing: Publish succeeded.  New FileID %llu", puzzleInfo.m_uFileID );
 
 		// Add file ID to published maps
 		BASEMODPANEL_SINGLETON.AddUserPublishedMap( puzzleInfo.m_uFileID );

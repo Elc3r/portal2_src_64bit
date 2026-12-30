@@ -18,6 +18,7 @@ int main()
 	original.connections.push_back({0,1,"CONNECTION_STANDARD"});
 	PuzzleFilesInfo_t info = {}, result = {};
 	info.m_strPuzzleTitle = "Komora č. 7";
+	info.m_strDescription = "Line 1\nA \"quoted\" path C:\\name";
 	info.m_uFileID = 0xfedcba9876543210ULL;
 	info.m_uTimeStamp_Created = 0x100000001ULL;
 	info.m_uTimeStamp_Modified = 0x200000002ULL;
@@ -27,12 +28,14 @@ int main()
 	CUtlBuffer text(0,0,CUtlBuffer::TEXT_BUFFER);
 	puzzle->RecursiveSaveToFile(text,0);
 	KeyValues::AutoDelete parsed("portal2_puzzle");
+	parsed->UsesEscapeSequences(true);
 	assert(parsed->LoadFromBuffer("roundtrip.p2c",static_cast<const char *>(text.Base())));
 	bool dirty = false;
 	assert(ReadPuzzle(*parsed,loaded,result,dirty));
 	assert(result.m_uFileID == info.m_uFileID && result.m_uTimeStamp_Created == info.m_uTimeStamp_Created);
 	assert(result.m_uTimeStamp_Modified == info.m_uTimeStamp_Modified && dirty && result.m_bIsCoop);
 	assert(!V_strcmp(result.m_strPuzzleTitle.Get(),info.m_strPuzzleTitle.Get()));
+	assert(!V_strcmp(result.m_strDescription.Get(),info.m_strDescription.Get()));
 	assert(loaded.items.size() == 3 && loaded.items[1].properties.at("DoorInstanceID") == "15");
 	assert(loaded.items[0].local[1] == 0.125f && loaded.connections[0].receiver == 1);
 	for ( int z = 0; z <= 4; ++z )

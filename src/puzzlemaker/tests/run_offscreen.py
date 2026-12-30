@@ -1,0 +1,65 @@
+"""Build and exercise the Linux NO_STEAM editor using a private test script."""
+from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+tests = Path(__file__).resolve().parent
+repo = tests.parents[2]
+game = repo / "game"
+mod = game / "portal2"
+artifacts = Path.home() / "puzzlemaker_bins"
+artifacts.mkdir(exist_ok=True)
+run = Path(tempfile.mkdtemp(prefix="offscreen_", dir=artifacts))
+prefix = run.name.lower()
+script = mod / "testscripts" / (prefix + ".txt")
+script.parent.mkdir(exist_ok=True)
+text = (tests / "peti_reconstruct.txt").read_text().replace("peti_reconstruct", prefix)
+log = mod / "console.log"
+start = log.stat().st_size if log.exists() else 0
+print(f"Results in {run}", flush=True)
+
+with script.open("x") as stream:
+    stream.write(text)
+try:
+    with (run / "build.log").open("w") as out:
+        subprocess.run(
+            [sys.executable, "src/devtools/build_portal2_linux.py", "--no-steam", "--run",
+             "-novid", "-nosound", "-windowed", "-w", "640", "-h", "480",
+             "-dev", "-condebug", "+mat_autoload_glshaders", "0",
+             "+map", "puzzlemaker/newchamber", "-testscript", script.name],
+            cwd=repo, check=True, stdout=out, stderr=subprocess.STDOUT,
+            env=dict(os.environ, TMPDIR=str(run), SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy"),
+        )
+finally:
+    script.unlink()
+    if log.exists():
+        (run / "console.log").write_bytes(log.read_bytes()[start:])
+    for folder in (mod / "screenshots", game / "sdk_content/maps", game / "sdk_content/puzzles"):
+        for result in folder.glob(prefix + "_*"):
+            shutil.move(result, run / result.name)
+
+
+def check(condition, message):
+    if not condition:
+        raise SystemExit(f"{message}. See {run}")
+
+
+console = (run / "console.log").read_text(errors="replace")
+for event in ("Editor visible", "Saved ../sdk_content/puzzles/", "Loaded ../sdk_content/puzzles/",
+              "Exported ../sdk_content/maps/", "Editor hidden"):
+    check("[PuzzleMaker] " + event in console, f"Missing event {event}")
+for name, delay in (("undo", 3), ("test", 4)):
+    data = (run / f"{prefix}_{name}.p2c").read_text()
+    check(re.search(rf'"ITEM_PROPERTY_TIMER_DELAY"\s+"{delay}"', data), f"Incorrect {name} timer")
+vmf = (run / f"{prefix}_test.vmf").read_text()
+check("$timer_delay 4" in vmf and "doorexit1\x1binstance:counter;Add" in vmf, "Missing timer or exit wire")
+check("indicator_toggle.vmf" in vmf and "@button5_indicator" in vmf and
+      "signage/indicator_lights/indicator_lights_floor" in vmf, "Missing indicator lights")
+for name in ("selection", "frame", "shadows"):
+    shots = list(run.glob(f"{prefix}_{name}*.jpg"))
+    check(len(shots) == 1 and shots[0].read_bytes().startswith(b"\xff\xd8"), f"Missing {name} JPEG")
+print("Editor input, undo/redo, save, load, VMF wiring and screenshots passed")

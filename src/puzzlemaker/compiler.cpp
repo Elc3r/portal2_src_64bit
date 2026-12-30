@@ -1,6 +1,7 @@
 #include "puzzlemaker_internal.h"
 #include "vmf.h"
 #include <cstdlib>
+#include <algorithm>
 
 namespace peti
 {
@@ -59,6 +60,7 @@ void CPuzzleMaker::StartCompile( bool publish )
 		return;
 	}
 	std::string path = info.m_strMapFileName.String();
+	std::replace(path.begin(),path.end(),'\\','/');
 	if ( path.size() < 10 || path.compare(0,5,"maps/") || path.compare(path.size()-4,4,".bsp") ||
 		path.find("..") != std::string::npos ||
 		path.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./") != std::string::npos )
@@ -66,6 +68,7 @@ void CPuzzleMaker::StartCompile( bool publish )
 		Failed("EXPORT",-1);
 		return;
 	}
+	info.m_strMapFileName = path.c_str();
 	path.replace(path.size()-4,4,".vmf");
 	char absolute[MAX_PATH];
 	if ( !Export(path,false) || !fs->RelativePathToFullPath(path.c_str(),"MOD",absolute,sizeof(absolute)) )
@@ -132,7 +135,8 @@ void CPuzzleMaker::Failed( const char *stage, int code )
 	failedProcess = stage;
 	progress = -1;
 	previewDirty = true;
-	Warning("[PuzzleMaker] %s failed (%d)\n",stage,code);
+	if ( step == PUZZLE_COMPILE_VBSP && code == 2 ) Message("VBSP failed. Too many entities.");
+	else Message((failedProcess+" failed ("+std::to_string(code)+")").c_str());
 }
 
 void CPuzzleMaker::PollCompile()
@@ -148,7 +152,7 @@ void CPuzzleMaker::PollCompile()
 			if ( *p >= '0' && *p <= '9' && p[1] == '.' && p[2] == '.' )
 				progress = (*p-'0') * 0.1f;
 	}
-	if ( !process->IsComplete() ) return;
+	if ( !process->IsComplete() || (pipe && pipe->GetNumBytesAvailable() > 0) ) return;
 	int result = process->GetExitCode();
 	process->Release();
 	process = nullptr;
@@ -171,6 +175,9 @@ void CPuzzleMaker::PollCompile()
 	progress = 1;
 	previewDirty = false;
 	chamber.compileTime = float(Plat_FloatTime()-started);
+	if ( !dirty && info.m_strPuzzleFileName.Length() &&
+	     !V_strnicmp(info.m_strPuzzleFileName.String(),"puzzles/",8) )
+		Save(info.m_strPuzzleFileName.String(),info);
 	if ( publishing )
 		Command("puzzlemaker_request_publish");
 	else

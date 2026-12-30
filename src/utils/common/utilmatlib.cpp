@@ -50,7 +50,7 @@ void LoadMaterialSystemInterface( CreateInterfaceFn fileSystemFactory )
 		Error( "Could not find factory interface in library materialsystem" );
 	}
     
-#if defined( LINUX )
+#if defined( LINUX ) || defined( OSX )
 	// The map compilers use shaderapiempty without an SDL launcher.
 	setenv( "PORTAL2_NO_LAUNCHERMGR_REQUIRED_IN_MATERIAL_SYSTEM", "1", 0 );
 #endif

@@ -57,6 +57,26 @@ int main( int argc, char **argv )
 		CHECK( Basis(item.angles).x == start.x );
 	}
 
+	// Outward expansion must preserve the portalability of the moved
+	// surface and its neighbors on both sides of each world axis.
+	const Cell boundary[] = { {0,3,2}, {3,0,2}, {3,3,0}, {7,3,2}, {3,5,2}, {3,3,3} };
+	for ( int face = 0; face < 6; ++face )
+		for ( bool white : { false,true } )
+		{
+			Chamber room;
+			room.Initialize();
+			Cell pos = boundary[face];
+			Cell across = Grid::Normal((face+1)%3+3);
+			Cell shift = face < 3 ? Grid::Normal(face+3) : Cell();
+			room.grid.Portal(pos,face) = white;
+			room.grid.Portal(pos+across,face) = !white;
+			CHECK( room.EditFace(catalog,pos,face,true) );
+			CHECK( room.grid.Portal(pos,face) == white );
+			CHECK( room.grid.Portal(boundary[face]+shift+across,face) == !white );
+			CHECK( room.items[0].pos == Cell(1,0,0)+shift );
+			CHECK( room.EditFace(catalog,pos,face,false) );
+			CHECK( room.grid.Portal(pos,face) == white && room.Valid(catalog) );
+		}
 	Chamber c;
 	c.Initialize();
 	CHECK( c.Valid(catalog) && !c.OverLimits(catalog) );
@@ -91,6 +111,9 @@ int main( int argc, char **argv )
 	CHECK( !c.Connect(catalog,4,3,"CONNECTION_STANDARD") );
 	CHECK( c.Connect(catalog,3,4,"CONNECTION_TBEAM_POLARITY") );
 	CHECK( c.items[4].properties.at("ITEM_PROPERTY_CONNECTION_COUNT_POLARITY") == "1" );
+	CHECK( c.Disconnect(3,4,"CONNECTION_TBEAM_POLARITY") );
+	CHECK( c.items[4].properties.at("ITEM_PROPERTY_CONNECTION_COUNT_POLARITY") == "0" );
+	CHECK( c.Connect(catalog,3,4,"CONNECTION_TBEAM_POLARITY") );
 	CHECK( c.Copy(catalog,3,{3,3,0}) && c.Connect(catalog,5,4,"CONNECTION_STANDARD") );
 	CHECK( c.Remove(3) && c.connections.size() == 1 );
 	CHECK( c.connections.front().sender == 4 && c.connections.front().receiver == 3 );
@@ -98,6 +121,11 @@ int main( int argc, char **argv )
 	CHECK( c.items[3].properties.at("ITEM_PROPERTY_CONNECTION_COUNT_POLARITY") == "0" );
 	CHECK( c.Place(catalog, Make("ITEM_CUBE",{4,2,0})) );
 	CHECK( c.items[6].type == "ITEM_DROPPER_CUBE" && c.items[6].pos == Cell(4,2,3) );
+	CHECK( c.SetProperty(catalog,5,"ITEM_PROPERTY_CUBE_TYPE","2") );
+	CHECK( c.items[6].properties.at("ITEM_PROPERTY_CUBE_TYPE") == "2" );
+	CHECK( !c.SetProperty(catalog,5,"ITEM_PROPERTY_CUBE_TYPE","7") );
+	CHECK( c.items[5].properties.at("ITEM_PROPERTY_CUBE_TYPE") == "2" );
+	CHECK( !c.Disconnect(5,6,"CONNECTION_BOX_DROPPER") );
 	CHECK( c.Place(catalog,Make("ITEM_CUBE",{4,3,0}),5) );
 	CHECK( c.items[6].pos == Cell(4,3,3) );
 	CHECK( !c.Place(catalog,Make("ITEM_CUBE",{4,2,1}),5) );
@@ -139,6 +167,11 @@ int main( int argc, char **argv )
 			{
 				std::fprintf(stderr,"Export failed for %s subtype %zu\n",def.type.c_str(),i);
 				return 1;
+			}
+			if ( item.type == "ITEM_PAINT_SPLAT" )
+			{
+				std::string gel = "$paint_type " + std::to_string(i ? i+1 : 0);
+				CHECK( vmf.find(gel) != std::string::npos );
 			}
 			CHECK( fresh.Remove(3) && fresh.items.size() == 3 && fresh.connections.empty() );
 		}

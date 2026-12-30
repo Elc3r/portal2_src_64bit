@@ -275,6 +275,18 @@ CON_COMMAND_F( puzzlemaker_export, "puzzlemaker_export <name>  -  export the cur
 }
 
 #if defined( NO_STEAM )
+// Test_SendKey only posts Windows messages. Feed screen coordinates
+// through the same editor callbacks as the VGUI frame in offscreen tests.
+CON_COMMAND_F( Test_PuzzleMakerDrag, "Test_PuzzleMakerDrag x0 y0 x1 y1", FCVAR_CLIENTDLL | FCVAR_HIDDEN )
+{
+	if ( args.ArgC() != 5 || !CommandLine()->FindParm( "-testscript" ) || !g_pPuzzleMaker->IsVisible() )
+		return;
+	g_pPuzzleMaker->OnCursorMoved( V_atoi( args[1] ), V_atoi( args[2] ) );
+	g_pPuzzleMaker->OnMousePressed( MOUSE_LEFT );
+	g_pPuzzleMaker->OnCursorMoved( V_atoi( args[3] ), V_atoi( args[4] ) );
+	g_pPuzzleMaker->OnMouseReleased( MOUSE_LEFT );
+}
+
 // The Workshop dialogs normally register these actions.
 CON_COMMAND_F( puzzlemaker_compile_and_preview, "Build and play the current chamber", FCVAR_CLIENTDLL )
 {
