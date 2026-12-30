@@ -176,6 +176,7 @@ struct Chamber
 	bool SetProperty( const Catalog &catalog, int index, const std::string &key, const std::string &value );
 	bool EditFaces( const Catalog &catalog, std::vector<Cell> &selection, int face, bool expand );
 	bool InvertPortalability( const std::vector<Cell> &selection, int face );
+	bool Cooperative() const;
 	bool Valid( const Catalog &catalog ) const;
 	float Budget( const Catalog &catalog ) const;
 	bool OverLimits( const Catalog &catalog ) const;

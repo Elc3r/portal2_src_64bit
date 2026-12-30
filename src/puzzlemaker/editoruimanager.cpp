@@ -1,3 +1,4 @@
+#include "itemexitdoor.h"
 #include "itembarrieranchor.h"
 #include "itemrailplatform.h"
 #include "itemangledpanel.h"
@@ -25,6 +26,8 @@ static const Option options[] = {
 	{ "ITEM_PROPERTY_START_ENABLED", "Start enabled", 0, 1 },
 	{ "ITEM_PROPERTY_START_DEPLOYED", "Start deployed", 0, 1 },
 	{ "ITEM_PROPERTY_START_REVERSED", "Start reversed", 0, 1 },
+	{ "ITEM_PROPERTY_DOOR_IS_COOP", "Cooperative", 0, 1 },
+	{ "ITEM_PROPERTY_COOP_EXIT_STARTS_LOCKED", "Start locked", 0, 1 },
 	{ "ITEM_PROPERTY_START_OPEN", "Start open", 0, 1 },
 	{ "ITEM_PROPERTY_BUTTON_TYPE", "Button type", 0, 2 },
 	{ "ITEM_PROPERTY_CUBE_TYPE", "Cube type", 0, 4 },
@@ -141,7 +144,9 @@ bool CPuzzleMaker::ClickOption()
 	{
 		history.Record(chamber);
 		chamber = std::move(next);
-		if ( !chamber.items[selected].Active() )
+		if ( option.key && !V_strcmp(option.key,"ITEM_PROPERTY_DOOR_IS_COOP") )
+			selected = DoorPartner(chamber,selected);
+		else if ( !chamber.items[selected].Active() )
 			for ( const Connection &link : chamber.connections )
 				if ( link.receiver == selected && (link.type == "CONNECTION_BOX_DROPPER" || link.type == "CONNECTION_PAINT_DROPPER") )
 				{
@@ -350,6 +355,7 @@ void CPuzzleMaker::Changed()
 {
 	confirmQuitUntil = 0;
 	dirty = previewDirty = true;
+	info.m_bIsCoop = chamber.Cooperative();
 	viewport.InvalidateRoutes();
 	budget = -1;
 	statusUntil = 0;

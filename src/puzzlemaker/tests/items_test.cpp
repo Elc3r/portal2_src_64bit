@@ -1,4 +1,5 @@
 #include "../datamodel.h"
+#include "../itemexitdoor.h"
 #include "../vmf.h"
 #include <cstdio>
 #include <fstream>
@@ -132,6 +133,26 @@ int main( int argc, char **argv )
 		withCoop.items.push_back(door);
 	}
 	CHECK( withCoop.Valid(catalog) && withCoop.Budget(catalog) == c.Budget(catalog) );
+	{
+		Chamber paired = withCoop;
+		CHECK( paired.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{2,3,0})) );
+		CHECK( paired.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{4,3,0})) );
+		CHECK( paired.Connect(catalog,5,1,"CONNECTION_STANDARD") && !ExitOpen(paired.items[1]) );
+		CHECK( paired.SetProperty(catalog,1,"ITEM_PROPERTY_START_OPEN","1") );
+		CHECK( paired.Connect(catalog,6,1,"CONNECTION_STANDARD") && ExitOpen(paired.items[1]) );
+		CHECK( paired.SetProperty(catalog,0,"ITEM_PROPERTY_DOOR_IS_COOP","1") );
+		CHECK( paired.Cooperative() && paired.Valid(catalog) && ExitOpen(paired.items[4]) );
+		CHECK( paired.items[4].pos == c.items[1].pos && paired.items[3].angles == c.items[0].angles );
+		CHECK( paired.items[4].properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "2" );
+		CHECK( paired.SetProperty(catalog,4,"ITEM_PROPERTY_COOP_EXIT_STARTS_LOCKED","1") );
+		CHECK( paired.Disconnect(5,4,"CONNECTION_STANDARD") && !ExitOpen(paired.items[4]) );
+		CHECK( paired.Remove(6) && ExitOpen(paired.items[4]) && ExitOpen(paired.items[1]) );
+		CHECK( paired.Connect(catalog,5,4,"CONNECTION_STANDARD") && !ExitOpen(paired.items[4]) );
+		CHECK( SwitchDoors(paired,catalog,false) && !paired.Cooperative() && !ExitOpen(paired.items[1]) );
+		CHECK( paired.Disconnect(5,1,"CONNECTION_STANDARD") && ExitOpen(paired.items[1]) );
+		paired.connections.pop_back();
+		CHECK( !SwitchDoors(paired,catalog,true) && paired.items[0].Active() && !paired.Cooperative() );
+	}
 	withCoop.items[3].properties["Enabled"] = "1";
 	CHECK( !withCoop.Valid(catalog) );
 	CHECK( !c.Remove(0) && !c.Copy(catalog,1,Cell(4,5,0)) );

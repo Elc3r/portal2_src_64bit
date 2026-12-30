@@ -1,3 +1,4 @@
+#include "itemexitdoor.h"
 #include "itembarrieranchor.h"
 #include "itemrailplatform.h"
 #include "itempistonplatform.h"
@@ -427,6 +428,7 @@ struct Viewport::Scene
 			}
 		}
 		int model = IsAngledPanel(item) ? AngledPanelModel(item) : 0;
+		if ( IsExitDoor(item) && ExitOpen(item) ) model = 1;
 		if ( item.type == "ITEM_PANEL_CLEAR" && model >= 8 ) model -= 8;
 		BuildModel(item,def,index,selected,model < 0 ? 0 : model);
 	}

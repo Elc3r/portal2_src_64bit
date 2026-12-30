@@ -1,3 +1,4 @@
+#include "itemexitdoor.h"
 #include "itembarrieranchor.h"
 #include "itemrailplatform.h"
 #include "itempistonplatform.h"
@@ -98,6 +99,14 @@ void CountInputs( Chamber &chamber )
 	{
 		Item &item = chamber.items[i];
 		if ( IsAngledPanel(item) ) PanelInputsChanged(item,standard[i]);
+		// First input closes the exit, removing the last opens it.
+		// ELF 0xd81f0, 0xd8290, 0xd8330 and 0xd83d0.
+		if ( item.Active() && IsExitDoor(item) )
+		{
+			auto previous = item.properties.find(Count);
+			bool connected = previous != item.properties.end() && previous->second != "0";
+			if ( connected != (standard[i] > 0) ) SetExitOpen(chamber,int(i),standard[i] == 0);
+		}
 		if ( standard[i] || item.properties.count(Count) )
 			item.properties[Count] = std::to_string(standard[i]);
 		if ( polarity[i] || item.properties.count(CountPolarity) )
@@ -540,9 +549,12 @@ bool Chamber::SetProperty( const Catalog &catalog, int index, const std::string 
 	if ( !InRange(*this,index) || key == Count || key == CountPolarity ) return false;
 	auto def = catalog.find(items[index].type);
 	if ( def == catalog.end() || !def->second.defaults.count(key) ) return false;
-	if ( key == DropperSwitch && value != "0" && value != "1" ) return false;
+	if ( key == "ITEM_PROPERTY_DOOR_IS_COOP" )
+		return (value == "0" || value == "1") && SwitchDoors(*this,catalog,value == "1");
+	if ( (key == DropperSwitch || IsExitDoor(items[index])) && value != "0" && value != "1" ) return false;
 	Chamber next = *this;
 	next.items[index].properties[key] = value;
+	if ( IsExitDoor(next.items[index]) ) SetExitOpen(next,index,ExitOpen(next.items[index]));
 	for ( const Connection &link : connections )
 	{
 		if ( link.type != CubeDropper && link.type != PaintDropper ) continue;
@@ -709,9 +721,7 @@ bool Chamber::Valid( const Catalog &catalog ) const
 float Chamber::Budget( const Catalog &catalog ) const
 {
 	int64_t entities = 0, brushes = 0, sides = 0, overlays = 0;
-	bool coop = std::any_of(items.begin(),items.end(),[](const Item &item) {
-		return item.type == "ITEM_COOP_ENTRY_DOOR" && item.Active();
-	});
+	bool coop = Cooperative();
 	// Use precisely the same geometry, variant and helper instance selection
 	// as export. An incomplete chamber reports validation errors separately.
 	if ( !CountVMF(*this,catalog,coop,entities,brushes,sides,overlays) )
