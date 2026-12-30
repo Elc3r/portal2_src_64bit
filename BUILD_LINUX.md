@@ -120,6 +120,8 @@ zoom targets. Screenshots, logs and exports go under
 python3 src/devtools/build_portal2_linux.py --no-steam
 src/puzzlemaker/tests/run_linux.sh
 python3 src/puzzlemaker/tests/run_offscreen.py
+# Check Tab, F11, digit keys and undo across a view switch
+python3 src/puzzlemaker/tests/run_offscreen.py --keys
 # Exercise the Czech DLC labels
 PETI_LANGUAGE=czech python3 src/puzzlemaker/tests/run_offscreen.py
 ```

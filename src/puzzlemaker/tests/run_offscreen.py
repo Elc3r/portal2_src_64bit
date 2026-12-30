@@ -9,8 +9,11 @@ import sys
 import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
-preview = parser.parse_args().preview
+scenarios = parser.add_mutually_exclusive_group()
+scenarios.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
+scenarios.add_argument("--keys", action="store_true", help="Check keyboard action cancellation, switching views and undo")
+args = parser.parse_args()
+preview = args.preview
 tests = Path(__file__).resolve().parent
 repo = tests.parents[2]
 game = repo / "game"
@@ -26,6 +29,8 @@ prefix = run.name.lower()
 script = mod / "testscripts" / (prefix + ".txt")
 script.parent.mkdir(exist_ok=True)
 scenario = "peti_preview.txt" if preview else "peti_reconstruct.txt"
+if args.keys:
+    scenario = "peti_keys.txt"
 text = (tests / scenario).read_text().replace("peti_reconstruct", prefix)
 log = mod / "console.log"
 start = log.stat().st_size if log.exists() else 0
@@ -41,7 +46,7 @@ try:
              "-language", os.environ.get("PETI_LANGUAGE", "english"),
              "-dev", "-condebug", "+mat_autoload_glshaders", "0",
              "+map", "puzzlemaker/newchamber", "-testscript", script.name],
-            cwd=repo, check=True, stdout=out, stderr=subprocess.STDOUT, timeout=300 if preview else None,
+            cwd=repo, check=True, stdout=out, stderr=subprocess.STDOUT, timeout=300 if preview or args.keys else None,
             env=dict(os.environ, TMPDIR=str(run), SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy"),
         )
 finally:
@@ -62,6 +67,20 @@ def check(condition, message):
 
 
 console = (run / "console.log").read_text(errors="replace")
+if args.keys:
+    check("[PuzzleMaker] F11 export is unavailable" in console and "[PuzzleMaker] Exported" not in console
+          and "Valve Software - vbsp.exe" not in console, "F11 did not cancel without exporting")
+    views = re.findall(r"\[PuzzleMaker\] Editor (visible|hidden)", console)
+    check(views[:4] == ["visible", "hidden", "visible", "hidden"], f"Wrong view changes {views}")
+    # Clicking the exit toggles its wire only if a connection is pending.
+    for action, expected in (("f11", 0), ("digits", 1), ("tab", 1), ("undo", 0)):
+        data = (run / f"{prefix}_after_{action}.p2c").read_text()
+        check(data.count('"ITEM_BUTTON_PEDESTAL"') == 1, f"Lost or duplicated the button after {action}")
+        check(data.count('"CONNECTION_STANDARD"') == expected, f"Wrong exit wiring after {action}")
+    check(f"Loaded ../sdk_content/puzzles/{prefix}_after_tab.p2c" in console and "Unsaved chamber" not in console,
+          "Could not reload after returning to the editor")
+    print("F11 cancellation, digit keys, Tab, unsaved edits and undo passed")
+    sys.exit(0)
 if preview:
     name = prefix + "_preview"
     check((run / (name + ".bsp")).read_bytes()[:4] == b"VBSP", "Missing compiled map")

@@ -737,6 +737,19 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 			Changed();
 		}
 	}
+	else if ( code == KEY_TAB )
+	{
+		// switch_to_game_view (Mach-O 0x12d7b1, Linux 0x125820): cancel current action and hide editor.
+		ClearSelection();
+		Command("puzzlemaker_show 0");
+	}
+	else if ( code == KEY_F11 )
+	{
+		// The original export_again action cancels the edit and warns
+		// without starting a compile (ELF 0x1257f0, Mach-O 0x12d6d5).
+		ClearSelection();
+		Warning("[PuzzleMaker] F11 export is unavailable. Use puzzlemaker_export <name> for a VMF.\n");
+	}
 	else if ( ctrl ) return;
 	else if ( code == KEY_HOME || code == KEY_H ) viewport.ResetCamera();
 	else if ( code == KEY_W ) viewport.Pan(0,16);
