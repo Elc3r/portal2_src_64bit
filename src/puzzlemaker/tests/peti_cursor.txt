@@ -3,7 +3,7 @@ developer 0
 gameui_hide
 puzzlemaker_show 1
 Test_Wait 1
-Test_PuzzleMakerDrag 206 191 206 191
+Test_PuzzleMakerDrag 198 200 198 200
 Test_RunFrame
 Test_PuzzleMakerKey rightarrow
 Test_PuzzleMakerKey downarrow

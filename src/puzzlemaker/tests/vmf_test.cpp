@@ -187,7 +187,11 @@ int main( int argc, char **argv )
 	assert(text.find("\"origin\" \"192 64 0\"") != string::npos);
 	assert(text.find("\"origin\" \"832 704 0\"") != string::npos);
 	assert(text.find("door_frame_black.vmf\"\n\t\"origin\" \"192 64 64\"") != string::npos);
-	assert(text.find("door_frame_white.vmf\"\n\t\"origin\" \"832 704 64\"") != string::npos);
+	assert(text.find("door_frame_black.vmf\"\n\t\"origin\" \"832 704 64\"") != string::npos);
+	Chamber portalableExit = chamber;
+	portalableExit.grid.Portal(Cell(6,5,0),4) = true;
+	assert(ExportVMF(portalableExit,catalog,false,false,dev));
+	assert(dev.find("door_frame_white.vmf\"\n\t\"origin\" \"832 704 64\"") != string::npos);
 	assert(Count(text,"$no_player_start 0") == 3);
 	assert(Count(text,"$no_player_start 1") == 0);
 	int64_t entities, brushes, sides, overlays;

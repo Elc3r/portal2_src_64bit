@@ -116,18 +116,19 @@ if args.upgrade:
     check("floor_button_" in vmf and "doorexit1\x1binstance:counter;Add" in vmf, "Lost button or wire in VMF")
     print("P2C v9–14 backups, reload, high-bit metadata, button conversion and VMF wiring passed")
     sys.exit(0)
+def row(data, layer, z, y):
+    section = data.split(f'"{layer}"', 1)[1].split(f'"Z{z}"', 1)[1].split("}", 1)[0]
+    return re.search(rf'"Y{y}"\s+"(f[01]+)"', section)[1]
+
+
 if args.cursor:
     moved, air, returned = [(run / f"{prefix}_{name}.p2c").read_text() for name in ("moved", "air", "returned")]
-
-    def row(data, layer, z, y):
-        section = data.split(f'"{layer}"', 1)[1].split(f'"Z{z}"', 1)[1].split("}", 1)[0]
-        return re.search(rf'"Y{y}"\s+"(f[01]+)"', section)[1]
 
     check(row(moved, "Solid", 1, 6) == "f110111111" and row(moved, "Portal1", 1, 7) == "f110111111",
           "Right and down did not select the expected wall tile")
     check(moved.split('"Solid"')[1].split('"Portal0"')[0] == air.split('"Solid"')[1].split('"Portal0"')[0]
           and console.count("[PuzzleMaker] Check wall selection") == 1, "Edited a tile while the cursor was in air")
-    check(row(returned, "Solid", 1, 6) == "f111111111" and row(returned, "Portal1", 1, 6) == "f110111111",
+    check(row(returned, "Solid", 1, 6) == "f111111111" and row(returned, "Portal1", 1, 6) == "f110110000",
           "Page Up did not restore the editable surface")
     check((run / f"{prefix}_cursor.jpg").read_bytes().startswith(b"\xff\xd8"), "Missing 3D cursor screenshot")
     check(f"Loaded ../sdk_content/puzzles/{prefix}_returned.p2c" in console, "Failed to reload cursor edits")
@@ -224,7 +225,8 @@ solid = wall.split('"Portal0"')[0]
 portals = wall.split('"Portal1"')[1].split('"Portal2"')[0]
 check(len(re.findall(r'"Y6"\s+"f100011111"', solid)) == 2, "Wrong wall cutout")
 check(len(re.findall(r'"Y7"\s+"f100011111"', portals)) == 2, "Wall portalability lost")
-check(len(re.findall(r'"Y6"\s+"f100011111"', restored)) == 2, "Undo reverted the portal edit")
+check(row(restored, "Portal1", 1, 6) == "f100010000" and row(restored, "Portal1", 2, 6) == "f100011111",
+      "Undo lost the portal edit or changed the exit wall")
 check(f"Loaded ../sdk_content/puzzles/{prefix}_restored.p2c" in console and
       "Unsaved chamber" not in console, "Unclean editor shutdown")
 platforms = (run / f"{prefix}_platforms.vmf").read_text()

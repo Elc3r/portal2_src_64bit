@@ -25,6 +25,11 @@ Vector Origin( const Item &item )
 	return Point(item.pos) + Vector(0.5f,0.5f,0.5f) + Vector(item.local[0],item.local[1],item.local[2]);
 }
 
+// ResetTestChamber stores yaw relative to +Y. AngleVectors measures it from +X.
+constexpr float InitialYaw = 90.0f - 22.5f;
+constexpr float InitialPitch = 24.0f;
+constexpr float InitialDistance = 39.0f;
+
 struct Camera
 {
 	Vector eye, right, up, forward;
@@ -38,17 +43,8 @@ struct Camera
 		Vector extent = Point(size) * 0.5f;
 		float aspect = float(width) / height;
 		AngleVectors( QAngle(pitch,yaw,0), &forward, &right, &up );
-		// Fit every corner in the usable area to the right of the palette.
-		float distance = 0;
-		const float halfWidth = 0.40f;
-		for ( int i = 0; i < 8; ++i )
-		{
-			Vector corner( (i&1) ? extent.x : -extent.x, (i&2) ? extent.y : -extent.y,
-			               (i&4) ? extent.z : -extent.z );
-			float horizontal = fabsf(DotProduct(right,corner)) / 0.77f;
-			float vertical = fabsf(DotProduct(up,corner)) * aspect / 0.83f;
-			distance = MAX( distance, MAX(horizontal,vertical)/halfWidth - DotProduct(corner,forward) );
-		}
+		const float halfWidth = tanf(DEG2RAD(10.0f))*aspect;
+		const float distance = InitialDistance;
 		unitsPerPixel = 2*halfWidth*distance/(zoom*width);
 		eye = extent + offset - forward * (distance / zoom);
 		view.Init( right.x, right.y, right.z, -DotProduct(right,eye),
@@ -56,7 +52,6 @@ struct Camera
 		           -forward.x, -forward.y, -forward.z, DotProduct(forward,eye),
 		           0, 0, 0, 1 );
 		MatrixBuildPerspectiveX( projection, RAD2DEG(2*atanf(halfWidth)), aspect, 0.05, 512 );
-		projection[0][2] = -0.15f;
 	}
 
 	Vector Ray( int x, int y ) const
@@ -214,7 +209,7 @@ struct Viewport::Scene
 	vgui::ISurface *surface;
 	Camera camera;
 	WheelZoom wheel;
-	float yaw = 55, pitch = 31, zoom = 1;
+	float yaw = InitialYaw, pitch = InitialPitch, zoom = 1;
 	Cell size;
 	bool highlight[Grid::MaxSize][Grid::MaxSize] = {};
 	int highlightedFace = -1, plane = -1;
@@ -289,6 +284,8 @@ struct Viewport::Scene
 	{
 		Triangles &walls = batches[Material("grid0.png")];
 		Triangles &black = batches[Material("grid0b.png")];
+		Triangles &floor = batches[Material("grid3.png")];
+		Triangles &darkFloor = batches[Material("grid3b.png")];
 		for ( int x = 0; x < size.x; ++x )
 			for ( int y = 0; y < size.y; ++y )
 				for ( int z = 0; z < size.z; ++z )
@@ -312,9 +309,11 @@ struct Viewport::Scene
 						bool marked = face == highlightedFace && p.Axis(face%3) == plane &&
 						              highlight[p.Axis((face+1)%3)][p.Axis((face+2)%3)];
 						bool white = grid.At(face < 3 ? p : p+step).portal[face%3];
-						int shade = (white ? 198 : 117) + int(22*normal.z + 12*normal.x);
-						Color tile = marked ? Color(102,206,244) : Color(shade,shade+5,shade+10);
-						Quad(white || marked ? walls : black,center,u,v,normal,tile);
+						int shade = (white ? 202 : 181) + int(32*normal.z - 23*fabsf(normal.x));
+						Color tile = marked ? Color(102,206,244) : Color(shade,shade,shade);
+						Triangles &lightTiles = face == 2 ? floor : walls;
+						Triangles &darkTiles = face == 2 ? darkFloor : black;
+						Quad(white || marked ? lightTiles : darkTiles,center,u,v,normal,tile);
 						if ( marked )
 							Quad(glow,center,u,v,normal,Color(56,162,255));
 					}
@@ -679,16 +678,16 @@ void Viewport::Pan( int dx, int dy )
 void Viewport::ResetCamera()
 {
 	if ( !scene ) return;
-	scene->yaw = 55;
-	scene->pitch = 31;
+	scene->yaw = InitialYaw;
+	scene->pitch = InitialPitch;
 	scene->zoom = 1;
 	scene->camera.offset.Init();
 }
 
 void Viewport::CameraAngles( float &yaw, float &pitch ) const
 {
-	yaw = scene ? scene->yaw : 55;
-	pitch = scene ? scene->pitch : 31;
+	yaw = scene ? scene->yaw : InitialYaw;
+	pitch = scene ? scene->pitch : InitialPitch;
 }
 
 void Viewport::Zoom( int delta, int x, int y, int mode, bool control )

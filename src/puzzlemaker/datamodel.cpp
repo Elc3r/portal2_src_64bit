@@ -94,12 +94,18 @@ void Chamber::Initialize()
 			{
 				Voxel &v = grid.At( Cell(x,y,z) );
 				v.solid = false;
-				if ( (x < 3 && y < 3 && z < 3) || (x >= 5 && y >= 4 && z < 2) )
+				if ( x < 3 && y < 3 && z < 3 )
 					for ( bool &portal : v.portal )
 						portal = false;
 			}
 			grid.Portal( Cell(x,y,3), 5 ) = false;
 		}
+	// The exit also paints the shared positive X and Y boundary faces.
+	for ( int x = 5; x <= 8; ++x )
+		for ( int y = 5; y <= 6; ++y )
+			for ( int z = 0; z < 2; ++z )
+				for ( bool &portal : grid.At(Cell(x,y,z)).portal )
+					portal = false;
 	auto fixed = [this]( const char *type, Cell pos, Cell angles ) {
 		Item item;
 		item.type = type;

@@ -46,6 +46,17 @@ int main( int argc, char **argv )
 	CHECK( catalog.at("ITEM_CUBE").subtypes.size() == 5 );
 	CHECK( !catalog.at("ITEM_OBSERVATION_ROOM").copyable );
 
+	Chamber stock;
+	stock.Initialize();
+	for ( int x = 0; x < 8; ++x )
+	{
+		for ( int y = 0; y < 6; ++y )
+			CHECK( stock.grid.Portal(Cell(x,y,0),2) == !((x < 3 && y < 3) || (x >= 5 && y == 5)) );
+		for ( int z = 0; z < 4; ++z )
+			CHECK( stock.grid.Portal(Cell(x,5,z),4) == !(x >= 5 && z < 2) );
+	}
+	CHECK( !stock.grid.Portal(Cell(7,5,1),3) && stock.grid.Portal(Cell(7,4,1),3) );
+
 	for ( Cell angles : { Cell(), Cell(0,180,180), Cell(-90,0,0), Cell(-90,90,0), Cell(-90,-90,0), Cell(-90,180,0) } )
 	{
 		Item item = Make("ITEM_LIGHT_PANEL",{},angles);

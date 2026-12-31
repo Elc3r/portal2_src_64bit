@@ -322,3 +322,11 @@ The five supplied Czech D3D9 captures are under ~/puzzlemaker_bins/windows-ui/ o
 The full Linux x86-64 build and Czech --ui run in ~/puzzlemaker_bins/offscreen_0zayxxca/ passed. The SDL offscreen desktop capped a 1280 × 720 request at 1024 × 720, so the test requests and checks 960 × 540. Inspected idle and File captures. Clicking the File command, undo and redo saved Coop 1, 0 and 1. The 640 × 480 run in ~/puzzlemaker_bins/offscreen_ce0hntgj/ passed drag and drop, wall edits, undo, redo, item properties, save, load and export with all sixteen screenshots.
 
 The menu and drawer reveal timing, pinning and typography remain estimates. Edit and Help only expose a subset of actions. The right-side property controls, dialogs and Steam paths still need parity testing. NO_STEAM Open points to the local load command. Screenshot capture alone does not assert pixel parity.
+
+## Camera and default chamber corrections
+
+Mach-O ResetTestChamber at 0x114ad6 sets azimuth 22.5 degrees, pitch 24 degrees and distance 39. ApplyMainCameraMatrix at 0x117dd9 takes a vertical field of view of 20 degrees. The same three reset floats are contiguous in ELF .rodata at 0x1fe4e4. The Source convention gives yaw 67.5 degrees. Center the perspective on the chamber pivot and keep drawing, picking, zoom and cursor directions in the same frame at all aspect ratios. Reprojected the input test gestures. Use the shipped subdivided floor textures.
+
+The original InitializeDefaultChamber writes zero to all three portal bits at Mach-O 0xf2ec through 0xf42e. The 48-byte voxel records have X and Y strides 32448 and 1248. Decoding the offsets gives X 5..8, Y 5..6, Z 0..1 including the shared outer layer. The Windows reference independently shows a single dark floor row at the exit and a two-tile-high dark wall. The VMF test now verifies both the default black exit frame and the white one after a portal edit.
+
+All eleven suites passed in ~/puzzlemaker_bins/ui-unit2.log. The full Linux build and Czech --ui run in ~/puzzlemaker_bins/offscreen_d2ku2yv3/ passed. The 640 × 480 run in ~/puzzlemaker_bins/offscreen_nji4yc12/ produced all files and passed rechecking after updating the undo expectation for the dark exit tiles. The smaller second reference view appears consistent with a 0.85 zoom step.
