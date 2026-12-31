@@ -127,6 +127,25 @@ private:
 	void MoveCursor( ButtonCode_t code, bool shift, bool alt );
 	void Changed();
 	bool ClickOption();
+	bool ChangeOption( size_t index, int delta );
+	enum class ContextAction { Title, Undo, Redo, All, Portal, Solid, Void, Connect, Links, RemoveLink, Property, Delete };
+	struct ContextRow
+	{
+		ContextAction action;
+		std::wstring name, value;
+		int index = -1;
+		bool separator = false, disabled = false;
+		int checked = -1;
+		ContextRow( ContextAction a, const std::wstring &n, const std::wstring &v ) : action(a), name(n), value(v) {}
+	};
+	std::vector<ContextRow> context;
+	int contextX = 0, contextY = 0;
+	bool rightClick = false;
+	void OpenContext();
+	bool OverChrome() const;
+	void ContextCommand( const ContextRow &row, bool decrement );
+	void ContextConnections();
+	void EditPortal( Chamber::PortalEdit edit );
 	void EditFace( bool expand );
 	void Submit( int x, int y );
 	void Action( int index );

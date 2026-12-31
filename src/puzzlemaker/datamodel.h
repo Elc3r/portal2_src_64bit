@@ -199,13 +199,15 @@ struct Chamber
 	bool Place( const Catalog &catalog, Item item, int moving = -1 );
 	bool Copy( const Catalog &catalog, int index, Cell destination, const Cell *angles = nullptr );
 	bool Remove( int index );
-	bool DeleteVolume( const Catalog &catalog, Cell lo, Cell hi );
+	bool SetVolume( const Catalog &catalog, Cell lo, Cell hi, bool solid );
+	bool DeleteVolume( const Catalog &catalog, Cell lo, Cell hi ) { return SetVolume(catalog,lo,hi,false); }
 	bool Connect( const Catalog &catalog, int sender, int receiver, const std::string &type );
 	bool Disconnect( int sender, int receiver, const std::string &type );
 	bool SetProperty( const Catalog &catalog, int index, const std::string &key, const std::string &value );
 	bool EditFaces( const Catalog &catalog, std::vector<Cell> &selection, int face, bool expand );
 	enum class PortalEdit { Toggle, Invert, Enable, Disable };
 	bool EditPortalability( const std::vector<Cell> &selection, int face, PortalEdit edit );
+	bool EditVolumePortalability( Cell lo, Cell hi, PortalEdit edit );
 	bool Cooperative() const;
 	bool Valid( const Catalog &catalog ) const;
 	MapBudget MeasureBudget( const Catalog &catalog ) const;
@@ -218,6 +220,8 @@ class History
 public:
 	void Reset();
 	void Record( const Chamber &before );
+	bool CanUndo() const { return !undo.empty(); }
+	bool CanRedo() const { return !redo.empty(); }
 	bool Undo( Chamber &current );
 	bool Redo( Chamber &current );
 private:

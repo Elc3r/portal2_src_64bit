@@ -12,6 +12,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
+scenarios.add_argument("--context", action="store_true", help="Check context menus, properties, connections and volume edits")
 scenarios.add_argument("--keys", action="store_true", help="Check keyboard action cancellation, switching views and undo")
 scenarios.add_argument("--cursor", action="store_true", help="Move a wall selection with arrows and Page Up/Down")
 scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save through the My Chambers interface")
@@ -36,6 +37,8 @@ scenario = "peti_preview.txt" if preview else "peti_reconstruct.txt"
 width, height = (960, 540) if args.ui else (640, 480)
 if args.ui:
     scenario = "peti_ui.txt"
+if args.context:
+    scenario = "peti_context.txt"
 if args.keys:
     scenario = "peti_keys.txt"
 if args.cursor:
@@ -124,6 +127,30 @@ def row(data, layer, z, y):
     section = data.split(f'"{layer}"', 1)[1].split(f'"Z{z}"', 1)[1].split("}", 1)[0]
     return re.search(rf'"Y{y}"\s+"(f[01]+)"', section)[1]
 
+
+if args.context:
+    def saved(name):
+        return (run / f"{prefix}_{name}.p2c").read_text()
+
+    def colors(data):
+        return data.split('"Portal0"', 1)[1].split('"Items"', 1)[0]
+
+    for state in ("wall", "button", "wired", "links", "background", "volume", "orbit"):
+        check((run / f"{prefix}_{state}.jpg").read_bytes().startswith(b"\xff\xd8"), f"Missing {state} menu test")
+    check(colors(saved("base")) != colors(saved("surface")), "Portalable checkbox did not change the wall")
+    check('"ChamberSize"\t\t"8 7 4"' in saved("carved"), "Carve did not move the wall")
+    for action, expected in (("timer", 0), ("connected", 1), ("unlinked", 0), ("restored", 1)):
+        data = saved(action)
+        check(re.search(r'"ITEM_PROPERTY_TIMER_DELAY"\s+"4"', data), f"Incorrect timer in {action}")
+        check(data.count('"CONNECTION_STANDARD"') == expected, f"Incorrect wiring in {action}")
+        check(data.count('"CONNECTION_BARRIER_ANCHOR_TO_EXTENT"') == 2, f"Lost door pairs in {action}")
+    for layer in ("Portal0", "Portal1", "Portal2"):
+        for z in range(4):
+            for y in range(6):
+                check(row(saved("black"), layer, z, y)[1:9] == "00000000", f"Volume toggle missed {layer} {z} {y}")
+    check("Unsaved chamber" not in console, "Context test left unsaved changes")
+    print("Surface, chamber, volume and item menus, timer, wiring and undo passed")
+    sys.exit(0)
 
 if args.cursor:
     moved, air, returned = [(run / f"{prefix}_{name}.p2c").read_text() for name in ("moved", "air", "returned")]

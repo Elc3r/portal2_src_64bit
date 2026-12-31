@@ -279,14 +279,24 @@ CON_COMMAND_F( puzzlemaker_export, "puzzlemaker_export <name>  -  export the cur
 #if defined( NO_STEAM )
 // Test_SendKey only posts Windows messages. Feed screen coordinates
 // through the same editor callbacks as the VGUI frame in offscreen tests.
-CON_COMMAND_F( Test_PuzzleMakerDrag, "Test_PuzzleMakerDrag x0 y0 x1 y1", FCVAR_CLIENTDLL | FCVAR_HIDDEN )
+CON_COMMAND_F( Test_PuzzleMakerDrag, "Test_PuzzleMakerDrag x0 y0 x1 y1 [right|middle]", FCVAR_CLIENTDLL | FCVAR_HIDDEN )
 {
-	if ( args.ArgC() != 5 || !CommandLine()->FindParm( "-testscript" ) || !g_pPuzzleMaker->IsVisible() )
+	if ( ( args.ArgC() != 5 && args.ArgC() != 6 ) || !CommandLine()->FindParm( "-testscript" ) || !g_pPuzzleMaker->IsVisible() )
 		return;
+	vgui::MouseCode button = MOUSE_LEFT;
+	if ( args.ArgC() == 6 )
+	{
+		if ( !V_stricmp( args[5], "right" ) )
+			button = MOUSE_RIGHT;
+		else if ( !V_stricmp( args[5], "middle" ) )
+			button = MOUSE_MIDDLE;
+		else
+			return;
+	}
 	g_pPuzzleMaker->OnCursorMoved( V_atoi( args[1] ), V_atoi( args[2] ) );
-	g_pPuzzleMaker->OnMousePressed( MOUSE_LEFT );
+	g_pPuzzleMaker->OnMousePressed( button );
 	g_pPuzzleMaker->OnCursorMoved( V_atoi( args[3] ), V_atoi( args[4] ) );
-	g_pPuzzleMaker->OnMouseReleased( MOUSE_LEFT );
+	g_pPuzzleMaker->OnMouseReleased( button );
 }
 
 CON_COMMAND_F( Test_PuzzleMakerWheel, "Test_PuzzleMakerWheel x y delta", FCVAR_CLIENTDLL | FCVAR_HIDDEN )

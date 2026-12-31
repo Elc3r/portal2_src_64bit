@@ -155,6 +155,27 @@ int main( int argc, char **argv )
 		Chamber vol;
 		vol.Initialize();
 		const Cell maxCell = vol.grid.Size() + Cell(-1,-1,-1);
+		CHECK( !vol.SetVolume(catalog,Cell(),maxCell,true) );
+		CHECK( !vol.SetVolume(catalog,{1,0,0},{1,0,0},true) && vol.Valid(catalog) );
+		CHECK( vol.SetVolume(catalog,{2,2,1},{4,3,2},true) );
+		CHECK( vol.grid.Solid({2,2,1}) && vol.grid.Solid({4,3,2}) && !vol.grid.Solid({5,3,2}) );
+		CHECK( !vol.SetVolume(catalog,{2,2,1},{4,3,2},true) );
+		CHECK( vol.SetVolume(catalog,{2,2,1},{4,3,2},false) && vol.Valid(catalog) );
+		using Portal = Chamber::PortalEdit;
+		const Cell a(3,3,1), b(4,3,1);
+		CHECK( !vol.EditVolumePortalability(b,a,Portal::Invert) );
+		CHECK( vol.EditVolumePortalability(a,b,Portal::Invert) );
+		for ( int f = 0; f < 6; ++f )
+			CHECK( !vol.grid.Portal(a,f) && !vol.grid.Portal(b,f) );
+		CHECK( vol.grid.Portal({2,3,1},0) && vol.grid.Portal({5,3,1},3) );
+		CHECK( vol.EditVolumePortalability(a,b,Portal::Toggle) );
+		CHECK( !vol.EditVolumePortalability(a,b,Portal::Enable) );
+		vol.grid.Portal(a,3) = false;
+		CHECK( vol.EditVolumePortalability(a,b,Portal::Toggle) );
+		CHECK( !vol.EditVolumePortalability(a,b,Portal::Disable) );
+		CHECK( vol.EditVolumePortalability(a,b,Portal::Enable) );
+		CHECK( vol.EditVolumePortalability(maxCell,maxCell,Portal::Disable) );
+		CHECK( !vol.grid.Portal(maxCell,3) && !vol.grid.Portal(maxCell,4) && !vol.grid.Portal(maxCell,5) );
 		CHECK( !vol.DeleteVolume(catalog,Cell(0,0,0),maxCell) );
 		CHECK( !vol.DeleteVolume(catalog,{3,2,0},{2,2,0}) );
 		CHECK( !vol.DeleteVolume(catalog,{2,3,0},{2,2,0}) );

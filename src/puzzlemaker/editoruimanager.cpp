@@ -193,6 +193,12 @@ bool CPuzzleMaker::ClickOption()
 		else EditFace(index == 0);
 		return true;
 	}
+	return ChangeOption(index,x < 24 ? -1 : 1);
+}
+
+bool CPuzzleMaker::ChangeOption( size_t index, int delta )
+{
+	if ( selected < 0 || size_t(selected) >= chamber.items.size() ) return false;
 	const Item &item = chamber.items[selected];
 	const Definition &def = catalog.at(item.type);
 	auto fields = Options(def);
@@ -200,7 +206,7 @@ bool CPuzzleMaker::ClickOption()
 	const Option &option = *fields[index];
 	ExtentOptions extents;
 	if ( !option.key && !extents.Read(chamber,selected) ) { Message("Incomplete item"); return true; }
-	int value = (option.key ? Value(item,def,option) : extents.Field(option)) + (x < 24 ? -1 : 1);
+	int value = (option.key ? Value(item,def,option) : extents.Field(option)) + delta;
 	if ( value > option.last ) value = option.first;
 	if ( value < option.first ) value = option.last;
 	Chamber next = chamber;
@@ -223,6 +229,179 @@ bool CPuzzleMaker::ClickOption()
 	}
 	else Message("Property would invalidate this item");
 	return true;
+}
+
+static bool UserLink( const Connection &link, int item )
+{
+	return (link.sender == item || link.receiver == item) &&
+	       (link.type == "CONNECTION_STANDARD" || link.type == "CONNECTION_TBEAM_POLARITY");
+}
+
+// ShowContextMenu (ELF 0xac6e0, Mach-O 0x71110). A picked item and
+// its support share a menu, with the item section above the surface.
+void CPuzzleMaker::OpenContext()
+{
+	if ( OverChrome() ) return;
+	contextX = mouseX;
+	contextY = mouseY;
+	statusUntil = 0;
+	auto add = [&]( ContextAction action, Caption caption, const wchar_t *key = L"" ) -> ContextRow & {
+		context.emplace_back(action,CaptionText(localize,caption),key);
+		return context.back();
+	};
+	Cell pos, lo, hi;
+	int side, hit;
+	if ( !viewport.Pick(mouseX,mouseY,pos,side,hit) )
+	{
+		ClearSelection();
+		add(ContextAction::Title,{"ContextMenu_chamber","Chamber"});
+		add(ContextAction::Undo,{"ContextMenu_undo","Undo"},L"Ctrl+Z").disabled = !history.CanUndo();
+		add(ContextAction::Redo,{"ContextMenu_redo","Redo"},L"Ctrl+Shift+Z").disabled = !history.CanRedo();
+		add(ContextAction::All,{"ContextMenu_select_all","Select all"},L"Ctrl+A").separator = true;
+		return;
+	}
+	const bool volume = cursor.VolumeBounds(lo,hi) && pos.Inside(lo,hi);
+	if ( !volume && (hit >= 0 || side != face ||
+	     std::find(selection.begin(),selection.end(),pos) == selection.end()) )
+	{
+		ClearSelection();
+		selected = hit;
+		if ( chamber.grid.Exposed(pos,side) )
+		{
+			face = side;
+			selectionStart = pos;
+			cursor.Set(pos,pos,side);
+			selection.push_back(pos);
+		}
+	}
+	if ( selected >= 0 && size_t(selected) < chamber.items.size() )
+	{
+		const Item &item = chamber.items[selected];
+		const Definition &def = catalog.at(item.type);
+		add(ContextAction::Title,{"ContextMenu_item","Item"});
+		if ( def.inputs.count("CONNECTION_STANDARD") || def.outputs.count("CONNECTION_STANDARD") )
+		{
+			int inputs = 0, outputs = 0;
+			for ( const Connection &link : chamber.connections )
+				if ( UserLink(link,selected) ) (link.sender == selected ? outputs : inputs)++;
+			int limit = def.points.empty() ? 8 : MIN(8,int(def.points.size()));
+			add(ContextAction::Connect,{"ContextMenu_connect_to","Connect to..."},L"K").disabled =
+				(!def.inputs.count("CONNECTION_STANDARD") || inputs >= limit) &&
+				(!def.outputs.count("CONNECTION_STANDARD") || outputs >= limit);
+			if ( inputs || outputs ) add(ContextAction::Links,{"ContextMenu_remove_connections","Remove connections"},L">");
+		}
+		ExtentOptions extents = {};
+		const auto fields = Options(def);
+		for ( size_t i = 0; i < fields.size(); ++i )
+		{
+			const Option &option = *fields[i];
+			if ( !option.key && !extents.Read(chamber,selected) ) continue;
+			int value = option.key ? Value(item,def,option) : extents.Field(option);
+			bool check = option.first == 0 && option.last == 1;
+			context.emplace_back(ContextAction::Property,OptionLabel(localize,option),
+			                     check ? L"" : OptionValue(localize,option,value));
+			ContextRow &row = context.back();
+			row.index = int(i);
+			row.separator = !i && context.size() > 2;
+			if ( check ) row.checked = value;
+		}
+		ContextRow &remove = add(ContextAction::Delete,{"ContextMenu_delete_item","Delete item"},L"Del");
+		remove.disabled = !item.deletable || !def.deletable;
+		remove.separator = context.size() > 2;
+	}
+	else if ( volume )
+	{
+		int count = 0;
+		bool canDelete = false;
+		for ( const Item &item : chamber.items )
+		{
+			const Definition &def = catalog.at(item.type);
+			if ( def.pseudoHandle || !item.Active() || !item.AnchorIn(def,lo,hi) ) continue;
+			++count;
+			canDelete |= item.deletable && def.deletable;
+		}
+		if ( count > 0 )
+		{
+			if ( count == 1 ) add(ContextAction::Title,{"ContextMenu_item","Item"});
+			else context.emplace_back(ContextAction::Title,std::to_wstring(count)+L" "+
+			                          CaptionText(localize,{"ContextMenu_items","Items"}),L"");
+			add(ContextAction::Delete,count == 1 ? Caption{"ContextMenu_delete_item","Delete item"} :
+			    Caption{"ContextMenu_delete_items","Delete items"},L"Del").disabled = !canDelete;
+		}
+	}
+	if ( !volume && selection.empty() ) return;
+	add(ContextAction::Title,volume ? Caption{"ContextMenu_volume","Volume"} : Caption{"ContextMenu_surface","Surface"});
+	bool white = false, black = false;
+	auto sample = [&]( Cell p, int f ) { (chamber.grid.Portal(p,f) ? white : black) = true; };
+	bool blocked = false;
+	if ( volume )
+	{
+		blocked = lo == Cell() && hi + Cell(1,1,1) == chamber.grid.Size();
+		for ( int z = lo.z; z <= hi.z; ++z )
+			for ( int y = lo.y; y <= hi.y; ++y )
+				for ( int x = lo.x; x <= hi.x; ++x )
+					for ( int f = 0; f < 6; ++f ) sample({x,y,z},f);
+	}
+	else for ( Cell p : selection )
+	{
+		sample(p,face);
+		blocked |= chamber.grid.Solid(p+Grid::Normal((face+3)%6));
+	}
+	add(ContextAction::Portal,faceActions[2],L"P").checked = white && black ? 2 : int(white);
+	ContextRow &fill = add(ContextAction::Solid,volume ? Caption{"ContextMenu_fill","Fill"} : faceActions[1],L"+");
+	fill.separator = true;
+	fill.disabled = blocked;
+	add(ContextAction::Void,volume ? Caption{"ContextMenu_void","Void"} : faceActions[0],L"-");
+}
+
+void CPuzzleMaker::ContextConnections()
+{
+	context.emplace_back(ContextAction::Title,CaptionText(localize,{"ContextMenu_connections","Connections"}),L"");
+	for ( size_t i = 0; i < chamber.connections.size(); ++i )
+	{
+		const Connection &link = chamber.connections[i];
+		if ( !UserLink(link,selected) ) continue;
+		int other = link.sender == selected ? link.receiver : link.sender;
+		if ( size_t(other) >= chamber.items.size() ) continue;
+		const Item &item = chamber.items[other];
+		const SubType *sub = item.Variant(catalog.at(item.type));
+		std::wstring name = Translate(localize,sub ? "#"+sub->name : "",item.type);
+		if ( link.type == "CONNECTION_TBEAM_POLARITY" )
+			name += L" (" + CaptionText(localize,{"ContextMenu_polarity","Polarity"}) + L")";
+		context.emplace_back(ContextAction::RemoveLink,name,L"#"+std::to_wstring(other+1));
+		context.back().index = int(i);
+	}
+}
+
+void CPuzzleMaker::ContextCommand( const ContextRow &row, bool decrement )
+{
+	switch ( row.action )
+	{
+	case ContextAction::Title: break;
+	case ContextAction::Undo: Action(1); break;
+	case ContextAction::Redo: Action(2); break;
+	case ContextAction::All: SelectAll(); break;
+	case ContextAction::Solid: EditFace(false); break;
+	case ContextAction::Void: EditFace(true); break;
+	case ContextAction::Portal: EditPortal(Chamber::PortalEdit::Toggle); break;
+	case ContextAction::Property: ChangeOption(row.index,decrement ? -1 : 1); break;
+	case ContextAction::Delete: OnKeyCodeTyped(KEY_DELETE); break;
+	case ContextAction::Connect: Action(3); break;
+	case ContextAction::Links: ContextConnections(); break;
+	case ContextAction::RemoveLink:
+		if ( size_t(row.index) < chamber.connections.size() )
+		{
+			const Connection &link = chamber.connections[row.index];
+			Chamber next = chamber;
+			if ( UserLink(link,selected) && next.Disconnect(link.sender,link.receiver,link.type) )
+			{
+				history.Record(chamber);
+				chamber = std::move(next);
+				Changed();
+			}
+		}
+		break;
+	}
 }
 
 void CPuzzleMaker::LoadAssets()
@@ -312,7 +491,7 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 	};
 	const int optionWidth = OptionWidth(w);
 	const Color ink(22,33,42,235), blue(49,163,221,255), orange(255,154,54,255);
-	if ( selected >= 0 )
+	if ( context.empty() && selected >= 0 )
 	{
 		const Item &item = chamber.items[selected];
 		const Definition &def = catalog.at(item.type);
@@ -333,7 +512,7 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 			y += optionHeight;
 		}
 	}
-	else if ( !selection.empty() )
+	else if ( context.empty() && !selection.empty() )
 	{
 		int x = w-optionWidth-8, y = 44;
 		const wchar_t *keys[] = { L"-",L"+",L"O" };
@@ -404,6 +583,8 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 
 void CPuzzleMaker::ClearSelection()
 {
+	context.clear();
+	rightClick = false;
 	connectFrom = selected = tile = face = -1;
 	selection.clear();
 	cursor.Clear();
@@ -493,6 +674,19 @@ void CPuzzleMaker::Action( int index )
 
 void CPuzzleMaker::EditFace( bool expand )
 {
+	Cell lo, hi;
+	if ( cursor.VolumeBounds(lo,hi) )
+	{
+		Chamber next = chamber;
+		if ( next.SetVolume(catalog,lo,hi,!expand) )
+		{
+			history.Record(chamber);
+			chamber = std::move(next);
+			Changed();
+			Play(expand ? "P2Editor.CarveGeo" : "P2Editor.ExtrudeGeo");
+		}
+		return;
+	}
 	Cell anchor = selection.empty() ? Cell() : selection.front();
 	Chamber next = chamber;
 	if ( !next.EditFaces(catalog,selection,face,expand) )
@@ -508,6 +702,21 @@ void CPuzzleMaker::EditFace( bool expand )
 	history.Record(chamber);
 	chamber = std::move(next);
 	Changed();
+	Play(expand ? "P2Editor.CarveGeo" : "P2Editor.ExtrudeGeo");
+}
+
+void CPuzzleMaker::EditPortal( Chamber::PortalEdit edit )
+{
+	Cell lo, hi;
+	Chamber next = chamber;
+	if ( cursor.VolumeBounds(lo,hi) ? next.EditVolumePortalability(lo,hi,edit) :
+	     next.EditPortalability(selection,face,edit) )
+	{
+		history.Record(chamber);
+		chamber = std::move(next);
+		Changed();
+	}
+	else Message("This selection cannot change portalability");
 }
 
 void CPuzzleMaker::Submit( int x, int y )
@@ -559,6 +768,13 @@ void CPuzzleMaker::Submit( int x, int y )
 
 void CPuzzleMaker::OnCursorMoved( int x, int y )
 {
+	if ( rightClick && abs(x-pressX)+abs(y-pressY) > 4 )
+	{
+		rightClick = false;
+		rotating = true;
+		mouseX = pressX;
+		mouseY = pressY;
+	}
 	if ( rotating )
 	{
 		if ( input->IsKeyDown(KEY_LSHIFT) || input->IsKeyDown(KEY_RSHIFT) ) viewport.Pan(x-mouseX,y-mouseY);
@@ -593,7 +809,17 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 		OnMouseWheeled(code == MOUSE_WHEEL_UP ? 1 : -1);
 		return;
 	}
-	if ( code == MOUSE_RIGHT || code == MOUSE_MIDDLE ) { rotating = true; return; }
+	if ( code == MOUSE_RIGHT || code == MOUSE_MIDDLE )
+	{
+		if ( !context.empty() ) { context.clear(); return; }
+		if ( OverChrome() ) { menu = -1; return; }
+		if ( dragging || copying || connectFrom >= 0 || tile >= 0 ) { ClearSelection(); return; }
+		pressX = mouseX;
+		pressY = mouseY;
+		rightClick = code == MOUSE_RIGHT;
+		rotating = code == MOUSE_MIDDLE;
+		return;
+	}
 	if ( code != MOUSE_LEFT ) return;
 	pressX = mouseX;
 	pressY = mouseY;
@@ -622,7 +848,8 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	{
 		Chamber next = chamber;
 		const char *kind = (input->IsKeyDown(KEY_LSHIFT) || input->IsKeyDown(KEY_RSHIFT)) ? "CONNECTION_TBEAM_POLARITY" : "CONNECTION_STANDARD";
-		if ( next.Disconnect(connectFrom,hit,kind) || next.Connect(catalog,connectFrom,hit,kind) )
+		if ( next.Disconnect(connectFrom,hit,kind) || next.Disconnect(hit,connectFrom,kind) ||
+		     next.Connect(catalog,connectFrom,hit,kind) || next.Connect(catalog,hit,connectFrom,kind) )
 		{
 			history.Record(chamber);
 			chamber = std::move(next);
@@ -652,12 +879,17 @@ void CPuzzleMaker::OnMouseReleased( ButtonCode_t code )
 		dragging = false;
 		HoverChrome(mouseX,mouseY);
 	}
-	if ( code == MOUSE_RIGHT || code == MOUSE_MIDDLE ) rotating = false;
+	if ( code == MOUSE_RIGHT || code == MOUSE_MIDDLE )
+	{
+		bool open = rightClick && code == MOUSE_RIGHT && visible && assets && !IsCompiling();
+		rightClick = rotating = false;
+		if ( open ) OpenContext();
+	}
 }
 
 void CPuzzleMaker::OnMouseDoublePressed( ButtonCode_t code )
 {
-	if ( menu >= 0 || mouseY < 36 || TileAt(mouseX,mouseY) >= 0 ) return;
+	if ( !context.empty() || menu >= 0 || mouseY < 36 || TileAt(mouseX,mouseY) >= 0 ) return;
 	OnMousePressed(code);
 	if ( code == MOUSE_LEFT && selecting )
 	{
@@ -681,6 +913,7 @@ void CPuzzleMaker::OnMouseDoublePressed( ButtonCode_t code )
 void CPuzzleMaker::OnMouseWheeled( int delta )
 {
 	if ( !visible || !assets || IsCompiling() ) return;
+	if ( !context.empty() ) return;
 	ConVar *mode = cvars ? cvars->FindVar("puzzlemaker_zoom_to_mouse") : nullptr;
 	bool control = input->IsKeyDown(KEY_LCONTROL) || input->IsKeyDown(KEY_RCONTROL)
 		|| input->IsKeyDown(KEY_LWIN) || input->IsKeyDown(KEY_RWIN);
@@ -693,12 +926,14 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	if ( code == KEY_ESCAPE || code == STEAMCONTROLLER_B || code == KEY_XBUTTON_B )
 	{
 		if ( IsCompiling() ) CancelCompile();
+		else if ( !context.empty() ) context.clear();
 		else if ( menu >= 0 ) menu = -1;
 		else if ( selected >= 0 || tile >= 0 || face >= 0 ) ClearSelection();
 		else Command("gameui_activate");
 		return;
 	}
 	if ( IsCompiling() ) return;
+	context.clear();
 	menu = -1;
 	bool ctrl = input->IsKeyDown(KEY_LCONTROL) || input->IsKeyDown(KEY_RCONTROL);
 	// Both ELF 0x104210 and Mach-O 0xfd790 use the Control mask for Meta.
@@ -787,17 +1022,9 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	}
 	else if ( (code == KEY_P || code == KEY_O || code == KEY_LBRACKET || code == KEY_RBRACKET) && face >= 0 )
 	{
-		Chamber next = chamber;
 		using Edit = Chamber::PortalEdit;
-		Edit edit = code == KEY_LBRACKET ? Edit::Enable : code == KEY_RBRACKET ? Edit::Disable :
-		            code == KEY_O || shift ? Edit::Invert : Edit::Toggle;
-		if ( next.EditPortalability(selection,face,edit) )
-		{
-			history.Record(chamber);
-			chamber = std::move(next);
-			Changed();
-		}
-		else Message("This surface cannot change portalability");
+		EditPortal(code == KEY_LBRACKET ? Edit::Enable : code == KEY_RBRACKET ? Edit::Disable :
+		           code == KEY_O || shift ? Edit::Invert : Edit::Toggle);
 	}
 	// SelectionSolid and SelectionVoid (Mach-O 0x12e1a0 and 0x12e240).
 	else if ( code == KEY_EQUAL || code == KEY_PAD_PLUS || code == KEY_PAD_ENTER ) EditFace(false);

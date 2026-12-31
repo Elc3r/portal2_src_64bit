@@ -117,6 +117,42 @@ struct Layout
 };
 }
 
+// Context menus can stack two sections. Keep the hit rectangles and
+// painting in the same coordinate system, including edge clamping.
+namespace
+{
+struct Popup
+{
+	int x, y, width, height, hover = -1;
+	std::vector<int> tops;
+	template <typename Rows, typename Title>
+	Popup( const Layout &l, const Rows &rows, Title title, int left, int top, int mx, int my )
+	{
+		width = MIN(l.w-4,MAX(l.menuWidth,l.h/2));
+		x = clamp(left,1,MAX(1,l.w-width-2));
+		height = 0;
+		for ( const auto &row : rows )
+		{
+			if ( row.separator ) height += l.row/3;
+			tops.push_back(height);
+			height += row.action == title ? l.title+l.row/6 : l.row;
+		}
+		height += l.row/6;
+		y = clamp(top,1,MAX(1,l.h-height-3));
+		if ( mx < x || mx >= x+width ) return;
+		for ( size_t i = 0; i < rows.size(); ++i )
+			if ( rows[i].action != title && my >= y+tops[i] && my < y+tops[i]+l.row ) hover = int(i);
+	}
+};
+}
+
+bool CPuzzleMaker::OverChrome() const
+{
+	Layout l(surface);
+	return menu >= 0 || l.MenuAt(mouseX,mouseY) >= 0 || l.ToolAt(mouseX,mouseY) >= 0 ||
+	       l.InDrawer(mouseX,mouseY,paletteOpen);
+}
+
 void CPuzzleMaker::LoadChrome()
 {
 	const char *names[] = { "mainmenu", "toolbar_play", "toolbar_undo", "toolbar_redo", "toolbar_view" };
@@ -166,13 +202,15 @@ void CPuzzleMaker::UnloadChrome()
 
 void CPuzzleMaker::CloseChrome()
 {
+	context.clear();
+	rightClick = rotating = false;
 	menu = -1;
 	palettePinned = paletteOpen = false;
 }
 
 int CPuzzleMaker::TileAt( int x, int y ) const
 {
-	if ( !paletteOpen || menu >= 0 ) return -1;
+	if ( !paletteOpen || menu >= 0 || !context.empty() ) return -1;
 	Layout l(surface);
 	if ( x < l.left || y < l.top ) return -1;
 	const Cell slot((x-l.left)/l.tile,(y-l.top)/l.tile,0);
@@ -185,7 +223,7 @@ void CPuzzleMaker::HoverChrome( int x, int y )
 {
 	if ( !assets || !surface ) return;
 	chromeUntil = Plat_FloatTime()+2;
-	if ( rotating || dragging || selecting || IsCompiling() ) return;
+	if ( rotating || rightClick || dragging || selecting || !context.empty() || IsCompiling() ) return;
 	Layout l(surface);
 	int over = l.MenuAt(x,y);
 	if ( menu >= 0 && over >= 0 ) menu = over;
@@ -214,6 +252,16 @@ void CPuzzleMaker::OpenChamberAction()
 bool CPuzzleMaker::ClickChrome()
 {
 	Layout l(surface);
+	if ( !context.empty() )
+	{
+		Popup popup(l,context,ContextAction::Title,contextX,contextY,mouseX,mouseY);
+		if ( popup.hover < 0 ) { context.clear(); return true; }
+		ContextRow row = context[popup.hover];
+		if ( row.disabled ) return true;
+		context.clear();
+		ContextCommand(row,mouseX < popup.x+popup.width/8);
+		return true;
+	}
 	const int over = l.MenuAt(mouseX,mouseY);
 	if ( over >= 0 )
 	{
@@ -428,6 +476,47 @@ void CPuzzleMaker::DrawChrome( int ox, int oy )
 			const wchar_t *name = localize ? localize->Find(("#"+key).c_str()) : nullptr;
 			if ( name ) label(smallFont,l.left,y+ph-(l.tab-pad)/2,pw-2*pad,name,dark);
 		}
+	}
+	if ( !context.empty() )
+	{
+		Popup p(l,context,ContextAction::Title,contextX,contextY,mouseX,mouseY);
+		const int gutter = p.width/8;
+		rect(p.x,p.y+3,p.width,p.height,Color(0,0,0,52));
+		rect(p.x,p.y,p.width,p.height,Color(230,230,230,250));
+		rect(p.x,p.y,gutter,p.height,Color(202,202,202,250));
+		for ( size_t i = 0; i < context.size(); ++i )
+		{
+			const ContextRow &row = context[i];
+			const int top = p.y+p.tops[i], mid = top+l.row/2;
+			if ( row.action == ContextAction::Title )
+			{
+				rect(p.x,top,p.width,l.title,rim);
+				label(smallFont,p.x+2,top+l.title/2,p.width-6,row.name,white,true);
+				continue;
+			}
+			if ( row.separator ) rect(p.x+gutter,top-l.row/6,p.width-gutter-4,1,gray);
+			if ( int(i) == p.hover && !row.disabled ) rect(p.x+1,top,p.width-2,l.row,focus);
+			Color color = row.disabled ? gray : dark;
+			if ( row.action == ContextAction::Undo || row.action == ContextAction::Redo )
+				icon(uiTextures[row.action == ContextAction::Undo ? 2 : 3],p.x+(gutter-l.row)/2,top,l.row,l.row,
+				     Color(255,255,255,row.disabled ? 65 : 255));
+			else if ( row.checked >= 0 )
+			{
+				int side = l.row/2, bx = p.x+(gutter-side)/2;
+				border(bx,mid-side/2,side,side,color);
+				if ( row.checked == 1 ) rect(bx+2,mid-side/2+2,side-4,side-4,color);
+				if ( row.checked == 2 ) rect(bx+2,mid-1,side-4,2,color);
+			}
+			else if ( row.action == ContextAction::Property )
+				label(bodyFont,p.x+gutter/2-3,mid,gutter/2,L"-",color);
+			int valueWidth, tall;
+			surface->GetTextSize(smallFont,row.value.c_str(),valueWidth,tall);
+			valueWidth = MIN(valueWidth+pad,p.width/2);
+			label(bodyFont,p.x+gutter+pad,mid,p.width-gutter-2*pad-valueWidth,row.name,color);
+			label(smallFont,p.x+p.width-pad-valueWidth,mid,valueWidth,row.value,gray,true);
+		}
+		border(p.x,p.y,p.width,p.height,rim);
+		return;
 	}
 	if ( menu < 0 ) return;
 	const Menu &m = menus[menu];

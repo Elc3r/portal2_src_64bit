@@ -590,9 +590,11 @@ bool Chamber::Remove( int index )
 	return true;
 }
 
-bool Chamber::DeleteVolume( const Catalog &catalog, Cell lo, Cell hi )
+bool Chamber::SetVolume( const Catalog &catalog, Cell lo, Cell hi, bool solid )
 {
-	if ( lo.x > hi.x || lo.y > hi.y || lo.z > hi.z || !grid.Contains(lo) || !grid.Contains(hi) )
+	if ( !lo.Inside(Cell(),hi) || !grid.Contains(hi) ) return false;
+	// SelectionSolid (Mach-O 0x12e1b7) refuses to fill the whole chamber.
+	if ( solid && lo == Cell() && hi + Cell(1,1,1) == grid.Size() )
 		return false;
 	Chamber next = *this;
 	std::set<int> removed;
@@ -614,9 +616,9 @@ bool Chamber::DeleteVolume( const Catalog &catalog, Cell lo, Cell hi )
 			for ( int x = lo.x; x <= hi.x; ++x )
 			{
 				Voxel &voxel = next.grid.At(Cell(x,y,z));
-				if ( voxel.solid )
+				if ( voxel.solid != solid )
 				{
-					voxel.solid = false;
+					voxel.solid = solid;
 					changed = true;
 				}
 			}
@@ -712,6 +714,37 @@ bool Chamber::EditPortalability( const std::vector<Cell> &selection, int face, P
 		white = edit == PortalEdit::Invert ? !white : enable;
 		changed = true;
 	}
+	return changed;
+}
+
+// SetSelectionVolumePortalable and Invert (Mach-O 0x27250, 0x27520).
+// All six faces count, even hidden ones. Adjacent cells share a stored
+// bit, so visit each plane once to avoid inverting interior bits twice.
+template <typename Apply>
+static void VisitVolumeFaces( Grid &grid, Cell lo, Cell hi, Apply apply )
+{
+	for ( int axis = 0; axis < 3; ++axis )
+	{
+		Cell end = hi + Grid::Normal(axis+3);
+		for ( int z = lo.z; z <= end.z; ++z )
+			for ( int y = lo.y; y <= end.y; ++y )
+				for ( int x = lo.x; x <= end.x; ++x )
+					apply(grid.At({x,y,z}).portal[axis]);
+	}
+}
+
+bool Chamber::EditVolumePortalability( Cell lo, Cell hi, PortalEdit edit )
+{
+	if ( !lo.Inside(Cell(),hi) || !grid.Contains(hi) ) return false;
+	bool enable = edit != PortalEdit::Disable;
+	if ( edit == PortalEdit::Toggle )
+		VisitVolumeFaces(grid,lo,hi,[&](bool bit){ if ( bit ) enable = false; });
+	bool changed = false;
+	VisitVolumeFaces(grid,lo,hi,[&](bool &bit){
+		bool value = edit == PortalEdit::Invert ? !bit : enable;
+		changed |= bit != value;
+		bit = value;
+	});
 	return changed;
 }
 
