@@ -224,7 +224,9 @@ struct Viewport::Scene
 	std::map<IMaterial *,Triangles> batches;
 	Triangles glow, panes;
 	std::vector<Hit> hits;
-	std::map<size_t,std::vector<LineSegment>> routes;
+	bool routesCached = false;
+	std::map<size_t,std::vector<IndicatorStrip>> routes;
+	Triangles fullDots, turnDots, outlines;
 
 	IMaterial *Material( const std::string &name )
 	{
@@ -256,7 +258,7 @@ struct Viewport::Scene
 		}
 		KeyValues *params = new KeyValues("UnlitGeneric");
 		params->SetString( "$basetexture", IsErrorTexture(entry.texture) ? "white" : id.c_str() );
-		if ( glass )
+		if ( glass || name.find("antline_circle_") == 0 )
 		{
 			params->SetInt("$translucent",1);
 			params->SetInt("$vertexalpha",1);
@@ -499,6 +501,51 @@ struct Viewport::Scene
 		}
 	}
 
+	void CacheIndicators( const Chamber &chamber )
+	{
+		routesCached = true;
+		std::map<int,std::vector<size_t>> senders;
+		for ( size_t i = 0; i < chamber.connections.size(); ++i )
+		{
+			const Connection &link = chamber.connections[i];
+			if ( link.type != "CONNECTION_STANDARD" && link.type != "CONNECTION_TBEAM_POLARITY" ) continue;
+			if ( size_t(link.sender) >= chamber.items.size() || size_t(link.receiver) >= chamber.items.size() )
+				continue;
+			if ( !chamber.items[link.sender].Active() || !chamber.items[link.receiver].Active() ) continue;
+			senders[link.sender].push_back(i);
+		}
+		for ( const auto &sender : senders )
+		{
+			std::vector<std::vector<LineSegment>> paths;
+			for ( size_t i : sender.second )
+			{
+				const Connection &link = chamber.connections[i];
+				paths.push_back(RouteConnection(chamber.grid,chamber.items[link.sender],chamber.items[link.receiver]));
+				// A fully shared path already draws through another link. Only
+				// genuinely unroutable links need the straight-line fallback.
+				if ( !paths.back().empty() ) routes.emplace(i,std::vector<IndicatorStrip>());
+			}
+			for ( const IndicatorStrip &strip : LayoutIndicators(paths) )
+				routes[sender.second[strip.route]].push_back(strip);
+		}
+	}
+
+	// DrawAntLine (Mach-O 0x3ac50) draws the path texture first, then
+	// texture 2 over the same dots. Keep both passes out of shadow depth.
+	void BuildIndicator( const IndicatorStrip &strip, Color color )
+	{
+		Vector normal = -Point(Grid::Normal(strip.face));
+		Vector center = Point(strip.center)/128.0f + normal*0.01f;
+		if ( DotProduct(camera.eye-center,normal) <= 0 ) return;
+		Vector v = Point(strip.axis)*0.0625f, u = CrossProduct(v,normal);
+		for ( int i = 0; i < strip.dots; ++i )
+		{
+			Vector pos = center + v*float(2*i+1-strip.dots);
+			Quad(strip.corner ? turnDots : fullDots,pos,u,v,normal,color);
+			Quad(outlines,pos,u,v,normal,color);
+		}
+	}
+
 	void BuildLinks( const Chamber &chamber, int selected )
 	{
 		Triangles &lines = batches[Material("")];
@@ -513,7 +560,7 @@ struct Viewport::Scene
 			bool active = link.sender == selected || link.receiver == selected;
 			if ( !active && link.type != "CONNECTION_STANDARD" && link.type != "CONNECTION_TBEAM_POLARITY" )
 				continue;
-			Color color = active ? Color(255,176,35) : Color(65,194,249);
+			Color color = active ? Color(255,176,35,255) : Color(65,194,249,255);
 			if ( link.type == "CONNECTION_PAINT_DROPPER" && !Basis(chamber.items[link.receiver].angles).z.z )
 			{
 				PaintArc(lines,chamber.items[link.receiver],chamber.items[link.sender],color);
@@ -521,20 +568,11 @@ struct Viewport::Scene
 			}
 			if ( link.type == "CONNECTION_STANDARD" || link.type == "CONNECTION_TBEAM_POLARITY" )
 			{
-				if ( !routes.count(i) )
-					routes[i] = RouteConnection(chamber.grid,chamber.items[link.sender],chamber.items[link.receiver]);
-				if ( !routes[i].empty() )
+				if ( !routesCached ) CacheIndicators(chamber);
+				auto found = routes.find(i);
+				if ( found != routes.end() )
 				{
-					for ( const auto &piece : routes[i] )
-					{
-						Vector normal = -Point(Grid::Normal(piece.face));
-						Vector start = Point(piece.from)*0.5f+normal*0.004f;
-						if ( DotProduct(camera.eye-start,normal) <= 0 ) continue;
-						Vector axis = Point(piece.to)-Point(piece.from);
-						Vector width = CrossProduct(normal,axis)*(active ? 0.035f : 0.024f);
-						for ( int dot = 0; dot < 4; ++dot )
-							Quad(lines,start+axis*((dot+0.5f)*0.125f),axis*0.034f,width,normal,color);
-					}
+					for ( const IndicatorStrip &strip : found->second ) BuildIndicator(strip,color);
 					continue;
 				}
 			}
@@ -617,7 +655,9 @@ void Viewport::Shutdown()
 
 void Viewport::InvalidateRoutes()
 {
-	if ( scene ) scene->routes.clear();
+	if ( !scene ) return;
+	scene->routes.clear();
+	scene->routesCached = false;
 }
 
 void Viewport::Orbit( int dx, int dy )
@@ -742,6 +782,9 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	scene->hits.clear();
 	scene->glow.clear();
 	scene->panes.clear();
+	scene->fullDots.clear();
+	scene->turnDots.clear();
+	scene->outlines.clear();
 	scene->BuildWalls(chamber.grid);
 	scene->BuildCursor();
 	for ( size_t i = 0; i < chamber.items.size(); ++i )
@@ -780,6 +823,9 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 		scene->DrawScene(ctx);
 		ctx->SetFlashlightMode(false);
 	}
+	if ( !scene->fullDots.empty() ) Draw(ctx,scene->Material("antline_circle_full.png"),scene->fullDots);
+	if ( !scene->turnDots.empty() ) Draw(ctx,scene->Material("antline_circle_aperture.png"),scene->turnDots);
+	if ( !scene->outlines.empty() ) Draw(ctx,scene->Material("antline_circle_hollow.png"),scene->outlines);
 	if ( !scene->panes.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->panes);
 }
 

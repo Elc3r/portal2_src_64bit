@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -161,6 +162,19 @@ struct LineSegment
 	Cell from, to; // Half-cell units, including the shared edge at a corner.
 };
 std::vector<LineSegment> RouteConnection( const Grid &grid, const Item &sender, const Item &receiver );
+
+// A sender's connections share strips and turns. Coordinates are in Hammer units.
+struct IndicatorStrip
+{
+	Cell cell;
+	int face;
+	Cell center, axis;
+	int dots;
+	bool corner;
+	std::size_t route;
+};
+std::vector<IndicatorStrip> LayoutIndicators( const std::vector<std::vector<LineSegment>> &routes );
+
 
 struct MapBudget
 {

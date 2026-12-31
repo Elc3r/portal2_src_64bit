@@ -1,4 +1,6 @@
 #include "datamodel.h"
+#include <array>
+#include <set>
 #include <utility>
 #include <algorithm>
 
@@ -174,6 +176,74 @@ std::vector<LineSegment> RouteConnection( const Grid &grid, const Item &sender, 
 		}
 	}
 	return {};
+}
+
+// GetXYonPlane (Mach-O 0x10f730): canonical in-plane X axis per surface orientation.
+static Cell PlaneX( int face )
+{
+	static const Cell axes[] = { {0,1,0}, {-1,0,0}, {1,0,0}, {0,-1,0}, {1,0,0}, {1,0,0} };
+	return axes[face];
+}
+
+std::vector<IndicatorStrip> LayoutIndicators( const std::vector<std::vector<LineSegment>> &routes )
+{
+	auto scale = [](Cell p, int n) { return Cell(p.x*n,p.y*n,p.z*n); };
+	using Point = std::array<int32_t,3>;
+	using CornerKey = std::array<int32_t,7>;
+	using SegmentKey = std::array<int32_t,10>;
+	auto cornerKey = [](Cell cell, int face, Cell pt) -> CornerKey {
+		return {{cell.x,cell.y,cell.z,face,pt.x,pt.y,pt.z}};
+	};
+	auto segmentKey = [](const LineSegment &seg) -> SegmentKey {
+		Point a = {{seg.from.x,seg.from.y,seg.from.z}};
+		Point b = {{seg.to.x,seg.to.y,seg.to.z}};
+		if ( b < a ) std::swap(a,b);
+		return {{seg.cell.x,seg.cell.y,seg.cell.z,seg.face,a[0],a[1],a[2],b[0],b[1],b[2]}};
+	};
+
+	// Collect coplanar 90-degree turns per route before emitting straight
+	// overlays so shared or branching paths trim cleanly without duplicates
+	// (Mach-O 0x3a7f3, 0x3b890, 0x3c0b0; ELF 0x878a0, 0xefc10).
+	std::set<CornerKey> cornerSet;
+	std::vector<IndicatorStrip> corners;
+	std::set<SegmentKey> segmentSet;
+	std::vector<std::pair<LineSegment,std::size_t>> segments;
+	for ( std::size_t path = 0; path < routes.size(); ++path )
+	{
+		const auto &route = routes[path];
+		for ( size_t i = 0; i < route.size(); ++i )
+		{
+			const LineSegment &seg = route[i];
+			if ( segmentSet.insert(segmentKey(seg)).second )
+				segments.emplace_back(seg,path);
+			if ( i == 0 ) continue;
+			const LineSegment &prev = route[i-1];
+			if ( prev.face != seg.face || !(prev.cell == seg.cell) || !(prev.to == seg.from) )
+				continue;
+			Cell d0 = prev.to+scale(prev.from,-1);
+			Cell d1 = seg.to+scale(seg.from,-1);
+			if ( d0.x*d1.x + d0.y*d1.y + d0.z*d1.z != 0 )
+				continue;
+			if ( cornerSet.insert(cornerKey(seg.cell,seg.face,seg.from)).second )
+				corners.push_back({seg.cell,seg.face,scale(seg.from,64),PlaneX(seg.face),1,true,path});
+		}
+	}
+
+	std::vector<IndicatorStrip> strips;
+	strips.reserve(segments.size()+corners.size());
+	for ( const auto &entry : segments )
+	{
+		const LineSegment &seg = entry.first;
+		Cell axis = seg.to+scale(seg.from,-1);
+		// Each half-cell holds four dots. Leave one dot clear at either
+		// end that meets a ring, including on shared branches.
+		int first = cornerSet.count(cornerKey(seg.cell,seg.face,seg.from)) ? 1 : 0;
+		int end = cornerSet.count(cornerKey(seg.cell,seg.face,seg.to)) ? 3 : 4;
+		Cell center = scale(seg.from,64)+scale(axis,(first+end)*8);
+		strips.push_back({seg.cell,seg.face,center,axis,end-first,false,entry.second});
+	}
+	strips.insert(strips.end(),corners.begin(),corners.end());
+	return strips;
 }
 
 void History::Reset()

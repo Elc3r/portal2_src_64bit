@@ -105,13 +105,6 @@ Cell Cross( Cell a, Cell b )
 	return Cell(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);
 }
 
-// GetXYonPlane (Mach-O 0x10f730): canonical in-plane X axis per surface orientation.
-Cell PlaneX( int face )
-{
-	static const Cell axes[] = { {0,1,0}, {-1,0,0}, {1,0,0}, {0,-1,0}, {1,0,0}, {1,0,0} };
-	return axes[face];
-}
-
 class Exporter
 {
 public:
@@ -579,83 +572,19 @@ bool Exporter::Indicators()
 		Key("replace01","$indicator_name "+name);
 		End();
 
-		using CornerKey = std::array<int32_t,7>;
-		using SegmentKey = std::array<int32_t,10>;
-		auto cornerKey = [](Cell cell, int face, Cell pt) -> CornerKey {
-			return {{cell.x,cell.y,cell.z,face,pt.x,pt.y,pt.z}};
-		};
-		auto segmentKey = [](const LineSegment &seg) -> SegmentKey {
-			Point a = {{seg.from.x,seg.from.y,seg.from.z}};
-			Point b = {{seg.to.x,seg.to.y,seg.to.z}};
-			if ( b < a ) std::swap(a,b);
-			return {{seg.cell.x,seg.cell.y,seg.cell.z,seg.face,a[0],a[1],a[2],b[0],b[1],b[2]}};
-		};
-
-		// Collect coplanar 90-degree turns per route before emitting straight
-		// overlays so shared or branching paths trim cleanly without duplicates
-		// (Mach-O 0x3a7f3, 0x3b890, 0x3c0b0; ELF 0x878a0, 0xefc10).
-		std::set<CornerKey> cornerSet;
-		std::vector<LineSegment> corners;
-		std::set<SegmentKey> segmentSet;
-		std::vector<LineSegment> segments;
-		for ( const auto &route : entry.second )
-		{
-			for ( size_t i = 0; i < route.size(); ++i )
-			{
-				const LineSegment &seg = route[i];
-				Cell wall = seg.cell+Grid::Normal(seg.face);
-				if ( cutouts.count({{wall.x,wall.y,wall.z}}) ) continue;
-				if ( segmentSet.insert(segmentKey(seg)).second )
-					segments.push_back(seg);
-				if ( i == 0 ) continue;
-				const LineSegment &prev = route[i-1];
-				if ( prev.face != seg.face || !(prev.cell == seg.cell) || !(prev.to == seg.from) )
-					continue;
-				Cell d0 = prev.to+Times(prev.from,-1);
-				Cell d1 = seg.to+Times(seg.from,-1);
-				if ( d0.x*d1.x + d0.y*d1.y + d0.z*d1.z != 0 )
-					continue;
-				if ( cornerSet.insert(cornerKey(seg.cell,seg.face,seg.from)).second )
-					corners.push_back(seg);
-			}
-		}
-
 		// ExportIndicatorDotOverlay (ELF 0x878a0, Mach-O 0x3c0b0) and
-		// VMFOverlay (ELF 0xefc10, Mach-O 0xe0460): straight strips place
-		// BasisV along travel, BasisU = forward x normal, width 16, EndU 0.25
-		// and StartV = length / 16. Trim 16 units at coplanar corners so
-		// whole dots sit cleanly outside the 16x16 corner ring.
-		for ( const LineSegment &seg : segments )
+		// VMFOverlay (ELF 0xefc10, Mach-O 0xe0460) put V along the strip.
+		for ( const IndicatorStrip &strip : LayoutIndicators(entry.second) )
 		{
-			Cell step = Grid::Normal(seg.face), wall = seg.cell+step;
-			Cell boundary = seg.face < 3 ? seg.cell : wall;
-			Cell dir = seg.to+Times(seg.from,-1);
-			bool trimStart = cornerSet.count(cornerKey(seg.cell,seg.face,seg.from)) != 0;
-			bool trimEnd = cornerSet.count(cornerKey(seg.cell,seg.face,seg.to)) != 0;
-			int length = 64 - (trimStart ? 16 : 0) - (trimEnd ? 16 : 0);
-			if ( length <= 0 ) continue;
-			Cell start = Times(seg.from,64) + (trimStart ? Times(dir,16) : Cell());
-			Cell end = Times(seg.to,64) + (trimEnd ? Times(dir,-16) : Cell());
-			Cell center((start.x+end.x)/2,(start.y+end.y)/2,(start.z+end.z)/2);
+			Cell step = Grid::Normal(strip.face), wall = strip.cell+step;
+			if ( cutouts.count({{wall.x,wall.y,wall.z}}) ) continue;
+			Cell boundary = strip.face < 3 ? strip.cell : wall;
 			Cell n = Times(step,-1);
-			Cell u = Cross(dir,n);
-			string startV = to_string(length/16);
-			Sign(name,"signage/indicator_lights/indicator_lights_floor",
-			     FaceID(boundary,seg.face%3),center,n,u,dir,16,length,"0.25",startV.c_str());
-		}
-
-		// Corner rings use indicator_lights_corner_floor, 16x16, EndU 1,
-		// StartV 1, and GetXYonPlane (Mach-O 0x10f730) as BasisV.
-		for ( const LineSegment &corner : corners )
-		{
-			Cell step = Grid::Normal(corner.face), wall = corner.cell+step;
-			Cell boundary = corner.face < 3 ? corner.cell : wall;
-			Cell center = Times(corner.from,64);
-			Cell n = Times(step,-1);
-			Cell v = PlaneX(corner.face);
-			Cell u = Cross(v,n);
-			Sign(name,"signage/indicator_lights/indicator_lights_corner_floor",
-			     FaceID(boundary,corner.face%3),center,n,u,v,16,16,"1","1");
+			string repeats = to_string(strip.dots);
+			Sign(name,strip.corner ? "signage/indicator_lights/indicator_lights_corner_floor" :
+			                         "signage/indicator_lights/indicator_lights_floor",
+			     FaceID(boundary,strip.face%3),strip.center,n,Cross(strip.axis,n),strip.axis,
+			     16,strip.dots*16,strip.corner ? "1" : "0.25",repeats.c_str());
 		}
 	}
 	return true;
