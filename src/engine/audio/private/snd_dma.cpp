@@ -731,7 +731,7 @@ void VAudioInit()
 {
 	if ( IsPC() && !g_pVAudioModule )
 	{
-#if (defined(OSX) || defined(WIN64)) && defined(PLATFORM_64BITS)
+#if (defined(OSX) || defined(WIN64) || defined(LINUX)) && defined(PLATFORM_64BITS)
 		g_pVAudioModule = FileSystem_LoadModule( "vaudio_minimp3" );
 #else
 		if ( !IsPosix() )
@@ -744,7 +744,7 @@ void VAudioInit()
 		{
 			CreateInterfaceFn vaudioFactory = Sys_GetFactory( g_pVAudioModule );
 			vaudio = (IVAudio *)vaudioFactory( VAUDIO_INTERFACE_VERSION, NULL );
-#if defined(OSX) && defined(PLATFORM_64BITS)
+#if (defined(OSX) || defined(WIN64) || defined(LINUX)) && defined(PLATFORM_64BITS)
 			if ( vaudio )
 				DevMsg( "VAudio: using native minimp3 decoder\n" );
 #endif

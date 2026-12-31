@@ -91,12 +91,17 @@ BaseModUI::BaseModHybridButton::BaseModHybridButton( Panel *parent, const char *
 	SetPaintBorderEnabled( false );
 	SetPaintBackgroundEnabled( false );
 	SetContentAlignment( a_northwest );
+	m_isOpen = false;
 	SetClosed();
 	SetButtonActivationType( ACTIVATE_ONRELEASED );
 	SetConsoleStylePanel( true );
 
 	m_iUsablePlayerIndex = USE_EVERYBODY;
 	m_isNavigateTo = false;
+	m_nTextFontHeight = 0;
+	m_bShowDropDownIndicator = false;
+	m_bOverrideDropDownIndicator = false;
+	m_iSelectedArrowSize = 0;
 	m_bOnlyActiveUser = false;
 	m_bIgnoreButtonA = false;
 
@@ -141,11 +146,19 @@ BaseModUI::BaseModHybridButton::BaseModHybridButton( Panel *parent, const char *
 	SetPaintBorderEnabled( false );
 	SetPaintBackgroundEnabled( false );
 	SetContentAlignment( a_northwest );
+	m_isOpen = false;
 	SetClosed();
 	SetButtonActivationType( ACTIVATE_ONRELEASED );
 
 	m_iUsablePlayerIndex = USE_EVERYBODY;
 	m_isNavigateTo = false;
+	m_bOnlyActiveUser = false;
+	m_bIgnoreButtonA = false;
+	m_bUseAlternateTiles = false;
+	m_nTextFontHeight = 0;
+	m_bShowDropDownIndicator = false;
+	m_bOverrideDropDownIndicator = false;
+	m_iSelectedArrowSize = 0;
 	m_iUsablePlayerIndex = -1;
 
 	mEnableCondition = EC_ALWAYS;
