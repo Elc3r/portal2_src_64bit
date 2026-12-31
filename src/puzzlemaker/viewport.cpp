@@ -813,7 +813,7 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 		ctx->PopRenderTargetAndViewport();
 	}
 	scope.SetCamera(camera);
-	ctx->ClearColor4ub(26,35,44,255);
+	ctx->ClearColor4ub(206,206,206,255);
 	ctx->ClearBuffers(true,true,true);
 	scene->DrawScene(ctx);
 	if ( shadows )

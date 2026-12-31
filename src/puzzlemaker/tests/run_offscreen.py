@@ -15,6 +15,7 @@ scenarios.add_argument("--preview", action="store_true", help="Compile and play 
 scenarios.add_argument("--keys", action="store_true", help="Check keyboard action cancellation, switching views and undo")
 scenarios.add_argument("--cursor", action="store_true", help="Move a wall selection with arrows and Page Up/Down")
 scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save through the My Chambers interface")
+scenarios.add_argument("--ui", action="store_true", help="Capture widescreen menus and test co-op, undo and redo")
 args = parser.parse_args()
 preview = args.preview
 tests = Path(__file__).resolve().parent
@@ -32,6 +33,9 @@ prefix = run.name.lower()
 script = mod / "testscripts" / (prefix + ".txt")
 script.parent.mkdir(exist_ok=True)
 scenario = "peti_preview.txt" if preview else "peti_reconstruct.txt"
+width, height = (960, 540) if args.ui else (640, 480)
+if args.ui:
+    scenario = "peti_ui.txt"
 if args.keys:
     scenario = "peti_keys.txt"
 if args.cursor:
@@ -53,7 +57,7 @@ try:
     with (run / "build.log").open("w") as out:
         subprocess.run(
             [sys.executable, "src/devtools/build_portal2_linux.py", "--no-steam", "--run",
-             "-novid", "-nosound", "-windowed", "-w", "640", "-h", "480",
+             "-novid", "-nosound", "-windowed", "-w", str(width), "-h", str(height),
              "-language", os.environ.get("PETI_LANGUAGE", "english"),
              "-dev", "-condebug", "+mat_autoload_glshaders", "0",
              "+map", "puzzlemaker/newchamber", "-testscript", script.name],
@@ -78,6 +82,17 @@ def check(condition, message):
 
 
 console = (run / "console.log").read_text(errors="replace")
+if args.ui:
+    for state in ("idle", "toolbar", "palette", "hover", "file"):
+        shot = run / f"{prefix}_{state}.jpg"
+        check(shot.is_file() and shot.read_bytes().startswith(b"\xff\xd8"), f"Missing {state} reference")
+        check(f"{shot.name}': " in console and f"({width}x{height})" in console, "Unexpected capture resolution")
+    for action, mode in (("checked", 1), ("unchecked", 0), ("redone", 1)):
+        data = (run / f"{prefix}_{action}.p2c").read_text()
+        check(re.search(rf'"Coop"\s+"{mode}"', data), f"Incorrect co-op state after {action}")
+    check("[PuzzleMaker] Cannot load" not in console, "Missing toolbar texture")
+    print("Editor chrome, palette, File menu, co-op switch, toolbar undo and redo passed")
+    sys.exit(0)
 if args.upgrade:
     for version in range(9, 15):
         suffix = f"_{version}" if version < 14 else ""

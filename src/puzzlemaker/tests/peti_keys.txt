@@ -3,7 +3,8 @@ developer 0
 gameui_hide
 puzzlemaker_show 1
 Test_Wait 1
-Test_PuzzleMakerDrag 22 60 370 303
+Test_PuzzleMakerWheel 4 240 0
+Test_PuzzleMakerDrag 31 113 370 303
 Test_RunFrame
 Test_PuzzleMakerKey k
 Test_RunFrame
@@ -53,7 +54,7 @@ Test_PuzzleMakerDrag 380 219 380 219
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_after_tab
 Test_RunFrame
-Test_PuzzleMakerDrag 160 18 160 18
+Test_PuzzleMakerDrag 306 11 306 11
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_after_undo
 Test_RunFrame

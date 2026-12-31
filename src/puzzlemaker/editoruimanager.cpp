@@ -19,11 +19,6 @@ struct Caption
 	const char *token, *fallback;
 };
 
-const Caption actions[] = {
-	{ "MainMenu_Save", "Save" }, { "MainMenu_Undo_Button", "Undo" },
-	{ "MainMenu_Redo_Button", "Redo" }, { "ContextMenu_connect_to", "Connect" },
-	{ "MainMenu_Rebuild_Button", "Build" }, { "MainMenu_Exit_Button", "Exit" }
-};
 const Caption faceActions[] = {
 	{ "ContextMenu_carve", "Move out" }, { "ContextMenu_extrude", "Move in" },
 	{ "ContextMenu_portalable", "Portalable" }
@@ -240,6 +235,7 @@ void CPuzzleMaker::LoadAssets()
 		return;
 	}
 	viewport.Init(fs,materialSystem,surface);
+	LoadChrome();
 	for ( const auto &entry : catalog )
 	{
 		const auto &subtypes = entry.second.subtypes;
@@ -273,26 +269,10 @@ void CPuzzleMaker::UnloadAssets()
 	for ( const Tile &t : palette )
 		if ( t.texture >= 0 ) surface->DestroyTextureID(t.texture);
 	palette.clear();
+	UnloadChrome();
 	viewport.Shutdown();
 	assets = false;
 	ClearSelection();
-}
-
-int CPuzzleMaker::TileSize() const
-{
-	int w,h;
-	surface->GetScreenSize(w,h);
-	return MAX(16,MIN(72,MIN((h-84)/8,w/19)));
-}
-
-int CPuzzleMaker::TileAt( int x, int y ) const
-{
-	int size = TileSize();
-	if ( x >= 8 && y >= 46 )
-		for ( size_t i = 0; i < palette.size(); ++i )
-			if ( palette[i].position == Cell((x-8)/size,(y-46)/size,0) )
-				return int(i);
-	return -1;
 }
 
 void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
@@ -332,28 +312,6 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 	};
 	const int optionWidth = OptionWidth(w);
 	const Color ink(22,33,42,235), blue(49,163,221,255), orange(255,154,54,255);
-	int size = TileSize();
-	rect(0,0,w,36,ink);
-	for ( int i = 0; i < 6; ++i )
-	{
-		if ( (mouseX >= 0 && mouseY >= 0 && mouseY < 36 && mouseX*6/w == i) || (i == 3 && connectFrom >= 0) )
-			rect(i*w/6,0,w/6,36,blue);
-		label(i*w/6+8,9,w/6-14,CaptionText(localize,actions[i]));
-	}
-	int hover = TileAt(mouseX,mouseY);
-	rect(6,44,size*4+4,size*8+4,ink);
-	for ( size_t i = 0; i < palette.size(); ++i )
-	{
-		auto &t = palette[i];
-		int x = 8+t.position.x*size, y = 46+t.position.y*size;
-		rect(x,y,size-1,size-1,tile == int(i) ? orange : hover == int(i) ? blue : Color(209,222,228,255));
-		if ( t.texture >= 0 )
-		{
-			surface->DrawSetColor(255,255,255,255);
-			surface->DrawSetTexture(t.texture);
-			surface->DrawTexturedRect(ox+x+2,oy+y+2,ox+x+size-3,oy+y+size-3);
-		}
-	}
 	if ( selected >= 0 )
 	{
 		const Item &item = chamber.items[selected];
@@ -389,7 +347,7 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 			y += optionHeight;
 		}
 	}
-	rect(0,h-30,w,30,ink);
+
 	ConVar *bar = cvars ? cvars->FindVar("puzzlemaker_enable_budget_bar") : nullptr;
 	ConVar *numbers = cvars ? cvars->FindVar("puzzlemaker_show_budget_numbers") : nullptr;
 	const bool showBar = bar && bar->GetBool(), showNumbers = numbers && numbers->GetBool();
@@ -416,7 +374,7 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 			label(10+(i%3)*w/3,top+2+(i/3)*row,w/3-14,Translate(localize,"",text));
 		}
 	}
-	std::wstring hint = CaptionText(localize,{"Hint_Edit_26","Right drag to orbit"});
+	std::wstring hint;
 	if ( selected >= 0 )
 	{
 		const Item &item = chamber.items[selected];
@@ -428,20 +386,20 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 	}
 	if ( !selection.empty() )
 		hint = std::to_wstring(selection.size())+L"   |   "+CaptionText(localize,{"Hint_Edit_17","Double-click for a connected surface"});
-	if ( hover >= 0 || tile >= 0 )
-	{
-		const Tile &t = palette[hover >= 0 ? hover : tile];
-		hint = Translate(localize,"#"+catalog.at(t.type).subtypes[t.subtype].tooltip,t.type);
-	}
 	if ( connectFrom >= 0 )
-		hint = CaptionText(localize,actions[3])+L"   |   Shift   "+CaptionText(localize,{"ContextMenu_polarity","Polarity"});
-	if ( Plat_FloatTime() < statusUntil ) hint = Translate(localize,"",status);
+		hint = CaptionText(localize,{"ContextMenu_connect_to","Connect"})+L"   |   Shift   "+CaptionText(localize,{"ContextMenu_polarity","Polarity"});
+	if ( Plat_FloatTime() < statusUntil && status != "Editor visible" ) hint = Translate(localize,"",status);
 	if ( IsCompiling() )
 	{
 		const char *stage = step == PUZZLE_COMPILE_VBSP ? "VBSP" : step == PUZZLE_COMPILE_VVIS ? "VVIS" : "VRAD";
 		hint = Translate(localize,"",stage)+L"  "+std::to_wstring(int(progress*100))+L"%    Esc";
 	}
-	label(10,h-24,w-20,hint);
+	if ( !hint.empty() )
+	{
+		rect(0,h-30,w,30,ink);
+		label(10,h-24,w-20,hint);
+	}
+	DrawChrome(ox,oy);
 }
 
 void CPuzzleMaker::ClearSelection()
@@ -599,6 +557,7 @@ void CPuzzleMaker::OnCursorMoved( int x, int y )
 	}
 	mouseX = x;
 	mouseY = y;
+	HoverChrome(x,y);
 	if ( selecting )
 	{
 		Cell end;
@@ -629,13 +588,7 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	if ( code != MOUSE_LEFT ) return;
 	pressX = mouseX;
 	pressY = mouseY;
-	if ( mouseY >= 0 && mouseY < 36 )
-	{
-		int w,h;
-		surface->GetScreenSize(w,h);
-		if ( mouseX >= 0 && mouseX < w ) Action(mouseX*6/w);
-		return;
-	}
+	if ( ClickChrome() ) return;
 	if ( ClickOption() ) return;
 	int slot = TileAt(mouseX,mouseY);
 	if ( slot >= 0 ) { ClearSelection(); tile = slot; dragging = true; return; }
@@ -688,13 +641,14 @@ void CPuzzleMaker::OnMouseReleased( ButtonCode_t code )
 	{
 		if ( tile >= 0 || copying || abs(mouseX-pressX)+abs(mouseY-pressY) > 4 ) Submit(mouseX,mouseY);
 		dragging = false;
+		HoverChrome(mouseX,mouseY);
 	}
 	if ( code == MOUSE_RIGHT || code == MOUSE_MIDDLE ) rotating = false;
 }
 
 void CPuzzleMaker::OnMouseDoublePressed( ButtonCode_t code )
 {
-	if ( mouseY < 36 || TileAt(mouseX,mouseY) >= 0 ) return;
+	if ( menu >= 0 || mouseY < 36 || TileAt(mouseX,mouseY) >= 0 ) return;
 	OnMousePressed(code);
 	if ( code == MOUSE_LEFT && selecting )
 	{
@@ -730,11 +684,13 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	if ( code == KEY_ESCAPE || code == STEAMCONTROLLER_B || code == KEY_XBUTTON_B )
 	{
 		if ( IsCompiling() ) CancelCompile();
+		else if ( menu >= 0 ) menu = -1;
 		else if ( selected >= 0 || tile >= 0 || face >= 0 ) ClearSelection();
 		else Command("gameui_activate");
 		return;
 	}
 	if ( IsCompiling() ) return;
+	menu = -1;
 	bool ctrl = input->IsKeyDown(KEY_LCONTROL) || input->IsKeyDown(KEY_RCONTROL);
 	// Both ELF 0x104210 and Mach-O 0xfd790 use the Control mask for Meta.
 	ctrl |= input->IsKeyDown(KEY_LWIN) || input->IsKeyDown(KEY_RWIN);
@@ -745,23 +701,8 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	else if ( code == KEY_S && ctrl ) Action(0);
 	else if ( code == KEY_Z && ctrl ) Action(shift ? 2 : 1);
 	else if ( code == KEY_Y && ctrl ) Action(2);
-	else if ( code == KEY_N && ctrl )
-	{
-#ifdef NO_STEAM
-		if ( !dirty ) NewPuzzle(false);
-		else Message("Save the current chamber before starting another");
-#else
-		Command("puzzlemaker_new_chamber");
-#endif
-	}
-	else if ( code == KEY_O && ctrl )
-	{
-#ifdef NO_STEAM
-		Message("Open a local chamber with puzzlemaker_load_dev in the console");
-#else
-		Command("puzzlemaker_open_chamber");
-#endif
-	}
+	else if ( code == KEY_N && ctrl ) NewChamberAction();
+	else if ( code == KEY_O && ctrl ) OpenChamberAction();
 	else if ( (code == KEY_C || (code == KEY_D && ctrl)) && selected >= 0 )
 	{
 		copying = catalog.at(chamber.items[selected].type).copyable;

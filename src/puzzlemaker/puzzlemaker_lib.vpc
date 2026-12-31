@@ -33,5 +33,6 @@ $Project "puzzlemaker_lib"
 		$File "puzzlemaker_internal.cpp"
 		$File "compiler.cpp"
 		$File "editoruimanager.cpp"
+		$File "editorchrome.cpp"
 	}
 }

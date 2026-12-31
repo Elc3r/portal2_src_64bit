@@ -103,12 +103,13 @@ void CPuzzleMaker::Show( bool show )
 			frame->SetVisible(true);
 			frame->RequestFocus();
 		}
-		if ( !visible ) RestartSounds();
+		if ( !visible ) { RestartSounds(); chromeUntil = Plat_FloatTime()+2; }
 	}
 	else
 	{
 		StopSounds();
 		Play("P2Editor.OnEditorExit");
+		CloseChrome();
 		rotating = dragging = false;
 	}
 	visible = show;

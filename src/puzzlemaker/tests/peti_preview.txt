@@ -3,7 +3,8 @@ developer 0
 gameui_hide
 puzzlemaker_show 1
 Test_Wait 1
-Test_PuzzleMakerDrag 22 60 370 303
+Test_PuzzleMakerWheel 4 240 0
+Test_PuzzleMakerDrag 31 113 370 303
 Test_RunFrame
 Test_PuzzleMakerDrag 618 56 618 56
 Test_RunFrame
