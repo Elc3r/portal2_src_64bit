@@ -150,7 +150,24 @@ if args.keys:
         check(data.count('"CONNECTION_STANDARD"') == expected, f"Wrong exit wiring after {action}")
     check(f"Loaded ../sdk_content/puzzles/{prefix}_after_tab.p2c" in console and "Unsaved chamber" not in console,
           "Could not reload after returning to the editor")
-    print("F11 cancellation, digit keys, Tab, unsaved edits and undo passed")
+    for action, wired in (("removed", 0), ("undo_all", 1), ("redo_all", 0), ("cancel_all", 1)):
+        data = (run / f"{prefix}_{action}.p2c").read_text()
+        for item in ("ENTRY_DOOR", "EXIT_DOOR", "COOP_ENTRY_DOOR", "COOP_EXIT_DOOR", "OBSERVATION_ROOM"):
+            check(data.count(f'"ITEM_{item}"') == 1, f"Lost or duplicated {item} after {action}")
+        check(data.count('"CONNECTION_BARRIER_ANCHOR_TO_EXTENT"') == 2, f"Lost door links after {action}")
+        check(data.count('"ITEM_BUTTON_PEDESTAL"') == wired and data.count('"CONNECTION_STANDARD"') == wired,
+              f"Wrong button or wiring after {action}")
+    # SavePuzzle_Dev updates the modification time on every snapshot.
+    def snapshot(action):
+        lines = (run / f"{prefix}_{action}.p2c").read_bytes().splitlines()
+        return [line for line in lines if not line.lstrip().startswith(b'"Timestamp_Modified"')]
+
+    check(snapshot("after_tab") == snapshot("undo_all") == snapshot("cancel_all"), "Undo or Esc changed the chamber")
+    check(snapshot("removed") == snapshot("redo_all"), "Redo changed the deletion result")
+    for state in ("edit", "all", "help_menu"):
+        check((run / f"{prefix}_{state}.jpg").read_bytes().startswith(b"\xff\xd8"), f"Missing {state} screenshot")
+    check("[PuzzleMaker] Steam Overlay is unavailable" in console, "Help did not report missing overlay")
+    print("F11, digits, Tab, Edit selection, volume deletion, undo, redo and Help passed")
     sys.exit(0)
 if preview:
     name = prefix + "_preview"

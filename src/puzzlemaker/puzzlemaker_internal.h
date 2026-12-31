@@ -123,6 +123,7 @@ private:
 	void LoadAssets();
 	void UnloadAssets();
 	void ClearSelection();
+	void SelectAll();
 	void MoveCursor( ButtonCode_t code, bool shift, bool alt );
 	void Changed();
 	bool ClickOption();

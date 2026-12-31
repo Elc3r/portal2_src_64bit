@@ -16,6 +16,10 @@ struct Cell
 	Cell( int32_t x = 0, int32_t y = 0, int32_t z = 0 ) : x(x), y(y), z(z) {}
 	bool operator==( Cell b ) const { return x == b.x && y == b.y && z == b.z; }
 	Cell operator+( Cell b ) const { return Cell( x+b.x, y+b.y, z+b.z ); }
+	bool Inside( Cell lo, Cell hi ) const
+	{
+		return x >= lo.x && x <= hi.x && y >= lo.y && y <= hi.y && z >= lo.z && z <= hi.z;
+	}
 	int32_t Axis( int axis ) const { return axis == 0 ? x : axis == 1 ? y : z; }
 };
 
@@ -128,6 +132,7 @@ struct Definition
 	std::vector<SubType> subtypes;
 	std::vector<Instance> instances;
 	std::vector<OccupiedVoxel> occupied;
+	std::vector<Cell> anchors;
 	std::vector<Cell> embedded;
 	std::vector<EmbedFace> faces;
 	std::vector<Overlay> overlays;
@@ -147,6 +152,7 @@ struct Item
 	bool deletable = true;
 	Fields properties;
 	bool Active() const;
+	bool AnchorIn( const Definition &def, Cell lo, Cell hi ) const;
 	const SubType *Variant( const Definition &def ) const;
 };
 bool RotateOnSurface( Item &item );
@@ -193,6 +199,7 @@ struct Chamber
 	bool Place( const Catalog &catalog, Item item, int moving = -1 );
 	bool Copy( const Catalog &catalog, int index, Cell destination, const Cell *angles = nullptr );
 	bool Remove( int index );
+	bool DeleteVolume( const Catalog &catalog, Cell lo, Cell hi );
 	bool Connect( const Catalog &catalog, int sender, int receiver, const std::string &type );
 	bool Disconnect( int sender, int receiver, const std::string &type );
 	bool SetProperty( const Catalog &catalog, int index, const std::string &key, const std::string &value );

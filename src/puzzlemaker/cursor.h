@@ -90,14 +90,14 @@ inline Cell NudgeOutDelta( float yaw, float pitch )
 struct SelectionCursor
 {
 	Cell start, current;
-	int face = -1;
+	int startFace = -1, face = -1;
 
 	bool Valid() const { return face >= 0 && face < 6; }
 
 	void Clear()
 	{
 		start = current = Cell();
-		face = -1;
+		startFace = face = -1;
 	}
 
 	void Set( Cell from, Cell to, int side )
@@ -105,7 +105,15 @@ struct SelectionCursor
 		if ( side < 0 || side >= 6 ) { Clear(); return; }
 		start = from;
 		current = to;
-		face = side;
+		startFace = face = side;
+	}
+
+	// SetSelectionAllVolume (ELF 0x6a0f0) uses opposite faces even for a single cell.
+	void SelectAll( Cell size )
+	{
+		if ( size.x <= 0 || size.y <= 0 || size.z <= 0 ) { Clear(); return; }
+		Set(Cell(),size + Cell(-1,-1,-1),3);
+		startFace = 0;
 	}
 
 	void Shift( Cell delta )
@@ -119,7 +127,29 @@ struct SelectionCursor
 	// is a surface selection iff start and current lie on the same face plane.
 	bool IsSurfaceSelection() const
 	{
-		return Valid() && start.Axis( face % 3 ) == current.Axis( face % 3 );
+		return Valid() && startFace == face && start.Axis( face % 3 ) == current.Axis( face % 3 );
+	}
+
+	// Include cells between the two face planes. A face pointing into the
+	// interval excludes its own cell (CCarat::RecomputeCaratBounds, 0xe0a0).
+	bool Bounds( Cell &lo, Cell &hi ) const
+	{
+		if ( !Valid() ) return false;
+		lo = { std::min(start.x,current.x), std::min(start.y,current.y), std::min(start.z,current.z) };
+		hi = { std::max(start.x,current.x), std::max(start.y,current.y), std::max(start.z,current.z) };
+		auto trim = [&]( Cell p, Cell other, int side ) {
+			const int axis = side % 3;
+			if ( side >= 3 && p.Axis(axis) < other.Axis(axis) ) lo = lo + Grid::Normal(side);
+			if ( side < 3 && p.Axis(axis) > other.Axis(axis) ) hi = hi + Grid::Normal(side);
+		};
+		trim(start,current,startFace);
+		trim(current,start,face);
+		return lo.Inside(Cell(),hi);
+	}
+
+	bool VolumeBounds( Cell &lo, Cell &hi ) const
+	{
+		return !IsSurfaceSelection() && Bounds(lo,hi);
 	}
 
 	static bool InBounds( Cell p, Cell size )
@@ -153,7 +183,11 @@ struct SelectionCursor
 		nextStart = Clamp( nextStart, size );
 		if ( shift ) current = nextCurrent;
 		else if ( alt ) start = nextStart;
-		else start = current = nextCurrent;
+		else
+		{
+			start = current = nextCurrent;
+			startFace = face;
+		}
 		return true;
 	}
 
@@ -166,6 +200,7 @@ struct SelectionCursor
 	// Only surface selections can be edited with the wall tools.
 	std::vector<Cell> SurfaceCells( const Grid &grid ) const
 	{
+		if ( !IsSurfaceSelection() ) return {};
 		return grid.SelectFaces( start, current, face, false );
 	}
 };

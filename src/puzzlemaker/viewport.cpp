@@ -699,15 +699,10 @@ struct Viewport::Scene
 
 	void BuildCursor()
 	{
-		if ( !cursor.Valid() || plane >= 0 ) return;
-		const Cell cursorStart = cursor.start, cursorCurrent = cursor.current;
+		Cell a, b;
+		if ( plane >= 0 || !cursor.Bounds(a,b) ) return;
 		Triangles &lines = batches[Material("")];
-		const Vector lo( float(MIN(cursorStart.x,cursorCurrent.x)),
-		                 float(MIN(cursorStart.y,cursorCurrent.y)),
-		                 float(MIN(cursorStart.z,cursorCurrent.z)) );
-		const Vector hi( float(MAX(cursorStart.x,cursorCurrent.x)+1),
-		                 float(MAX(cursorStart.y,cursorCurrent.y)+1),
-		                 float(MAX(cursorStart.z,cursorCurrent.z)+1) );
+		const Vector lo = Point(a), hi = Point(b + Cell(1,1,1));
 		const Vector corners[8] = {
 			{lo.x,lo.y,lo.z}, {hi.x,lo.y,lo.z}, {lo.x,hi.y,lo.z}, {hi.x,hi.y,lo.z},
 			{lo.x,lo.y,hi.z}, {hi.x,lo.y,hi.z}, {lo.x,hi.y,hi.z}, {hi.x,hi.y,hi.z}
@@ -896,12 +891,15 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	scene->BuildFootprint(chamber.grid);
 	scene->BuildWalls(chamber.grid);
 	scene->BuildCursor();
+	Cell lo, hi;
+	const bool volume = scene->cursor.VolumeBounds(lo,hi);
 	for ( size_t i = 0; i < chamber.items.size(); ++i )
 	{
 		const Item &item = chamber.items[i];
 		auto found = catalog.find(item.type);
-		if ( found != catalog.end() )
-			scene->BuildItem(chamber,found->second,int(i),int(i)==selected);
+		if ( found == catalog.end() ) continue;
+		const bool highlight = int(i) == selected || (volume && item.AnchorIn(found->second,lo,hi));
+		scene->BuildItem(chamber,found->second,int(i),highlight);
 	}
 	scene->BuildLinks(chamber,selected);
 

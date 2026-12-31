@@ -60,6 +60,48 @@ puzzlemaker_save_dev peti_reconstruct_after_undo
 Test_RunFrame
 puzzlemaker_load_dev peti_reconstruct_after_tab
 Test_RunFrame
+Test_PuzzleMakerDrag 80 10 80 10
+Test_RunFrame
+jpeg peti_reconstruct_edit
+Test_RunFrame
+Test_PuzzleMakerDrag 137 93 137 93
+Test_RunFrame
+jpeg peti_reconstruct_all
+Test_RunFrame
+Test_PuzzleMakerKey del
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_removed
+Test_RunFrame
+Test_PuzzleMakerDrag 80 10 80 10
+Test_RunFrame
+Test_PuzzleMakerDrag 137 49 137 49
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_undo_all
+Test_RunFrame
+Test_PuzzleMakerDrag 80 10 80 10
+Test_RunFrame
+Test_PuzzleMakerDrag 137 68 137 68
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_redo_all
+Test_RunFrame
+Test_PuzzleMakerDrag 157 10 157 10
+Test_RunFrame
+jpeg peti_reconstruct_help_menu
+Test_RunFrame
+Test_PuzzleMakerDrag 190 49 190 49
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_undo_all
+Test_RunFrame
+Test_PuzzleMakerDrag 80 10 80 10
+Test_RunFrame
+Test_PuzzleMakerDrag 137 93 137 93
+Test_RunFrame
+Test_PuzzleMakerKey escape
+Test_RunFrame
+Test_PuzzleMakerKey backspace
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_cancel_all
+Test_RunFrame
 puzzlemaker_show 0
 Test_Wait 0.4
 quit

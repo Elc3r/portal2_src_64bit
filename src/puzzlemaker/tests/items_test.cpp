@@ -46,6 +46,24 @@ int main( int argc, char **argv )
 	CHECK( catalog.at("ITEM_CUBE").subtypes.size() == 5 );
 	CHECK( !catalog.at("ITEM_OBSERVATION_ROOM").copyable );
 
+	// Collision voxels need not be anchors. Rotate the two mounting
+	// points into world space before testing the inclusive bounds.
+	{
+		KeyValues::AutoDelete data("ItemData");
+		const char fixture[] = R"kv("ItemData" { "Item" { "Type" "TEST" "Exporting" { "OccupiedVoxels" {
+			"Voxel" { "Pos" "0 0 0" "Anchor" "0" }
+			"Voxel" { "Pos" "1 0 0" }
+			"Voxel" { "Pos" "0 1 0" "Anchor" "1" }
+		} } } })kv";
+		Catalog parsed;
+		CHECK( data->LoadFromBuffer("anchors",fixture) && ParseCatalog(*data,parsed) );
+		const Definition &def = parsed.at("TEST");
+		CHECK( def.occupied.size() == 3 && def.anchors.size() == 2 );
+		const Item rotated = Make("TEST",{3,2,0},{0,90,0});
+		CHECK( !rotated.AnchorIn(def,{3,2,0},{3,2,0}) );
+		CHECK( rotated.AnchorIn(def,{3,3,0},{3,3,0}) && rotated.AnchorIn(def,{2,2,0},{2,2,0}) );
+	}
+
 	Chamber stock;
 	stock.Initialize();
 	for ( int x = 0; x < 8; ++x )
@@ -132,6 +150,60 @@ int main( int argc, char **argv )
 	CHECK( !multi.EditPortalability({{3,2,0}},2,Chamber::PortalEdit::Invert) );
 	CHECK( multi.EditPortalability({{3,2,0},{4,2,0}},2,Chamber::PortalEdit::Invert) );
 	CHECK( multi.grid.Portal({3,2,0},2) && !multi.grid.Portal({4,2,0},2) );
+
+	{
+		Chamber vol;
+		vol.Initialize();
+		const Cell maxCell = vol.grid.Size() + Cell(-1,-1,-1);
+		CHECK( !vol.DeleteVolume(catalog,Cell(0,0,0),maxCell) );
+		CHECK( !vol.DeleteVolume(catalog,{3,2,0},{2,2,0}) );
+		CHECK( !vol.DeleteVolume(catalog,{2,3,0},{2,2,0}) );
+		CHECK( !vol.DeleteVolume(catalog,{2,2,2},{2,2,1}) );
+		CHECK( !vol.DeleteVolume(catalog,{-1,0,0},{1,1,1}) );
+		CHECK( !vol.DeleteVolume(catalog,{0,0,0},{8,5,3}) );
+
+		vol.grid.Portal({4,3,0},2) = false;
+		vol.grid.At({6,1,0}).solid = true;
+		CHECK( vol.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{2,3,0})) );
+		CHECK( vol.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{6,3,0})) );
+		CHECK( vol.Connect(catalog,3,1,"CONNECTION_STANDARD") );
+		CHECK( vol.Connect(catalog,4,1,"CONNECTION_STANDARD") );
+		CHECK( vol.Place(catalog,Make("ITEM_CUBE",{4,2,0})) );
+		CHECK( vol.Place(catalog,Make("ITEM_BARRIER_HAZARD",{5,2,0})) );
+		CHECK( vol.Valid(catalog) && vol.items.size() == 10 && !ExitOpen(vol.items[1]) );
+		CHECK( vol.items[1].properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "2" );
+
+		History volHistory;
+		volHistory.Record(vol);
+		CHECK( vol.DeleteVolume(catalog,{2,1,0},{4,3,0}) && vol.Valid(catalog) );
+		CHECK( vol.items.size() == 7 );
+		CHECK( vol.items[0].type == "ITEM_ENTRY_DOOR" && vol.items[1].type == "ITEM_EXIT_DOOR" &&
+		       vol.items[2].type == "ITEM_OBSERVATION_ROOM" );
+		CHECK( vol.items[3].type == "ITEM_BUTTON_PEDESTAL" && vol.items[3].pos == Cell(6,3,0) );
+		CHECK( vol.items[4].type == "ITEM_BARRIER_HAZARD" && vol.items[4].pos == Cell(5,2,0) );
+		CHECK( vol.items[1].properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "1" && !ExitOpen(vol.items[1]) );
+		CHECK( !vol.grid.Portal({4,3,0},2) && vol.grid.Solid({6,1,0}) );
+
+		CHECK( volHistory.Undo(vol) && vol.Valid(catalog) && vol.items.size() == 10 );
+		CHECK( vol.items[1].properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "2" );
+		CHECK( volHistory.Redo(vol) && vol.Valid(catalog) && vol.items.size() == 7 );
+		CHECK( vol.items[1].properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "1" );
+
+		CHECK( vol.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{6,1,1})) );
+		CHECK( !vol.DeleteVolume(catalog,{6,1,0},{6,1,0}) && vol.grid.Solid({6,1,0}) && vol.Valid(catalog) );
+
+		volHistory.Record(vol);
+		CHECK( vol.DeleteVolume(catalog,{0,0,0},maxCell) && vol.Valid(catalog) );
+		CHECK( vol.items.size() == 3 && vol.connections.empty() );
+		CHECK( vol.items[0].type == "ITEM_ENTRY_DOOR" && vol.items[1].type == "ITEM_EXIT_DOOR" &&
+		       vol.items[2].type == "ITEM_OBSERVATION_ROOM" );
+		CHECK( vol.items[1].properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "0" && ExitOpen(vol.items[1]) );
+		CHECK( !vol.grid.Solid({6,1,0}) && !vol.grid.Portal({4,3,0},2) );
+		CHECK( !vol.DeleteVolume(catalog,{0,0,0},maxCell) );
+
+		CHECK( volHistory.Undo(vol) && vol.Valid(catalog) && vol.grid.Solid({6,1,0}) && vol.items.size() == 8 );
+		CHECK( volHistory.Redo(vol) && vol.Valid(catalog) && !vol.grid.Solid({6,1,0}) && vol.items.size() == 3 );
+	}
 
 	Chamber c;
 	c.Initialize();

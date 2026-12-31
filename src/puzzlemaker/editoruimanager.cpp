@@ -410,6 +410,15 @@ void CPuzzleMaker::ClearSelection()
 	selecting = dragging = rotating = copying = false;
 }
 
+void CPuzzleMaker::SelectAll()
+{
+	ClearSelection();
+	cursor.SelectAll(chamber.grid.Size());
+	selectionStart = cursor.start;
+	face = cursor.face;
+	statusUntil = 0;
+}
+
 void CPuzzleMaker::MoveCursor( ButtonCode_t code, bool shift, bool alt )
 {
 	if ( !cursor.Valid() ) return;
@@ -697,7 +706,8 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	// Default binding constructors at ELF 0x44370 and Mach-O 0xe81d0.
 	bool shift = input->IsKeyDown(KEY_LSHIFT) || input->IsKeyDown(KEY_RSHIFT);
 	bool alt = input->IsKeyDown(KEY_LALT) || input->IsKeyDown(KEY_RALT);
-	if ( code == KEY_S && ctrl && shift ) SavePuzzle(true);
+	if ( code == KEY_A && ctrl ) SelectAll();
+	else if ( code == KEY_S && ctrl && shift ) SavePuzzle(true);
 	else if ( code == KEY_S && ctrl ) Action(0);
 	else if ( code == KEY_Z && ctrl ) Action(shift ? 2 : 1);
 	else if ( code == KEY_Y && ctrl ) Action(2);
@@ -720,10 +730,12 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 		if ( CanQuitGame() || Plat_FloatTime() < confirmQuitUntil ) QuitGame();
 		else RequestQuitGame(PUZZLEMAKER_QUIT_APPLICATION);
 	}
-	else if ( (code == KEY_DELETE || code == KEY_BACKSPACE) && selected >= 0 )
+	else if ( code == KEY_DELETE || code == KEY_BACKSPACE )
 	{
+		Cell lo, hi;
+		if ( selected < 0 && !cursor.VolumeBounds(lo,hi) ) return;
 		Chamber next = chamber;
-		if ( next.Remove(selected) )
+		if ( selected >= 0 ? next.Remove(selected) : next.DeleteVolume(catalog,lo,hi) )
 		{
 			history.Record(chamber);
 			chamber = std::move(next);

@@ -195,6 +195,8 @@ bool ReadOccupied( KeyValues *kv, Definition &def )
 				}
 			}
 		}
+		// LoadItemData (ELF 0x97ebc, Mach-O 0x4df27 and 0x4e19c).
+		if ( block->GetInt("Anchor",1) ) def.anchors.push_back(voxel.pos);
 		def.occupied.push_back( std::move(voxel) );
 	}
 	return true;

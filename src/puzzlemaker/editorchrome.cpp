@@ -13,7 +13,7 @@ namespace
 enum CommandID
 {
 	New, Open, SaveFile, SaveAs, Coop, View, Build, Publish, Exit,
-	Undo, Redo, ConnectItems, Copy, DeleteItem, CameraHelp, SelectionHelp
+	Undo, Redo, SelectAllItems, HelpHome, HelpHints, HelpKeys, HelpWiki
 };
 struct Entry
 {
@@ -37,14 +37,14 @@ const Entry fileItems[] = {
 };
 const Entry editItems[] = {
 	{ Undo, "MainMenu_Undo_Button", "Undo", L"Ctrl+Z" },
-	{ Redo, "MainMenu_Redo_Button", "Redo", L"Ctrl+Y" },
-	{ ConnectItems, "ContextMenu_connect_to", "Connect to...", L"K", true },
-	{ Copy, "ContextMenu_copy", "Copy", L"C" },
-	{ DeleteItem, "ContextMenu_delete_item", "Delete item", L"Del" }
+	{ Redo, "MainMenu_Redo_Button", "Redo", L"Ctrl+Shift+Z" },
+	{ SelectAllItems, "ContextMenu_select_all", "Select all", L"Ctrl+A", true }
 };
 const Entry helpItems[] = {
-	{ CameraHelp, "Hint_Edit_26", "Right-drag to rotate the camera" },
-	{ SelectionHelp, "Hint_Edit_17", "Double-click for a connected surface" }
+	{ HelpHome, "HelpMenu_Home", "Home" },
+	{ HelpHints, "HelpMenu_Hints", "Hints", L"", true },
+	{ HelpKeys, "HelpMenu_Keys", "Keys" },
+	{ HelpWiki, "HelpMenu_Wiki", "Wiki" }
 };
 struct Menu
 {
@@ -273,20 +273,20 @@ bool CPuzzleMaker::ClickChrome()
 	case Exit: Action(5); break;
 	case Undo: Action(1); break;
 	case Redo: Action(2); break;
-	case ConnectItems: Action(3); break;
-	case Copy: OnKeyCodeTyped(KEY_C); break;
-	case DeleteItem: OnKeyCodeTyped(KEY_DELETE); break;
-	case CameraHelp:
-	case SelectionHelp:
-	{
-		const Entry &hint = helpItems[action == CameraHelp ? 0 : 1];
-		std::string key = std::string("#PORTAL2_PuzzleEditor_")+hint.token;
-		const wchar_t *localized = localize ? localize->Find(key.c_str()) : nullptr;
-		char text[1024];
-		if ( localized ) V_UnicodeToUTF8(localized,text,sizeof(text));
-		Message(localized ? text : hint.english);
+	case SelectAllItems: SelectAll(); break;
+#ifdef NO_STEAM
+	case HelpHome:
+	case HelpHints:
+	case HelpKeys:
+	case HelpWiki:
+		Message("Steam Overlay is unavailable in this build");
 		break;
-	}
+#else
+	case HelpHome: Command("puzzlemaker_show_overlay_web_page home"); break;
+	case HelpHints: Command("puzzlemaker_show_overlay_web_page hints"); break;
+	case HelpKeys: Command("puzzlemaker_show_overlay_web_page keys"); break;
+	case HelpWiki: Command("puzzlemaker_show_overlay_web_page wiki"); break;
+#endif
 	}
 	return true;
 }
@@ -445,6 +445,8 @@ void CPuzzleMaker::DrawChrome( int ox, int oy )
 		const int top = l.RowY(menu,i), mid = top+l.row/2;
 		if ( e.separator ) rect(left+gutter,top-l.row/6,mw-gutter-4,1,gray);
 		if ( i == hover ) rect(left+1,top,mw-2,l.row,focus);
+		if ( e.id == Undo || e.id == Redo )
+			icon(uiTextures[e.id == Undo ? 2 : 3],left+(gutter-l.row)/2,top,l.row,l.row,white);
 		if ( e.id == Coop )
 		{
 			int side = l.row/2;

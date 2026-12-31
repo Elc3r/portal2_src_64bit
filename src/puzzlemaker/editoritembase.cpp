@@ -364,6 +364,59 @@ bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
 	if ( item.type == "ITEM_RAIL_PLATFORM" ) return Rail().Write(chamber,parent);
 	return true;
 }
+
+void RemoveItems( Chamber &chamber, std::set<int> removed )
+{
+	bool expanded = true;
+	while ( expanded )
+	{
+		expanded = false;
+		for ( const Connection &link : chamber.connections )
+		{
+			if ( removed.count(link.sender) && (IsPartner(link) || link.type == Extent) &&
+			     InRange(chamber,link.receiver) )
+				expanded |= removed.insert(link.receiver).second;
+			if ( removed.count(link.receiver) && IsPartner(link) &&
+			     InRange(chamber,link.sender) && chamber.items[link.sender].deletable )
+				expanded |= removed.insert(link.sender).second;
+		}
+	}
+	std::vector<int32_t> remap(chamber.items.size(),-1);
+	int32_t next = 0;
+	for ( size_t i = 0; i < chamber.items.size(); ++i )
+	{
+		if ( removed.count(int(i)) )
+			continue;
+		if ( size_t(next) != i )
+			chamber.items[next] = std::move(chamber.items[i]);
+		remap[i] = next++;
+	}
+	auto discard = [&](const Connection &link) {
+		return !InRange(chamber,link.sender) || !InRange(chamber,link.receiver) ||
+		       remap[link.sender] < 0 || remap[link.receiver] < 0;
+	};
+	chamber.connections.erase(
+		std::remove_if(chamber.connections.begin(),chamber.connections.end(),discard),
+		chamber.connections.end() );
+	for ( Connection &link : chamber.connections )
+	{
+		link.sender = remap[link.sender];
+		link.receiver = remap[link.receiver];
+	}
+	chamber.items.resize(next);
+	CountInputs(chamber);
+}
+}
+
+// IsBoundIntersectingWithAnchorPoint (Mach-O 0x2e270). Procedurally
+// generated tracks, panes and pistons use the base item as their anchor.
+bool Item::AnchorIn( const Definition &def, Cell lo, Cell hi ) const
+{
+	if ( def.occupied.empty() ) return pos.Inside(lo,hi);
+	const Basis basis(angles);
+	for ( Cell local : def.anchors )
+		if ( (pos + basis.Apply(local)).Inside(lo,hi) ) return true;
+	return false;
 }
 
 const SubType *Item::Variant( const Definition &def ) const
@@ -533,36 +586,43 @@ bool Chamber::Remove( int index )
 {
 	if ( !InRange(*this,index) || !items[index].deletable )
 		return false;
-	std::set<int> removed = { index };
-	for ( const Connection &link : connections )
+	RemoveItems(*this,{ index });
+	return true;
+}
+
+bool Chamber::DeleteVolume( const Catalog &catalog, Cell lo, Cell hi )
+{
+	if ( lo.x > hi.x || lo.y > hi.y || lo.z > hi.z || !grid.Contains(lo) || !grid.Contains(hi) )
+		return false;
+	Chamber next = *this;
+	std::set<int> removed;
+	for ( size_t i = 0; i < next.items.size(); ++i )
 	{
-		if ( link.sender == index && (IsPartner(link) || link.type == Extent) )
-			removed.insert(link.receiver);
-		if ( link.receiver == index && IsPartner(link) && InRange(*this,link.sender) && items[link.sender].deletable )
-			removed.insert(link.sender);
+		const Item &item = next.items[i];
+		auto def = catalog.find(item.type);
+		if ( def == catalog.end() )
+			return false;
+		if ( item.deletable && def->second.deletable && item.Active() &&
+		     !def->second.pseudoHandle && item.AnchorIn(def->second,lo,hi) )
+			removed.insert(int(i));
 	}
-	std::vector<int32_t> remap(items.size(),-1);
-	int32_t next = 0;
-	for ( size_t i = 0; i < items.size(); ++i )
-	{
-		if ( removed.count(int(i)) )
-			continue;
-		if ( size_t(next) != i )
-			items[next] = std::move(items[i]);
-		remap[i] = next++;
-	}
-	auto discard = [&](const Connection &link) {
-		return !InRange(*this,link.sender) || !InRange(*this,link.receiver) ||
-		       remap[link.sender] < 0 || remap[link.receiver] < 0;
-	};
-	connections.erase( std::remove_if(connections.begin(),connections.end(),discard), connections.end() );
-	for ( Connection &link : connections )
-	{
-		link.sender = remap[link.sender];
-		link.receiver = remap[link.receiver];
-	}
-	items.resize(next);
-	CountInputs(*this);
+	bool changed = !removed.empty();
+	if ( !removed.empty() )
+		RemoveItems(next,std::move(removed));
+	for ( int z = lo.z; z <= hi.z; ++z )
+		for ( int y = lo.y; y <= hi.y; ++y )
+			for ( int x = lo.x; x <= hi.x; ++x )
+			{
+				Voxel &voxel = next.grid.At(Cell(x,y,z));
+				if ( voxel.solid )
+				{
+					voxel.solid = false;
+					changed = true;
+				}
+			}
+	if ( !changed || !next.Valid(catalog) )
+		return false;
+	*this = std::move(next);
 	return true;
 }
 

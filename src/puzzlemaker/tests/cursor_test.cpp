@@ -187,6 +187,28 @@ int main()
 	cells = cursor.SurfaceCells( chamber.grid );
 	assert( cells.size() == 1 && cells[0] == Cell( 4, 4, 1 ) );
 
+	Cell lo, hi;
+	cursor.Set({4,4,0},{2,2,0},2);
+	assert( cursor.Bounds(lo,hi) && lo == Cell(2,2,0) && hi == Cell(4,4,0) );
+	assert( !cursor.VolumeBounds(lo,hi) );
+	cursor.SelectAll({});
+	assert( !cursor.Valid() && !cursor.VolumeBounds(lo,hi) );
+	cursor.SelectAll({1,1,1});
+	assert( cursor.VolumeBounds(lo,hi) && lo == Cell() && hi == Cell() );
+	assert( cursor.SurfaceCells(chamber.grid).empty() );
+	cursor.SelectAll(chamber.grid.Size());
+	assert( cursor.VolumeBounds(lo,hi) && lo == Cell() && hi == chamber.grid.Size()+Cell(-1,-1,-1) );
+	assert( cursor.Nudge({-1,0,0},chamber.grid.Size(),false,false) );
+	assert( cursor.IsSurfaceSelection() && !cursor.VolumeBounds(lo,hi) );
+
+	// Equal-facing ends bound a slab between two planes irrespective of drag direction.
+	cursor.Set({3,5,1},{2,4,0},4);
+	assert( cursor.VolumeBounds(lo,hi) && lo == Cell(2,5,0) && hi == Cell(3,5,1) );
+	cursor.Set({2,4,0},{3,5,1},4);
+	assert( cursor.VolumeBounds(lo,hi) && lo == Cell(2,5,0) && hi == Cell(3,5,1) );
+	cursor.Set({1,2,0},{3,2,2},2);
+	assert( cursor.VolumeBounds(lo,hi) && lo == Cell(1,2,0) && hi == Cell(3,2,1) );
+
 	std::puts( "3D cursor directions, camera azimuth mapping, modifiers, bounds and surface selection passed" );
 	return 0;
 }
