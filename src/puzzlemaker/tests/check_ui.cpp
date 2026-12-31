@@ -1,0 +1,85 @@
+// Read captured frames at the resolution selected by run_offscreen.py --ui.
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <algorithm>
+#include <vector>
+#include <jpeglib.h>
+
+struct Frame
+{
+	static const int width = 960, height = 540;
+	std::vector<unsigned char> data;
+
+	explicit Frame( const char *path ) : data(width*height)
+	{
+		FILE *file = std::fopen(path,"rb");
+		if ( !file ) std::exit(1);
+		jpeg_decompress_struct jpeg = {};
+		jpeg_error_mgr errors;
+		jpeg.err = jpeg_std_error(&errors);
+		jpeg_create_decompress(&jpeg);
+		jpeg_stdio_src(&jpeg,file);
+		jpeg_read_header(&jpeg,TRUE);
+		jpeg.out_color_space = JCS_GRAYSCALE;
+		jpeg_start_decompress(&jpeg);
+		if ( jpeg.output_width != width || jpeg.output_height != height )
+		{
+			std::fprintf(stderr,"Unexpected resolution in %s\n",path);
+			std::exit(1);
+		}
+		while ( jpeg.output_scanline < height )
+		{
+			JSAMPROW row = &data[jpeg.output_scanline*width];
+			jpeg_read_scanlines(&jpeg,&row,1);
+		}
+		jpeg_finish_decompress(&jpeg);
+		jpeg_destroy_decompress(&jpeg);
+		std::fclose(file);
+	}
+
+	int changes( const Frame &other, int x0, int y0, int x1, int y1 ) const
+	{
+		int changed = 0;
+		for ( int y = y0; y < y1; ++y )
+			for ( int x = x0; x < x1; ++x )
+				if ( std::abs(data[width*y+x]-other.data[width*y+x]) > 12 ) ++changed;
+		return changed;
+	}
+
+	bool bounds( int left, int top, int right, int bottom ) const
+	{
+		int x0 = width, x1 = 0, y0 = height, y1 = 0;
+		for ( int y = 90; y < 470; ++y )
+			for ( int x = 224; x < 760; ++x )
+				if ( data[width*y+x] < 160 )
+				{
+					x0 = std::min(x0,x);
+					x1 = std::max(x1,x);
+					y0 = std::min(y0,y);
+					y1 = std::max(y1,y);
+				}
+		std::printf("Chamber bounds (%d,%d) to (%d,%d)\n",x0,y0,x1,y1);
+		return std::abs(x0-left) < 8 && std::abs(y0-top) < 8 &&
+		       std::abs(x1-right) < 8 && std::abs(y1-bottom) < 8;
+	}
+};
+
+int main( int argc, char **argv )
+{
+	if ( argc != 6 ) return 1;
+	Frame idle(argv[1]), toolbar(argv[2]), palette(argv[3]), hover(argv[4]), file(argv[5]);
+	// Bounds measured in the supplied 1890 x 1063 client area, scaled to 960 x 540.
+	if ( !idle.bounds(284,133,689,432) || !hover.bounds(313,152,656,405) ) return 1;
+	int reveal = idle.changes(toolbar,0,0,960,25);
+	int drawer = toolbar.changes(palette,15,84,200,448);
+	// The title strip is above the drawer. Changes here cannot be caused
+	// by closing the drawer when the File menu opens.
+	int menu = hover.changes(file,5,25,220,66);
+	int caption = palette.changes(hover,16,446,193,456);
+	int motion = idle.changes(toolbar,240,90,760,470) + toolbar.changes(palette,240,90,760,470)
+	           + hover.changes(file,288,90,760,470);
+	std::printf("Changed pixels in toolbar %d, drawer %d, caption %d, menu %d, chamber %d\n",
+	            reveal,drawer,caption,menu,motion);
+	return reveal > 1000 && drawer > 9000 && caption > 30 && menu > 1000 && motion < 100 ? 0 : 1;
+}

@@ -75,7 +75,7 @@ struct Layout
 		bar = MAX(22,h/36);
 		button = MAX(28,h*45/1000);
 		row = MAX(19,h*27/1000);
-		menuWidth = MIN(w-4,MAX(282,h*346/1000));
+		menuWidth = MIN(w-4,MAX(236,h*346/1000));
 		title = MAX(15,h/50);
 		labels[0] = 3;
 		labels[1] = MAX(58,h*94/1000);
@@ -451,8 +451,20 @@ void CPuzzleMaker::DrawChrome( int ox, int oy )
 			border(left+(gutter-side)/2,mid-side/2,side,side,dark);
 			if ( chamber.Cooperative() ) rect(left+(gutter-side)/2+2,mid-side/2+2,side-4,side-4,dark);
 		}
-		const int shortcut = *e.key ? MAX(mw/4,82) : 0;
-		label(bodyFont,left+gutter+pad,mid,mw-gutter-shortcut-2*pad,caption(e.token,e.english),dark);
+		std::wstring name = caption(e.token,e.english);
+		const int available = mw-gutter-2*pad;
+		int shortcut = 0;
+		if ( *e.key )
+		{
+			// Keep shortcuts aligned, but use spare space next to a short
+			// key such as Tab before truncating a translated command.
+			int keyWidth, textWidth, height;
+			surface->GetTextSize(smallFont,e.key,keyWidth,height);
+			surface->GetTextSize(bodyFont,name.c_str(),textWidth,height);
+			const int column = MAX(mw/4,66);
+			shortcut = MAX(keyWidth+pad,MIN(column,available-textWidth));
+		}
+		label(bodyFont,left+gutter+pad,mid,available-shortcut,name,dark);
 		if ( shortcut ) label(smallFont,left+mw-shortcut,mid,shortcut-2,e.key,gray);
 	}
 }

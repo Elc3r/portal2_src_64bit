@@ -15,7 +15,7 @@ scenarios.add_argument("--preview", action="store_true", help="Compile and play 
 scenarios.add_argument("--keys", action="store_true", help="Check keyboard action cancellation, switching views and undo")
 scenarios.add_argument("--cursor", action="store_true", help="Move a wall selection with arrows and Page Up/Down")
 scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save through the My Chambers interface")
-scenarios.add_argument("--ui", action="store_true", help="Capture widescreen menus and test co-op, undo and redo")
+scenarios.add_argument("--ui", action="store_true", help="Check widescreen menus, co-op and history (requires libjpeg development files)")
 args = parser.parse_args()
 preview = args.preview
 tests = Path(__file__).resolve().parent
@@ -83,10 +83,14 @@ def check(condition, message):
 
 console = (run / "console.log").read_text(errors="replace")
 if args.ui:
-    for state in ("idle", "toolbar", "palette", "hover", "file"):
-        shot = run / f"{prefix}_{state}.jpg"
-        check(shot.is_file() and shot.read_bytes().startswith(b"\xff\xd8"), f"Missing {state} reference")
-        check(f"{shot.name}': " in console and f"({width}x{height})" in console, "Unexpected capture resolution")
+    shots = [run / f"{prefix}_{state}.jpg" for state in ("idle", "toolbar", "palette", "hover", "file")]
+    for shot in shots:
+        check(shot.is_file() and shot.read_bytes().startswith(b"\xff\xd8"), f"Missing capture {shot.name}")
+    # Link only this screenshot test against the host decoder. The editor uses the engine's image libraries.
+    checker = run / "check_ui"
+    subprocess.run([os.environ.get("CXX", "clang++"), "-std=c++11", tests / "check_ui.cpp",
+                    "-ljpeg", "-o", checker], check=True, env=dict(os.environ, TMPDIR=str(run)))
+    subprocess.run([checker, *shots], check=True)
     for action, mode in (("checked", 1), ("unchecked", 0), ("redone", 1)):
         data = (run / f"{prefix}_{action}.p2c").read_text()
         check(re.search(rf'"Coop"\s+"{mode}"', data), f"Incorrect co-op state after {action}")

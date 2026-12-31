@@ -217,7 +217,7 @@ struct Viewport::Scene
 	std::map<std::string,Mesh> meshes;
 	std::map<std::string,SurfaceMaterial> materialsByName;
 	std::map<IMaterial *,Triangles> batches;
-	Triangles glow, panes;
+	Triangles glow, panes, rim, guides, shadow;
 	std::vector<Hit> hits;
 	bool routesCached = false;
 	std::map<size_t,std::vector<IndicatorStrip>> routes;
@@ -280,6 +280,90 @@ struct Viewport::Scene
 		return mesh;
 	}
 
+	// Edges where two exposed faces meet. A pair of hidden faces leaves
+	// a dotted guide. A single hidden face exposes the wall thickness.
+	void BuildEdges( const Grid &grid, Cell cell, int face, Vector center, Vector normal, bool visible )
+	{
+		for ( int other = 0; other < 6; ++other )
+		{
+			if ( other%3 == face%3 || (!visible && other < face) || !grid.Exposed(cell,other) )
+				continue;
+			Vector outward = Point(Grid::Normal(other));
+			Vector edge = center + outward*0.5f;
+			if ( DotProduct(camera.eye-edge,outward) < 0 ) continue;
+			Vector along = CrossProduct(normal,outward);
+			if ( visible )
+			{
+				const float thickness = 0.18f;
+				Vector a = edge-along*0.5f, b = edge+along*0.5f;
+				// Join two visible walls at the outside corner of the cut.
+				const int axis = 3 - face%3 - other%3;
+				for ( int end : { axis, axis+3 } )
+				{
+					if ( !grid.Exposed(cell,end) ) continue;
+					Vector side = Point(Grid::Normal(end));
+					if ( DotProduct(camera.eye-edge,side) >= 0.5f ) continue;
+					Vector &endpoint = DotProduct(along,side) > 0 ? b : a;
+					endpoint += side*thickness;
+				}
+				Vector mid = (a+b)*0.5f, span = (b-a)*0.5f;
+				Vector halfDepth = normal*(thickness*0.5f);
+				Quad(rim,mid-halfDepth,span,halfDepth,outward,Color(106,106,105));
+				Quad(rim,mid-normal*thickness,span,normal*0.018f,outward,Color(59,59,58));
+			}
+			else
+			{
+				Vector across = CrossProduct(along,camera.forward);
+				if ( VectorNormalize(across) == 0 ) continue;
+				across *= camera.unitsPerPixel*0.7f;
+				for ( int i = 0; i < 8; ++i )
+					Quad(guides,edge+along*((i-3.5f)/8),along*0.03125f,across,-camera.forward,Color(44,44,44,72));
+			}
+		}
+	}
+
+	// Project each occupied column only once, even in a multilevel room.
+	// Merge runs before sampling the penumbra so the shadow follows cutouts.
+	void BuildFootprint( const Grid &grid )
+	{
+		if ( camera.eye.z <= 0 ) return;
+		for ( int y = 0; y < size.y; ++y )
+		{
+			int start = -1;
+			for ( int x = 0; x <= size.x; ++x )
+			{
+				int z = 0;
+				while ( z < size.z && grid.Solid(Cell(x,y,z)) ) ++z;
+				if ( z < size.z )
+				{
+					if ( start < 0 ) start = x;
+					continue;
+				}
+				if ( start < 0 ) continue;
+				// Linear interpolation between samples avoids visible bands.
+				// Adjacent runs have complementary weights over their shared edge.
+				const float offsets[] = { -0.5f,-0.25f,0.25f,0.5f };
+				const float weights[] = { 0,0.14f,0.86f,1 };
+				auto sample = [&](int i, int j) -> DrawVertex {
+					int u = i < 4 ? i : 7-i, v = j < 4 ? j : 7-j;
+					float px = i < 4 ? start+offsets[u] : x-offsets[u];
+					float py = j < 4 ? y+offsets[v] : y+1-offsets[v];
+					int alpha = int(56*weights[u]*weights[v]+0.5f);
+					return { Vector(px,py,-1.25f),Vector(0,0,1),0,0,Color(0,0,0,alpha) };
+				};
+				for ( int j = 0; j < 7; ++j )
+					for ( int i = 0; i < 7; ++i )
+					{
+						if ( j == 3 || (i == 3 && x-start == 1) ) continue;
+						DrawVertex a = sample(i,j), b = sample(i+1,j);
+						DrawVertex c = sample(i+1,j+1), d = sample(i,j+1);
+						shadow.insert(shadow.end(),{a,b,c,a,c,d});
+					}
+				start = -1;
+			}
+		}
+	}
+
 	void BuildWalls( const Grid &grid )
 	{
 		Triangles &walls = batches[Material("grid0.png")];
@@ -300,7 +384,9 @@ struct Viewport::Scene
 							continue;
 						Vector normal = -Point(step);
 						Vector center = Point(p) + Vector(0.5f,0.5f,0.5f) - normal*0.5f;
-						if ( DotProduct(camera.eye-center,normal) <= 0 )
+						bool visible = DotProduct(camera.eye-center,normal) > 0;
+						BuildEdges(grid,p,face,center,normal,visible);
+						if ( !visible )
 							continue;
 						Vector u = Point(Grid::Normal((face+1)%3))*0.5f;
 						Vector v = Point(Grid::Normal((face+2)%3))*0.5f;
@@ -430,6 +516,25 @@ struct Viewport::Scene
 		}
 	}
 
+	void BuildExitSigns( const Grid &grid, const Item &door )
+	{
+		// Match Exporter::ExitSigns in 128-unit tiles. Keep the two decals
+		// slightly in front of the backing wall to avoid depth fighting.
+		const Basis basis(door.angles);
+		const Cell above = door.pos + Cell(0,0,1);
+		if ( basis.z.z || grid.Solid(above) || !grid.Solid(above+basis.Apply(Cell(0,0,-1))) )
+			return;
+		const Vector normal = Point(basis.z), right = -Point(basis.y);
+		const Vector base = Origin(door) + Vector(0,0,0.625f) - normal*0.49f;
+		if ( DotProduct(camera.eye-base,normal) <= 0 ) return;
+		for ( int i = 0; i < 2; ++i )
+		{
+			Triangles &sign = batches[Material(i ? "signage_doorexit01.png" : "signage_doorexit02.png")];
+			Quad(sign,base-right*(i ? 0.125f : 0.375f),right*0.125f,Vector(0,0,0.125f),
+			     normal,Color(255,255,255));
+		}
+	}
+
 	void BuildItem( const Chamber &chamber, const Definition &def, int index, bool selected )
 	{
 		const Item &item = chamber.items[index];
@@ -474,6 +579,7 @@ struct Viewport::Scene
 			     paint->second[0] >= '0' && paint->second[0] <= '3' )
 				model = paint->second[0]-'0';
 		}
+		if ( item.type == "ITEM_EXIT_DOOR" ) BuildExitSigns(chamber.grid,item);
 		if ( IsExitDoor(item) && ExitOpen(item) ) model = 1;
 		if ( item.type == "ITEM_PANEL_CLEAR" && model >= 8 ) model -= 8;
 		BuildModel(item,def,index,selected,model < 0 ? 0 : model);
@@ -784,6 +890,10 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	scene->fullDots.clear();
 	scene->turnDots.clear();
 	scene->outlines.clear();
+	scene->rim.clear();
+	scene->guides.clear();
+	scene->shadow.clear();
+	scene->BuildFootprint(chamber.grid);
 	scene->BuildWalls(chamber.grid);
 	scene->BuildCursor();
 	for ( size_t i = 0; i < chamber.items.size(); ++i )
@@ -814,7 +924,9 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	scope.SetCamera(camera);
 	ctx->ClearColor4ub(206,206,206,255);
 	ctx->ClearBuffers(true,true,true);
+	if ( !scene->shadow.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->shadow);
 	scene->DrawScene(ctx);
+	if ( !scene->rim.empty() ) Draw(ctx,scene->Material(""),scene->rim);
 	if ( shadows )
 	{
 		ctx->SetFlashlightMode(true);
@@ -826,6 +938,7 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	if ( !scene->turnDots.empty() ) Draw(ctx,scene->Material("antline_circle_aperture.png"),scene->turnDots);
 	if ( !scene->outlines.empty() ) Draw(ctx,scene->Material("antline_circle_hollow.png"),scene->outlines);
 	if ( !scene->panes.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->panes);
+	if ( !scene->guides.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->guides);
 }
 
 void Viewport::Glow()

@@ -15,7 +15,9 @@ Test_PuzzleMakerWheel 4 360 0
 Test_RunFrame
 jpeg peti_reconstruct_palette
 Test_RunFrame
-Test_PuzzleMakerWheel 40 95 0
+puzzlemaker_zoom_to_mouse 0
+Test_PuzzleMakerWheel 40 95 -1
+puzzlemaker_zoom_to_mouse 1
 Test_RunFrame
 jpeg peti_reconstruct_hover
 Test_RunFrame
