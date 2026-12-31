@@ -108,7 +108,7 @@ static bool ConvertVoxels( KeyValues &root )
 			}
 	for ( KeyValues *k = old->GetFirstTrueSubKey(); k; k = k->GetNextTrueSubKey() )
 	{
-		if ( V_stricmp(k->GetName(), "Voxel") )
+		if ( V_strcmp(k->GetName(), "Voxel") )
 			continue;
 		Cell p;
 		if ( !ParseCell(k->GetString("Position"), p) )
@@ -136,6 +136,7 @@ static bool AddCoopDoors( KeyValues &root )
 	int last = -1;
 	for ( KeyValues *k = items->GetFirstTrueSubKey(); k; k = k->GetNextTrueSubKey() )
 	{
+		if ( V_strcmp(k->GetName(),"Item") ) continue;
 		int index = k->GetInt("Index",-1);
 		if ( index > last )
 			last = index;
@@ -164,40 +165,65 @@ static bool AddCoopDoors( KeyValues &root )
 	return true;
 }
 
-bool Upgrade( KeyValues &root )
+static void RenameItems( KeyValues &root, int version )
+{
+	KeyValues *items = root.FindKey("Items");
+	for ( KeyValues *k = items ? items->GetFirstTrueSubKey() : nullptr; k; k = k->GetNextTrueSubKey() )
+	{
+		if ( V_strcmp(k->GetName(),"Item") ) continue;
+		std::string type = k->GetString("Type");
+		if ( version == 11 )
+		{
+			if ( type == "ITEM_GLASS" ) k->SetString("Type","ITEM_BARRIER");
+			continue;
+		}
+		if ( type == "ITEM_BUTTON_WEIGHTED" || type == "ITEM_BUTTON_CUBE" || type == "ITEM_BUTTON_SPHERE" )
+			k->SetString("Type","ITEM_BUTTON_FLOOR");
+		else if ( type == "ITEM_CUBE_WEIGHTED" || type == "ITEM_CUBE_COMPANION" || type == "ITEM_CUBE_SPHERE" || type == "ITEM_CUBE_REFLECTOR" )
+			k->SetString("Type","ITEM_CUBE");
+		else if ( type == "ITEM_PAINT_BOUNCE" || type == "ITEM_PAINT_SPEED" || type == "ITEM_PAINT_PORTAL" || type == "ITEM_PAINT_WATER" )
+			k->SetString("Type","ITEM_PAINT_SPLAT");
+	}
+}
+
+bool Upgrade( KeyValues &root, const PuzzleVersionWriter &write )
 {
 	int version = root.GetInt("Version");
 	if ( version < 9 || version > SAVE_FILE_VERSION_NUMBER || root.GetInt("AppID") != PuzzleAppID )
 		return false;
-	if ( version <= 11 )
+	if ( version == SAVE_FILE_VERSION_NUMBER ) return true;
+
+	// UpdateSaveFileVersionInternal (ELF 0x114475, Mach-O 0x10dbb5)
+	// saves the input to each step before dispatching by version number.
+	KeyValues::AutoDelete staged(root.MakeCopy());
+	staged->UsesEscapeSequences(true);
+	while ( version < SAVE_FILE_VERSION_NUMBER )
 	{
-		KeyValues *items = root.FindKey("Items");
-		for ( KeyValues *k = items ? items->GetFirstTrueSubKey() : nullptr; k; k = k->GetNextTrueSubKey() )
+		if ( write && !write(*staged) ) return false;
+		switch ( version )
 		{
-			std::string type = k->GetString("Type");
-			if ( version == 9 )
-			{
-				if ( type == "ITEM_BUTTON_WEIGHTED" || type == "ITEM_BUTTON_CUBE" || type == "ITEM_BUTTON_SPHERE" )
-					k->SetString("Type","ITEM_BUTTON_FLOOR");
-				if ( type == "ITEM_CUBE_WEIGHTED" || type == "ITEM_CUBE_COMPANION" || type == "ITEM_CUBE_SPHERE" || type == "ITEM_CUBE_REFLECTOR" )
-					k->SetString("Type","ITEM_CUBE");
-				if ( type == "ITEM_PAINT_BOUNCE" || type == "ITEM_PAINT_SPEED" || type == "ITEM_PAINT_PORTAL" || type == "ITEM_PAINT_WATER" )
-					k->SetString("Type","ITEM_PAINT_SPLAT");
-			}
-			if ( type == "ITEM_GLASS" )
-				k->SetString("Type","ITEM_BARRIER");
+		case 9:
+		case 11:
+			RenameItems(*staged,version);
+			break;
+		case 10:
+			if ( KeyValues *k = staged->FindKey("TimeStamp") ) k->SetName("Timestamp_Created");
+			if ( KeyValues *k = staged->FindKey("UGCHandle") ) k->SetName("FileID");
+			break;
+		case 12:
+			if ( !ConvertVoxels(*staged) ) return false;
+			break;
+		case 13:
+			if ( !AddCoopDoors(*staged) ) return false;
+			break;
+		default:
+			return false;
 		}
-		if ( version <= 10 )
-		{
-			if ( KeyValues *k = root.FindKey("TimeStamp") ) k->SetName("Timestamp_Created");
-			if ( KeyValues *k = root.FindKey("UGCHandle") ) k->SetName("FileID");
-		}
+		staged->SetInt("Version",++version);
 	}
-	if ( version <= 12 && !ConvertVoxels(root) )
-		return false;
-	if ( version <= 13 && !AddCoopDoors(root) )
-		return false;
-	root.SetInt("Version",SAVE_FILE_VERSION_NUMBER);
+	if ( write && !write(*staged) ) return false;
+	root = *staged;
+	root.UsesEscapeSequences(true);
 	return true;
 }
 
@@ -253,6 +279,7 @@ bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &d
 		return false;
 	for ( KeyValues *k = items->GetFirstTrueSubKey(); k; k = k->GetNextTrueSubKey() )
 	{
+		if ( V_strcmp(k->GetName(),"Item") ) continue;
 		int index = k->GetInt("Index",-1);
 		Item item;
 		item.type = k->GetString("Type");
@@ -278,6 +305,7 @@ bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &d
 	KeyValues *links = root.FindKey("Connections");
 	for ( KeyValues *k = links ? links->GetFirstTrueSubKey() : nullptr; k; k = k->GetNextTrueSubKey() )
 	{
+		if ( V_strcmp(k->GetName(),"Connection") ) continue;
 		auto a = indices.find(k->GetInt("Sender",-1)), b = indices.find(k->GetInt("Receiver",-1));
 		if ( a == indices.end() || b == indices.end() || a == b || !*k->GetString("Type") )
 			return false;

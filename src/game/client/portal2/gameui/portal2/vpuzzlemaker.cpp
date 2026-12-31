@@ -10,6 +10,7 @@
 
 #include "puzzlemaker/puzzlemaker.h"
 
+#include "filesystem.h"
 #include "vgui_int.h"
 #include "vgui/ivgui.h"
 #include "vgui/isurface.h"
@@ -305,6 +306,24 @@ CON_COMMAND_F( Test_PuzzleMakerKey, "Test_PuzzleMakerKey button", FCVAR_CLIENTDL
 	if ( code <= KEY_NONE || code > KEY_LAST ) return;
 	g_pPuzzleMaker->OnKeyCodeTyped( code );
 	g_pPuzzleMaker->OnKeyCodeReleased( code );
+}
+
+// Exercise the My Chambers migration entry point without Steam. Only the
+// fixture bearing the running offscreen script's basename may be replaced.
+CON_COMMAND_F( Test_PuzzleMakerUpgrade, "Upgrade the offscreen legacy puzzle", FCVAR_CLIENTDLL | FCVAR_HIDDEN )
+{
+	const char *script = CommandLine()->ParmValue( "-testscript", "" );
+	if ( !g_pPuzzleMaker->IsVisible() || V_strncmp( script, "offscreen_", 10 ) )
+		return;
+	char base[128], path[MAX_PATH];
+	V_FileBase( script, base, sizeof( base ) );
+	if ( V_strncmp( base, "offscreen_", 10 ) || strspn( base, "abcdefghijklmnopqrstuvwxyz0123456789_" ) != V_strlen( base ) )
+		return;
+	V_snprintf( path, sizeof( path ), "../sdk_content/puzzles/%s_legacy.p2c", base );
+	KeyValues::AutoDelete puzzle( "portal2_puzzle" );
+	puzzle->UsesEscapeSequences( true );
+	if ( puzzle->LoadFromFile( g_pFullFileSystem, path, "MOD" ) )
+		g_pPuzzleMaker->UpdateSaveFileVersion( puzzle, path );
 }
 
 // The Workshop dialogs normally register these actions.

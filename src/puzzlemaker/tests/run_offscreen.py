@@ -14,6 +14,7 @@ scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
 scenarios.add_argument("--keys", action="store_true", help="Check keyboard action cancellation, switching views and undo")
 scenarios.add_argument("--cursor", action="store_true", help="Move a wall selection with arrows and Page Up/Down")
+scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save through the My Chambers interface")
 args = parser.parse_args()
 preview = args.preview
 tests = Path(__file__).resolve().parent
@@ -35,6 +36,12 @@ if args.keys:
     scenario = "peti_keys.txt"
 if args.cursor:
     scenario = "peti_cursor.txt"
+if args.upgrade:
+    scenario = "peti_upgrade.txt"
+    legacy = game / "sdk_content/puzzles" / f"{prefix}_legacy.p2c"
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    with legacy.open("xb") as output:
+        output.write((tests / "legacy.p2c").read_bytes())
 text = (tests / scenario).read_text().replace("peti_reconstruct", prefix)
 log = mod / "console.log"
 start = log.stat().st_size if log.exists() else 0
@@ -50,7 +57,7 @@ try:
              "-language", os.environ.get("PETI_LANGUAGE", "english"),
              "-dev", "-condebug", "+mat_autoload_glshaders", "0",
              "+map", "puzzlemaker/newchamber", "-testscript", script.name],
-            cwd=repo, check=True, stdout=out, stderr=subprocess.STDOUT, timeout=300 if preview or args.keys or args.cursor else None,
+            cwd=repo, check=True, stdout=out, stderr=subprocess.STDOUT, timeout=300 if scenario != "peti_reconstruct.txt" else None,
             env=dict(os.environ, TMPDIR=str(run), SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy"),
         )
 finally:
@@ -71,6 +78,29 @@ def check(condition, message):
 
 
 console = (run / "console.log").read_text(errors="replace")
+if args.upgrade:
+    for version in range(9, 15):
+        suffix = f"_{version}" if version < 14 else ""
+        path = run / (legacy.name + suffix)
+        check(path.is_file(), f"Missing {path.name}")
+        data = path.read_text()
+        check(re.search(rf'"Version"\s+"{version}"', data), f"Wrong version in {path.name}")
+        check(('"ITEM_BUTTON_WEIGHTED"' if version == 9 else '"ITEM_BUTTON_FLOOR"') in data,
+              f"Wrong button conversion in {path.name}")
+        check(('"UGCHandle"' in data) == (version < 11) and "0xfedcba9876543210" in data.lower(),
+              f"Wrong Workshop metadata in {path.name}")
+        check(('"Portal0"\n' in data) == (version >= 13), f"Wrong voxel format in {path.name}")
+        check(data.count('"CONNECTION_BARRIER_ANCHOR_TO_EXTENT"') == (2 if version == 14 else 0),
+              f"Wrong door links in {path.name}")
+    check(f"Loaded ../sdk_content/puzzles/{legacy.name}" in console and "Puzzle upgrade failed" not in console,
+          "Could not reload the upgraded chamber")
+    saved = (run / f"{prefix}_converted.p2c").read_text()
+    check('"ITEM_BUTTON_FLOOR"' in saved and "0xfedcba9876543210" in saved.lower()
+          and "0x0000000100000001" in saved.lower(), "Converted chamber lost metadata or button")
+    vmf = (run / f"{prefix}_converted.vmf").read_text()
+    check("floor_button_" in vmf and "doorexit1\x1binstance:counter;Add" in vmf, "Lost button or wire in VMF")
+    print("P2C v9–14 backups, reload, high-bit metadata, button conversion and VMF wiring passed")
+    sys.exit(0)
 if args.cursor:
     moved, air, returned = [(run / f"{prefix}_{name}.p2c").read_text() for name in ("moved", "air", "returned")]
 

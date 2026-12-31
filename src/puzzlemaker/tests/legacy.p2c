@@ -1,0 +1,25 @@
+"portal2_puzzle"
+{
+	"AppID" "644"
+	"Version" "9"
+	"Title" "Legacy Chamber"
+	"UGCHandle" "0xFEDCBA9876543210"
+	"TimeStamp" "0x0000000100000001"
+	"ChamberSize" "8 6 4"
+	"Voxels"
+	{
+		"Voxel" { "Position" "2 3 0" "Portal2" "1" }
+		"Voxel" { "Position" "8 6 4" "Solid" "1" "Portal0" "1" }
+	}
+	"Items"
+	{
+		"Item" { "Index" "7" "Type" "ITEM_ENTRY_DOOR" "VoxelPos" "1 0 0" "Angles" "-90 -90 0" "Deletable" "0" }
+		"Item" { "Index" "2" "Type" "ITEM_EXIT_DOOR" "VoxelPos" "6 5 0" "Angles" "-90 90 0" "Deletable" "0" }
+		"Item" { "Index" "9" "Type" "ITEM_OBSERVATION_ROOM" "VoxelPos" "7 2 3" "Angles" "-90 0 0" "Deletable" "0" }
+		"Item" { "Index" "4" "Type" "ITEM_BUTTON_WEIGHTED" "VoxelPos" "4 3 0" "Angles" "0 0 0" "ITEM_PROPERTY_BUTTON_TYPE" "0" }
+	}
+	"Connections"
+	{
+		"Connection" { "Sender" "4" "Receiver" "2" "Type" "CONNECTION_STANDARD" }
+	}
+}

@@ -3,8 +3,109 @@
 #include <cassert>
 #include <cstdio>
 
+static std::string Serialize( KeyValues &kv )
+{
+	CUtlBuffer text(0,0,CUtlBuffer::TEXT_BUFFER);
+	kv.RecursiveSaveToFile(text,0);
+	return std::string(static_cast<const char *>(text.Base()),text.TellPut());
+}
+
+static void CheckUpgrades()
+{
+	using namespace peti;
+	KeyValues::AutoDelete old("portal2_puzzle");
+	old->UsesEscapeSequences(true);
+	old->SetInt("AppID",644);
+	old->SetInt("Version",9);
+	old->SetString("ChamberSize","8 6 4");
+	old->SetString("Description","C:\\test\\old");
+	const uint64 file = 0xfedcba9876543210ULL, created = 0x100000001ULL;
+	old->SetUint64("UGCHandle",file);
+	old->SetUint64("TimeStamp",created);
+	old->SetString("Voxels/Voxel/Position","8 6 4");
+	old->SetInt("Voxels/Voxel/Solid",1);
+	old->SetInt("Voxels/Voxel/Portal2",1);
+	old->SetInt("Items/Other/Index",999);
+	old->SetString("Items/Other/Type","ITEM_GLASS");
+	old->SetInt("Connections/Other/Sender",999);
+	old->SetInt("Connections/Connection/Sender",7);
+	old->SetInt("Connections/Connection/Receiver",2);
+	old->SetString("Connections/Connection/Type","CONNECTION_STANDARD");
+	const char *types[] = { "ITEM_ENTRY_DOOR", "ITEM_EXIT_DOOR", "ITEM_BUTTON_SPHERE",
+	                        "ITEM_CUBE_COMPANION", "ITEM_PAINT_WATER", "ITEM_GLASS" };
+	int indices[] = {7,2,40,12,16,19};
+	for ( int i = 0; i < 6; ++i )
+	{
+		auto item = new KeyValues("Item");
+		old->FindKey("Items")->AddSubKey(item);
+		item->SetString("Type",types[i]);
+		item->SetInt("Index",indices[i]);
+		item->SetString("VoxelPos","2 1 0");
+		item->SetString("Angles","0 0 0");
+	}
+	const std::string original = Serialize(*old);
+	// A failed intermediate backup or final replacement must be retryable.
+	for ( int stop = 9; stop <= 14; ++stop )
+	{
+		int calls = 0;
+		assert(!Upgrade(*old,[&](KeyValues &kv) {
+			++calls;
+			return kv.GetInt("Version") != stop;
+		}));
+		assert(calls == stop-8 && Serialize(*old) == original);
+	}
+	KeyValues::AutoDelete invalid(old->MakeCopy());
+	invalid->SetString("Voxels/Voxel/Position","9 6 4");
+	assert(!Upgrade(*invalid) && invalid->GetInt("Version") == 9 && invalid->FindKey("UGCHandle"));
+
+	std::vector<std::string> versions;
+	assert(Upgrade(*old,[&](KeyValues &kv) {
+		const int v = kv.GetInt("Version");
+		assert(v == 9+int(versions.size()));
+		assert(kv.GetUint64(v < 11 ? "UGCHandle" : "FileID") == file);
+		assert(kv.GetUint64(v < 11 ? "TimeStamp" : "Timestamp_Created") == created);
+		assert(!V_strcmp(kv.GetString("Items/Other/Type"),"ITEM_GLASS"));
+		assert((kv.FindKey("Voxels/Voxel") != nullptr) == (v <= 12));
+		assert((kv.FindKey("Voxels/Solid") != nullptr) == (v >= 13));
+		versions.push_back(Serialize(kv));
+		const std::string &text = versions.back();
+		assert((text.find("ITEM_CUBE_COMPANION") != std::string::npos) == (v == 9));
+		assert((text.find("ITEM_BARRIER") != std::string::npos) == (v >= 12));
+		assert((text.find("ITEM_COOP_EXIT_DOOR") != std::string::npos) == (v == 14));
+		return true;
+	}));
+	assert(versions.size() == 6 && versions[0] == original);
+	// Resume independently from every backup, including a no-op on v14.
+	for ( const std::string &text : versions )
+	{
+		KeyValues::AutoDelete kv("portal2_puzzle");
+		kv->UsesEscapeSequences(true);
+		assert(kv->LoadFromBuffer("legacy.p2c",text.c_str()));
+		Chamber chamber;
+		PuzzleFilesInfo_t info = {};
+		bool dirty = false;
+		assert(ReadPuzzle(*kv,chamber,info,dirty));
+		assert(Serialize(*kv) == versions.back());
+		assert(info.m_uFileID == file && info.m_uTimeStamp_Created == created);
+		assert(!V_strcmp(info.m_strDescription.Get(),"C:\\test\\old"));
+		assert(chamber.items.size() == 8 && chamber.connections.size() == 3);
+		assert(chamber.items[2].type == "ITEM_BUTTON_FLOOR" && chamber.items[3].type == "ITEM_CUBE");
+		assert(chamber.items[4].type == "ITEM_PAINT_SPLAT" && chamber.items[5].type == "ITEM_BARRIER");
+		assert(!chamber.items[6].Active() && !chamber.items[7].Active());
+		for ( int i = 0; i < 2; ++i )
+		{
+			const auto &link = chamber.connections[i+1];
+			assert(link.sender == i && link.receiver == 6+i && link.type == "CONNECTION_BARRIER_ANCHOR_TO_EXTENT");
+		}
+		const Voxel &corner = chamber.grid.At({8,6,4});
+		assert(corner.solid && corner.portal[2] && !corner.portal[0] && !corner.portal[1]);
+		assert(Upgrade(*kv,[](KeyValues &) { return false; }));
+	}
+}
+
 int main()
 {
+	CheckUpgrades();
 	using namespace peti;
 	Chamber original, loaded;
 	original.Initialize();

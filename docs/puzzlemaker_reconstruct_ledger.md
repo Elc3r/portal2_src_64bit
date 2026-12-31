@@ -147,7 +147,7 @@ The following table tracks local progress against the REA obligation IDs. The or
 | peti-core | Default grid, undo/redo, face expansion and contraction along all six directions with both portal states | Complex volume selections, irregular chambers, original undo limits |
 | peti-items | 42 definitions, 32 palette slots, collision, linked dropper properties, timer, polarity, disconnect, rotation | Per-class handles, automatic item adjustments, coop editing and complete property ranges |
 | peti-assets | 188 3DS and 192 PNG files, malformed chunks and truncated textures | MDL animation, material groups, Win64 WIC |
-| peti-p2c | Escaped text, 64-bit IDs, version 14, synthetic v9 upgrade, autosave JPEG | Original saves for every version, platform interchange and cloud sync |
+| peti-p2c | Escaped text, 64-bit IDs, version 14, synthetic v9–13 resumption, backup files, autosave JPEG | Original saves for every version, platform interchange and cloud sync |
 | peti-input | 64 default bindings compared, scripted VGUI pointer, wheel and keyboard actions | OS input, controller, audio, continuous camera movement and remaining shortcuts |
 | peti-renderer | 3D meshes, procedural textures, picking, both shadow settings and Czech VGUI text | Hardware shadows, glow parity, transitions, remaining localization, original menus and effects |
 | peti-vmf | Stock instances, all 32 palette slots, chamber hulls, platform tracks, glass and fields, I/O, gel bombs and sign overlays | Original antline routing, frame variants, complex intersections and lighting parity |
@@ -296,3 +296,11 @@ ELF 0x873b0 calls DrawAntLine at 0x86bc0. The two texture lookups at 0x86e3b and
 The offscreen_d4r7o1av screenshots caught a transparent path despite a successful export. The three-channel Source Color constructor sets alpha to zero. With explicit alpha 255 the Czech offscreen_oyo97m_2 run exited 0 and showed the blue path from pedestal to exit in both frame and shadows JPEGs. All 16 screenshot and saved-state checks passed. This was visual inspection at 640x480, without pixel-level comparison to retail.
 
 The x86-64 build and all eleven standalone tests in ~/puzzlemaker_bins/indicator-alpha.log exited 0 after the alpha fix, including all six face orientations, branches and brush cutouts.
+
+## Staged save migration and recovery
+
+The dispatchers at ELF 0x114330 and Mach-O 0x10da50 build a backup name from the current version on each iteration. ELF 0x114475 and Mach-O 0x10dbb5 save it before the indirect call at 0x1144d2 and 0x10dc76. The final save follows the loop. The five individual conversions correspond to Mach-O 0x10b840, 0x10bc40, 0x10bce0, 0x10bf40 and 0x10cec0. Matching Item, Voxel and Connection node names avoids treating unrelated sections as records. Type renames preserve existing properties. No additional subtype inference was observed.
+
+UpdateSaveFileVersion now writes .p2c_9 through .p2c_13 as applicable before replacing the original with v14. Existing backups are kept to avoid overwriting recovery data. Unsupported inputs are rejected. Work stays on a copy until conversion and writing succeed. Direct ReadPuzzle upgrades in memory without writing to disk. The tests simulate failures at each write, reject an out-of-range voxel, and independently reload each intermediate text representation, including an escaped path, sparse item IDs and high-bit metadata.
+
+The full Linux x86-64 build and all eleven standalone tests in ~/puzzlemaker_bins/upgrade-tests.log passed. The Czech --upgrade run in ~/puzzlemaker_bins/offscreen_4kebyzji/ exercised the My Chambers API through a NO_STEAM test command limited to its own fixture. All five backups and the converted puzzle were present. The original door IDs 7 and 2 were paired with 10 and 11. Reload and developer save preserved FileID 0xFEDCBA9876543210 and creation time 0x0000000100000001. The exported map compiled with VBSP, VVIS and VRAD without a leak. The BSP contained button3-button, doorexit1-counter and ten named indicator accessors. The v9 fixture is synthetic. Retail saves, Steam Cloud and the Workshop UI remain unverified.

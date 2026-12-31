@@ -425,11 +425,13 @@ void CPuzzleMaker::AutoSave_Dev()
 void CPuzzleMaker::UpdateSaveFileVersion( KeyValues *root, const char *file )
 {
 	if ( !root || !file || root->GetInt("Version") == SAVE_FILE_VERSION_NUMBER ) return;
-	KeyValues::AutoDelete upgraded(root->MakeCopy());
-	const std::string backup = std::string(file)+"_"+std::to_string(root->GetInt("Version"));
-	if ( Upgrade(*upgraded) && (fs->FileExists(backup.c_str(),"MOD") || Store(fs,backup,root)) && Store(fs,file,upgraded) )
-		*root = *upgraded;
-	else Message("Puzzle upgrade failed");
+	auto saveVersion = [this,file](KeyValues &data) {
+		const int version = data.GetInt("Version");
+		if ( version == SAVE_FILE_VERSION_NUMBER ) return Store(fs,file,&data);
+		const std::string backup = std::string(file)+"_"+std::to_string(version);
+		return fs->FileExists(backup.c_str(),"MOD") || Store(fs,backup,&data);
+	};
+	if ( !fs || !Upgrade(*root,saveVersion) ) Message("Puzzle upgrade failed");
 }
 
 void CPuzzleMaker::TakeScreenshotAsync( ScreenshotCallback_t done, bool useName, bool autosave )
