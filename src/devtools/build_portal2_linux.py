@@ -16,19 +16,33 @@ GAME = ROOT.parent / "game"
 def validate_linux64_so(path: Path) -> None:
     if not path.is_file():
         raise SystemExit(f"Missing Steamworks library: {path}")
-    header = path.read_bytes()[:20]
+    data = path.read_bytes()
+    header = data[:20]
     if len(header) < 20 or header[:4] != b"\x7fELF" or header[4] != 2 or header[5] != 1:
         raise SystemExit(f"{path} is not a 64-bit little-endian ELF shared library")
     e_type, e_machine = struct.unpack_from("<HH", header, 16)
     if e_type != 3 or e_machine != 62:
         raise SystemExit(f"{path} is not an x86-64 ELF shared library (type={e_type}, machine={e_machine})")
+    missing = [sym for sym in (b"SteamAPI_Init", b"SteamInternal_GameServer_Init") if sym not in data]
+    if missing:
+        names = ", ".join(sym.decode() for sym in missing)
+        raise SystemExit(f"{path} is missing required Steamworks SDK 1.53a exports: {names}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-j", "--jobs", type=int, default=min(4, os.cpu_count() or 1))
-    parser.add_argument("--steam-api", type=Path,
-                        help="Optional x86-64 Steamworks SDK 1.53a libsteam_api.so (omit to build with /no_steam)")
+    steam_group = parser.add_mutually_exclusive_group()
+    steam_group.add_argument(
+        "--steam-api",
+        type=Path,
+        help="x86-64 Steamworks SDK 1.53a libsteam_api.so (default: reuse game/bin/libsteam_api.so)",
+    )
+    steam_group.add_argument(
+        "--no-steam",
+        action="store_true",
+        help="Build with /no_steam (disables Steamworks networking, Workshop and overlay)",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--generate-only", action="store_true", help="Only generate VPC makefiles")
     mode.add_argument("--smoke-test", action="store_true", help="Initialize the launcher subsystems without game data")
@@ -53,13 +67,23 @@ def main():
         directory.mkdir(parents=True, exist_ok=True)
 
     vpc_flags = ["/linux64"]
-    if args.steam_api is not None:
-        steam_api = args.steam_api.expanduser().resolve()
-        validate_linux64_so(steam_api)
-        shutil.copy2(steam_api, ROOT / "lib/public/linux64/libsteam_api.so")
-        shutil.copy2(steam_api, GAME / "bin/libsteam_api.so")
-    else:
+    if args.no_steam:
         vpc_flags.append("/no_steam")
+    else:
+        default_candidates = [GAME / "bin/libsteam_api.so", ROOT / "lib/public/linux64/libsteam_api.so"]
+        if args.steam_api is not None:
+            steam_api = args.steam_api.expanduser().resolve()
+        else:
+            steam_api = next((p for p in default_candidates if p.is_file()), default_candidates[0])
+            if not steam_api.is_file():
+                parser.error(
+                    f"Missing {steam_api}. Pass --steam-api /path/to/libsteam_api.so "
+                    "(Steamworks SDK 1.53a) or --no-steam."
+                )
+        validate_linux64_so(steam_api)
+        for dest in (ROOT / "lib/public/linux64/libsteam_api.so", GAME / "bin/libsteam_api.so"):
+            if steam_api != dest.resolve():
+                shutil.copy2(steam_api, dest)
 
     subprocess.run([sys.executable, ROOT / "devtools/setup_protobuf_linux.py", "-j", str(args.jobs)],
                    cwd=ROOT, check=True)

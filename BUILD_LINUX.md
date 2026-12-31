@@ -2,8 +2,10 @@
 
 The Linux target builds all 59 native x86-64 Portal 2 targets from source,
 including the launcher, engine, matchmaking, client, server, vendored libpng
-and supporting libraries. By default it builds with `/no_steam`, SDL2, ToGL,
-vendored Protobuf 2.3.0 and the same FFmpeg movie decoder as macOS and Windows.
+and supporting libraries. By default it builds with Steamworks SDK **1.53a**
+(matching macOS and Windows x64), SDL2, ToGL, vendored Protobuf 2.3.0 and the
+same FFmpeg movie decoder as macOS and Windows. An optional `--no-steam` mode
+is available for headless/offline builds without Steamworks.
 
 ## Prerequisites
 
@@ -18,15 +20,24 @@ sudo apt install build-essential clang python3 perl pkg-config uuid-dev zlib1g-d
 ```
 
 The build uses GCC for VPC and Clang for Protobuf and the runtime. You can skip
-the prebuilt libraries in the `src/lib` submodule. No Steam client or Steam
-runtime library is required for the default `/no_steam` build.
+the prebuilt libraries in the `src/lib` submodule. Supply
+`redistributable_bin/linux64/libsteam_api.so` from Steamworks SDK **1.53a**
+(or pass `--no-steam` to build without Steamworks).
 
 ## Build and test
 
-Run from the repository root.
+Run from the repository root. Pass the 64-bit Linux Steamworks SDK 1.53a
+`libsteam_api.so` on the first build:
 
 ```sh
-python3 src/devtools/build_portal2_linux.py --smoke-test
+python3 src/devtools/build_portal2_linux.py --steam-api /path/to/libsteam_api.so
+```
+
+Later builds automatically reuse `game/bin/libsteam_api.so` by default. To
+build and run the headless smoke test without Steamworks:
+
+```sh
+python3 src/devtools/build_portal2_linux.py --no-steam --smoke-test
 ```
 
 The script builds the vendored Protobuf 2.3.0 compiler (`protoc`) and static
@@ -34,14 +45,18 @@ runtime (`libprotobuf.a`), generates GNU Make projects for the `portal2_linux`
 group and builds `game/portal2_linux`, the engine libraries in `game/bin/`,
 `client.so`, `server.so` and `matchmaking.so` in `game/portal2/bin/` and stages
 `game/portal2_linux.sh`. Use `-j 2` to limit parallel jobs, `--generate-only`
-to stop after VPC, or omit all options to build without launching.
+to stop after VPC, or omit all run flags to build without launching.
 
-To build with Steamworks enabled instead of `/no_steam`, pass a 64-bit Linux
-Steamworks SDK 1.53a `libsteam_api.so`:
-
-```sh
-python3 src/devtools/build_portal2_linux.py --steam-api /path/to/libsteam_api.so
-```
+When launched via `game/portal2_linux.sh` in a desktop session with a
+Steam-enabled build (`game/bin/libsteam_api.so` present), the script
+automatically preloads Steam's 64-bit `steamrt64/gameoverlayrenderer.so`
+(falling back to `ubuntu12_64/gameoverlayrenderer.so`), sets
+`SteamAppId`/`SteamGameId`/`SteamOverlayGameId` to `620`, and defaults
+`SDL_VIDEODRIVER=x11` when `DISPLAY` is set because Steam's OpenGL overlay
+hooks GLX (X11/XWayland) rather than Wayland/EGL. Set
+`PORTAL2_NO_STEAM_OVERLAY=1` to disable overlay injection (and keep native
+Wayland), or `STEAM_OVERLAY_SO=/path/to/gameoverlayrenderer.so` to override
+the library path.
 
 The smoke test loads `engine.so` and `valve_avi.so`, initializes the local
 filesystem, SDL/OpenGL, input, VPhysics and VScript, then shuts down.
@@ -88,12 +103,15 @@ python3 src/devtools/build_portal2_linux.py --run -novid -windowed -w 640 -h 480
 
 ## Current limitations
 
-- The default build uses `/no_steam` (Steamworks networking, achievements,
-  Workshop and the Economy store are disabled unless built with `--steam-api`).
+- Building with Steamworks enabled requires `redistributable_bin/linux64/libsteam_api.so`
+  from Steamworks SDK **1.53a** (use `--no-steam` for offline/headless builds
+  without Steamworks).
 - The 32-bit-only `puzzlemaker_lib` editor library is excluded, as on macOS and
   Windows x64.
 - `src/togl/linuxwin` has not yet been upgraded to the newer CS:GO ToGL layer
   used by macOS (`src/togl/osx`).
-- Interactive desktop windowing (X11/Wayland), live hardware GPU rendering,
-  audio output, controllers and live Steam co-op/Workshop still need testing on
-  a desktop Linux session.
+- Steam's OpenGL overlay requires X11/XWayland (`SDL_VIDEODRIVER=x11`, set
+  automatically by `portal2_linux.sh` when overlay injection is active); native
+  Wayland works without the overlay (`PORTAL2_NO_STEAM_OVERLAY=1`).
+- Interactive co-op matchmaking, Workshop publishing/downloads and game
+  controllers still need broader testing on desktop Linux.

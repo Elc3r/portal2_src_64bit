@@ -92,9 +92,11 @@ launch steps, and [known limitations](BUILD_WINDOWS.md#known-limitations).
 ## Linux x64 (experimental)
 
 An experimental 64-bit Linux build compiles all 59 targets (including `engine`,
-`matchmaking`, `client`, `server` and `png`) using SDL2, ToGL and FFmpeg, with
-`/no_steam` by default and optional `--steam-api` support. Headless map loading,
-rendering, audio initialization, Bink playback and save/load have been verified.
+`matchmaking`, `client`, `server` and `png`) using Steamworks SDK 1.53a by
+default (with an optional `--no-steam` mode), SDL2, ToGL and FFmpeg. Hardware
+OpenGL rendering, PipeWire/SDL audio with MP3 voice decoding, Bink playback,
+save/load, native resolution detection and Steam integration with Steam Overlay
+have been verified on desktop Linux.
 
 See the [Linux build guide](BUILD_LINUX.md) for prerequisites, build steps and
 current limitations.

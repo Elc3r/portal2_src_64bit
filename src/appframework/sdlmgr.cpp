@@ -433,10 +433,9 @@ InitReturnVal_t CSDLMgr::Init()
 	// Default to using Xinerama and XRandR if available.
 
 	// If someone is running multimon, we want the individual
-	// screen sizes (not combined), so default to xinerama on.
+	// screen sizes (not combined), so keep XRandR enabled on modern X11/XWayland.
 	SDL_SetHint( "SDL_VIDEO_X11_XINERAMA", "1" );
-	// We don't need xrandr since we're not changing the desktop resolution.
-	SDL_SetHint( "SDL_VIDEO_X11_XRANDR", "0" );
+	SDL_SetHint( "SDL_VIDEO_X11_XRANDR", "1" );
 	// Default to no XVidMode.
 	SDL_SetHint( "SDL_VIDEO_X11_XVIDMODE", "0" );
 
