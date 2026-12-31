@@ -134,6 +134,9 @@ if args.keys:
     sys.exit(0)
 if preview:
     name = prefix + "_preview"
+    before, cancel, after = console.partition("[PuzzleMaker] Canceled VBSP")
+    check(cancel and f"{name}.vmf" in before and f"{name}.vmf" in after,
+          "Did not cancel the first compile and restart the same chamber")
     bsp = (run / (name + ".bsp")).read_bytes()
     check(bsp[:4] == b"VBSP", "Missing compiled map")
     # Check the compiled overlay accessors. The toggle can fire successfully
@@ -168,7 +171,7 @@ if preview:
     for state in ("spawn", "closed", "opened", "timeout"):
         shot = run / f"{prefix}_{state}.jpg"
         check(shot.is_file() and shot.read_bytes().startswith(b"\xff\xd8"), f"Missing {state} screenshot")
-    print("Editor, compilers, entrance walk, button, indicators and timed door cycle passed")
+    print("Editor, VBSP cancellation and retry, compilers, entrance walk, button, indicators and timed door cycle passed")
     sys.exit(0)
 
 for event in ("Editor visible", "Saved ../sdk_content/puzzles/", "Loaded ../sdk_content/puzzles/",

@@ -1,5 +1,6 @@
 #include "puzzlemaker_internal.h"
 #include "vmf.h"
+#include "compileprogress.h"
 #include <cstdlib>
 #include <algorithm>
 
@@ -94,7 +95,8 @@ static const char *StageName( PuzzleCompileSteps stage )
 void CPuzzleMaker::StartStep( PuzzleCompileSteps next )
 {
 	step = next;
-	progress = 0;
+	outputBytes = 0;
+	progress = EstimateCompileProgress(step,outputBytes);
 	const char *tool = step == PUZZLE_COMPILE_VBSP ? "vbsp" : step == PUZZLE_COMPILE_VVIS ? "vvis" : "vrad";
 	char base[MAX_PATH];
 	V_strncpy(base,client->GetGameDirectory(),sizeof(base));
@@ -125,7 +127,7 @@ void CPuzzleMaker::StartStep( PuzzleCompileSteps next )
 	if ( step == PUZZLE_COMPILE_VRAD )
 		args.insert(args.end(),{"-final","-staticproppolys","-staticproplighting","-textureshadows","-hdr"});
 	args.insert(args.end(),{"-game",client->GetGameDirectory(),compilePath.c_str()});
-	process = processes->StartProcess(int(args.size()),args.data(),STARTPROCESS_CONNECTSTDPIPES,base);
+	process = processes->StartProcess(int(args.size()),args.data(),STARTPROCESS_CONNECTSTDPIPES | STARTPROCESS_FATPIPES,base);
 	if ( !process ) Failed(StageName(step),-1);
 }
 
@@ -148,9 +150,8 @@ void CPuzzleMaker::PollCompile()
 		CUtlString output;
 		pipe->ReadAvailable(output,16384);
 		Msg("%s",output.String());
-		for ( const char *p = output.String(); *p; ++p )
-			if ( *p >= '0' && *p <= '9' && p[1] == '.' && p[2] == '.' )
-				progress = (*p-'0') * 0.1f;
+		outputBytes += output.Length();
+		progress = EstimateCompileProgress(step,outputBytes);
 	}
 	if ( !process->IsComplete() || (pipe && pipe->GetNumBytesAvailable() > 0) ) return;
 	int result = process->GetExitCode();
@@ -199,9 +200,12 @@ void CPuzzleMaker::CancelCompile()
 		process->Abort();
 		process->Release();
 		process = nullptr;
+		previewDirty = true;
+		Msg("[PuzzleMaker] Canceled %s\n",StageName(step));
 	}
 	failedProcess.clear();
 	errorCode = 0;
+	outputBytes = 0;
 	progress = 0;
 	step = PUZZLE_COMPILE_NONE;
 	publishing = false;

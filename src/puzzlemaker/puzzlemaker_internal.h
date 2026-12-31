@@ -111,6 +111,7 @@ private:
 	PuzzleCompileSteps step = PUZZLE_COMPILE_NONE;
 	std::string compilePath, failedProcess;
 	int errorCode = 0;
+	uint64 outputBytes = 0;
 	float progress = 0;
 	double started = 0;
 	bool publishing = false;

@@ -16,6 +16,9 @@ Test_RunFrame
 puzzlemaker_load_dev peti_reconstruct_preview
 Test_RunFrame
 puzzlemaker_compile_and_preview
+Test_PuzzleMakerKey escape
+Test_RunFrame
+puzzlemaker_compile_and_preview
 Test_WaitForCheckPoint FinishedMapLoad
 Test_Wait 4
 gameui_hide

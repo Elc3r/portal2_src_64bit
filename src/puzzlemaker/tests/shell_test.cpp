@@ -1,9 +1,33 @@
 #include "../vmf.h"
+#include "../compileprogress.h"
+#include <cassert>
+#include <cmath>
 #include <fstream>
+#include <utility>
 
 // Exercise the real map tools without the external p2editor instance pack.
 int main( int argc, char **argv )
 {
+	// Each tool reaches half progress after one fifth of its reference
+	// output size, including the two separators in readAllStandardOutput.
+	assert(peti::EstimateCompileProgress(PUZZLE_COMPILE_NONE,0) == 0);
+	assert(peti::EstimateCompileProgress(PUZZLE_COMPILE_EXPORT,0) == 0);
+	for ( const auto &test : { std::make_pair(PUZZLE_COMPILE_VBSP,258),
+	                           std::make_pair(PUZZLE_COMPILE_VVIS,128),
+	                           std::make_pair(PUZZLE_COMPILE_VRAD,1418) } )
+	{
+		const float half = peti::EstimateCompileProgress(test.first,test.second);
+		assert(std::fabs(half-0.5f) < 1e-6f);
+		assert(peti::EstimateCompileProgress(test.first,0) < half);
+		assert(peti::EstimateCompileProgress(test.first,test.second*5+8) > 0.83f);
+		float previous = 0;
+		for ( uint64 bytes : { 0ULL, 1ULL, 16384ULL, 32768ULL, 0x100000001ULL } )
+		{
+			float progress = peti::EstimateCompileProgress(test.first,bytes);
+			assert(progress >= previous && progress <= 1.0f);
+			previous = progress;
+		}
+	}
 	peti::Chamber chamber;
 	chamber.Initialize();
 	chamber.items.clear();
