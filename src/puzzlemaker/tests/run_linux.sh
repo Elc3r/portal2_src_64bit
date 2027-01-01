@@ -2,6 +2,9 @@
 # Run after build_portal2_linux.py. Link against the actual VPC archive.
 set -euo pipefail
 ulimit -c 0
+if [[ -n ${PETI_RETAIL_DIR:-} ]]; then
+    PETI_RETAIL_DIR=$(realpath -e "$PETI_RETAIL_DIR")
+fi
 cd "$(dirname "$0")/.."
 mkdir -p "$HOME/puzzlemaker_bins"
 export TMPDIR
@@ -9,7 +12,7 @@ TMPDIR=$(mktemp -d "$HOME/puzzlemaker_bins/tests.XXXXXXXX")
 trap 'rm -rf "$TMPDIR"' EXIT
 export LD_LIBRARY_PATH="$PWD/../../game/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 data=../../game/portal2_dlc2
-for test in save wheel cursor items goo antline_obstacles indicator_panels rail piston panel vmf assets barrier frame shell; do
+for test in save wheel cursor items goo antline_obstacles indicator_panels rail piston panel vmf assets barrier frame replay shell; do
     "${CXX:-clang++}" -std=gnu++11 -m64 -msse3 -DGNUC -DCOMPILER_GCC -D_LINUX -DLINUX \
         -DPOSIX -D_POSIX -DPLATFORM_64BITS -DNO_STEAM -DPORTAL2 -DPORTAL2_PUZZLEMAKER \
         -DSOURCE1=1 -DVPROF_LEVEL=1 -D_DLL_EXT=.so -fms-extensions -fasm-blocks \
@@ -121,6 +124,29 @@ for test in save wheel cursor items goo antline_obstacles indicator_panels rail 
                 test -s "$TMPDIR/brushes.bsp"
                 test ! -e "$TMPDIR/brushes.lin"
             ) ;;
+        replay)
+            "$TMPDIR/replay" "$data/scripts/editoritems.txt" --new "$TMPDIR/new.p2c" "$TMPDIR/new.vmf"
+            "$TMPDIR/replay" "$data/scripts/editoritems.txt" "$TMPDIR/new.p2c" "$TMPDIR/read.p2c" "$TMPDIR/read.vmf"
+            cmp "$TMPDIR/new.vmf" "$TMPDIR/read.vmf"
+            python3 tests/compare_retail.py "$TMPDIR/new.p2c" "$TMPDIR/read.p2c"
+            python3 tests/compare_retail.py "$TMPDIR/new.vmf" "$TMPDIR/read.vmf"
+            # Private retail saves can be compared even if VMF export failed on the host.
+            if [[ -n ${PETI_RETAIL_DIR:-} ]]; then
+                for puzzle in "$PETI_RETAIL_DIR"/*.p2c; do
+                    if [[ ! -f $puzzle ]]; then
+                        echo "No P2C captures in $PETI_RETAIL_DIR" >&2
+                        exit 1
+                    fi
+                    echo "Replaying ${puzzle##*/}"
+                    "$TMPDIR/replay" "$data/scripts/editoritems.txt" "$puzzle" "$TMPDIR/read.p2c" "$TMPDIR/read.vmf"
+                    python3 tests/compare_retail.py "$puzzle" "$TMPDIR/read.p2c"
+                    if [[ -f ${puzzle%.p2c}.vmf ]]; then
+                        python3 tests/compare_retail.py "${puzzle%.p2c}.vmf" "$TMPDIR/read.vmf"
+                    else
+                        echo "No reference VMF for ${puzzle##*/}, only P2C replay checked"
+                    fi
+                done
+            fi ;;
         shell)
             map="$TMPDIR/chamber.vmf"
             "$TMPDIR/$test" "$map" "$TMPDIR/limit.vmf"

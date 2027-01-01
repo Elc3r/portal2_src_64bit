@@ -272,26 +272,9 @@ void CPuzzleMaker::SetPaths( const std::string &name )
 void CPuzzleMaker::NewPuzzle( bool fromMenu )
 {
 	CancelCompile();
-	chamber.Initialize();
 	LoadAssets();
-	for ( Item &item : chamber.items )
-	{
-		auto found = catalog.find(item.type);
-		if ( found != catalog.end() ) item.properties = found->second.defaults;
-	}
-	for ( int i = 0; i < 2; ++i )
-	{
-		chamber.items[i].properties["Enabled"] = "1";
-		Item door;
-		door.type = i ? "ITEM_COOP_EXIT_DOOR" : "ITEM_COOP_ENTRY_DOOR";
-		door.deletable = false;
-		door.properties = { {"Enabled","0"}, {"DoorInstanceID","0"}, {"Facing","0 0 0"},
-			{"ITEM_PROPERTY_CONNECTION_COUNT","0"}, {"ITEM_PROPERTY_START_OPEN","1"} };
-		chamber.connections.push_back({i,int32_t(chamber.items.size()),"CONNECTION_BARRIER_ANCHOR_TO_EXTENT"});
-		chamber.items.push_back(door);
-	}
+	chamber.Initialize(catalog);
 	info = PuzzleFilesInfo_t();
-	info.m_strPuzzleTitle = "New Chamber";
 	info.m_uTimeStamp_Created = uint64(std::time(nullptr));
 	info.m_strSteamIDPath = UserDirectory().c_str();
 	history.Reset();
@@ -301,7 +284,8 @@ void CPuzzleMaker::NewPuzzle( bool fromMenu )
 	budget.progress = -1;
 	ClearSelection();
 	dirty = false;
-	previewDirty = true;
+	// NewChamber (Mach-O 0xebb99) reuses the stock preview only from the game menu.
+	previewDirty = !fromMenu;
 	nextAutosave = Plat_FloatTime()+120;
 	if ( !fromMenu ) SetActive(true);
 }

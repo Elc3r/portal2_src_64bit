@@ -110,7 +110,9 @@ int main()
 	Chamber original, loaded;
 	original.Initialize();
 	assert(original.grid.Size() == Cell(8,6,4));
+	assert(!original.grid.At({8,0,0}).solid && original.grid.Solid({8,0,0}));
 	assert(original.grid.Resize({25,6,4}));
+	assert(original.grid.Solid({8,0,0}));
 	assert(!original.grid.Resize({26,6,4}));
 	original.grid.Portal({0,0,0},3) = true;
 	assert(original.grid.Portal({1,0,0},0));
@@ -140,6 +142,23 @@ int main()
 	assert(!V_strcmp(result.m_strPuzzleTitle.Get(),info.m_strPuzzleTitle.Get()));
 	assert(!V_strcmp(result.m_strDescription.Get(),info.m_strDescription.Get()));
 	assert(loaded.items.size() == 3 && loaded.items[1].properties.at("DoorInstanceID") == "15");
+	// Linux v14 writes decimal door selectors, even for integral indices.
+	assert(Serialize(*puzzle).find("\"DoorInstanceID\"\t\t\"15.000000\"") != std::string::npos);
+	{
+		Chamber imported;
+		KeyValues *door = parsed->FindKey("Items/Item");
+		door->SetString("DoorInstanceID","6.000000");
+		assert(ReadPuzzle(*parsed,imported,result,dirty));
+		assert(imported.items[0].properties.at("DoorInstanceID") == "6");
+		for ( const char *invalid : { "2.5", "nan", "7oops", "1e100", "-2" } )
+		{
+			door->SetString("DoorInstanceID",invalid);
+			assert(!ReadPuzzle(*parsed,imported,result,dirty));
+		}
+		door->SetInt("DoorInstanceID",0);
+		assert(ReadPuzzle(*parsed,imported,result,dirty));
+		assert(imported.items[0].properties.at("DoorInstanceID") == "0");
+	}
 	assert(loaded.items[0].visibility == ConnectionVisibility::Signage);
 	assert(loaded.items[1].visibility == ConnectionVisibility::Hidden);
 	assert(loaded.items[2].visibility == ConnectionVisibility::Antline);

@@ -1,0 +1,162 @@
+"""Compare a retail developer export with a native replay of the same P2C."""
+import argparse
+from collections import Counter
+import math
+from pathlib import Path
+import re
+
+
+# Keep repeated keys (including outputs) and repeated blocks. Generated VMFs
+# contain bare block names and quoted key/value pairs, one per line.
+def parse(path):
+    stack = [[]]
+    pending = None
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("//"):
+            continue
+        if pending is not None and line == "{":
+            child = []
+            stack[-1].append((pending, child))
+            stack.append(child)
+            pending = None
+        elif pending is None and line == "}" and len(stack) > 1:
+            stack.pop()
+        elif pending is None and (pair := re.fullmatch(r'"([^"]+)"\s+"(.*)"', line)):
+            stack[-1].append(pair.groups())
+        elif pending is None and re.fullmatch(r'\w+|"\w+"', line):
+            pending = line.strip('"')
+        else:
+            raise ValueError(f"{path}: unexpected line {line!r}")
+    if len(stack) != 1 or pending is not None or not stack[0]:
+        raise ValueError(f"{path}: incomplete file")
+    return stack[0]
+
+
+def numbers(text):
+    return tuple(float(n) for n in re.sub(r'[()\[\]]', ' ', text).split())
+
+
+def plane(text):
+    # Compare oriented half-spaces, independent of the three defining points.
+    x, y, z, a, b, c, d, e, f = numbers(text)
+    a, b, c, d, e, f = a-x, b-y, c-z, d-x, e-y, f-z
+    normal = b*f-c*e, c*d-a*f, a*e-b*d
+    length = math.hypot(*normal)
+    return tuple(round(v/length, 6) for v in (*normal, sum(i*j for i, j in zip((x,y,z), normal))))
+
+
+def normalize(key, value):
+    if key == "plane":
+        return plane(value)
+    if key in ("material", "file"):
+        return value.replace("\\", "/").lower()
+    if key == "angles":
+        return tuple(v % 360 for v in numbers(value))
+    if key in ("origin", "basisorigin", "basisu", "basisv", "basisnormal",
+               "uaxis", "vaxis", "uv0", "uv1", "uv2", "uv3", "rotation",
+               "startu", "startv", "endu", "endv", "lightmapscale"):
+        return numbers(value)
+    return value
+
+
+def vmf(path):
+    tree = parse(path)
+    if sum(k == "world" for k, _ in tree) != 1:
+        raise ValueError(f"{path}: expected a single world")
+    faces = {}
+    groups = {k: Counter() for k in ("world", "solids", "faces", "entities")}
+
+    def canonical(node):
+        result = []
+        for key, value in node:
+            key = key.lower()
+            if key in ("editor", "id"):
+                continue
+            if isinstance(value, list):
+                value = canonical(value)
+            elif key == "sides":
+                # Preserve actual overlay attachments across changes in face IDs.
+                value = tuple(sorted(faces[i] for i in value.split()))
+            else:
+                value = normalize(key, value)
+            result.append((key, value))
+        return tuple(sorted(result))
+
+    for name, block in tree:
+        if name not in ("world", "entity"):
+            continue
+        for key, solid in block:
+            if key != "solid":
+                continue
+            sides = [dict(side) for k, side in solid if k == "side"]
+            shape = tuple(sorted(plane(side["plane"]) for side in sides))
+            groups["solids"][shape] += 1
+            for side in sides:
+                ident = side["id"]
+                if ident in faces:
+                    raise ValueError(f"{path}: duplicate face {ident}")
+                faces[ident] = shape, plane(side["plane"])
+                groups["faces"][(shape, canonical(side.items()))] += 1
+    for name, block in tree:
+        if name == "world":
+            groups["world"][canonical([(k,v) for k,v in block if k != "solid"])] += 1
+        elif name == "entity":
+            groups["entities"][canonical(block)] += 1
+    return groups
+
+
+def puzzle(path):
+    tree = parse(path)
+    if len(tree) != 1 or tree[0][0] != "portal2_puzzle":
+        raise ValueError(f"{path}: expected a Portal 2 puzzle")
+
+    def fields(block):
+        pairs = []
+        for key, value in block:
+            if isinstance(value, list):
+                value = fields(value)
+            elif key in ("ChamberSize", "LocalPos", "VoxelPos", "Angles", "Facing",
+                         "CompileTime", "CatapultHeight"):
+                value = numbers(value)
+            pairs.append((key, value))
+        return tuple(sorted(pairs))
+
+    # Keep indices, link endpoints and repeated entries. Compare each slice
+    # separately so a flipped portalability bit can be traced to its row.
+    groups = {k: Counter() for k in ("metadata", "voxels", "items", "connections")}
+    for key, value in tree[0][1]:
+        if key == "Voxels":
+            for channel, slices in value:
+                for z, rows in slices:
+                    for y, row in rows:
+                        groups["voxels"][(channel, z, y, row)] += 1
+        elif key in ("Items", "Connections"):
+            groups[key.lower()].update(fields(value))
+        else:
+            groups["metadata"].update(fields([(key, value)]))
+    return groups
+
+
+def compare(reference, replay):
+    read = puzzle if reference.suffix == ".p2c" else vmf
+    expected, actual = read(reference), read(replay)
+    success = True
+    for name, entries in expected.items():
+        missing, extra = entries - actual[name], actual[name] - entries
+        print(f"{name}: {sum((entries & actual[name]).values())} matched, "
+              f"{sum(missing.values())} missing, {sum(extra.values())} extra")
+        for label, diff in (("reference", missing), ("replay", extra)):
+            if diff:
+                success = False
+                sample = next(iter(diff))
+                print(f"  {label} example: {str(sample[1] if name == 'faces' else sample)[:650]}")
+    return success
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("replay", type=Path)
+    args = parser.parse_args()
+    raise SystemExit(0 if compare(args.reference, args.replay) else 1)

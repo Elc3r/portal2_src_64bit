@@ -383,7 +383,7 @@ if args.context:
     for state, visibility in (("signage", 1), ("hidden", 2)):
         check(re.search(rf'"ConnectionVisiblity"\s+"{visibility}"', saved(state)), "Visibility did not persist")
         vmf = (run / f"{prefix}_{state}.vmf").read_text()
-        check("doorexit1\x1binstance:counter;Add" in vmf, f"Missing exit I/O in {state}")
+        check("doorexit2\x1binstance:counter;Add" in vmf, f"Missing exit I/O in {state}")
         check(vmf.count("indicator_toggle.vmf") == 1 and "signage/indicator_lights/" not in vmf,
               f"Wrong toggle or unexpected dots in {state}")
         check(vmf.count("signage/shape05") == (2 if visibility == 1 else 0), f"Wrong sign count in {state}")
@@ -392,7 +392,7 @@ if args.context:
         # that VBSP resolves a real side for each sign in the compiled map.
         bsp = compile_chamber(state)
         if bsp is not None:
-            check(b"doorexit1-counter" in bsp, "Missing compiled exit logic")
+            check(b"doorexit2-counter" in bsp, "Missing compiled exit logic")
             if visibility == 1:
                 check_timer_panel(bsp, 912)
                 check(bsp.count(b'"targetname" "@button5_indicator"') == 2, "Unwired shape overlays")
@@ -617,8 +617,8 @@ if preview:
     check(abs(x - 192) < 2 and abs(y + 96) < 2 and abs(z - 64) < 2, f"Wrong spawn {positions[0]}")
     check(float(positions[1][1]) > 64, f"Could not walk through the entrance {positions[1]}")
     check_timer_panel(bsp, 752)
-    events = ("doorexit1-counter.Add(1)", "indicator_toggle10-texture_toggle.SetTextureIndex(1)",
-              "indicator_panel11-indicator_panel.Start()", "@exit_door.Open()", "doorexit1-counter.Subtract(1)",
+    events = ("doorexit2-counter.Add(1)", "indicator_toggle10-texture_toggle.SetTextureIndex(1)",
+              "indicator_panel11-indicator_panel.Start()", "@exit_door.Open()", "doorexit2-counter.Subtract(1)",
               "indicator_toggle10-texture_toggle.SetTextureIndex(0)", "@exit_door.Close()")
     times = []
     for event in events:
@@ -640,17 +640,17 @@ for name, delay in (("undo", 3), ("test", 4)):
     check(re.search(rf'"ITEM_PROPERTY_TIMER_DELAY"\s+"{delay}"', data), f"Incorrect {name} timer")
 vmf = (run / f"{prefix}_test.vmf").read_text()
 check(vmf.count("$no_player_start 1") == 3 and "$no_player_start 0" not in vmf, "Wrong developer export spawn")
-check("$timer_delay 4" in vmf and "doorexit1\x1binstance:counter;Add" in vmf, "Missing timer or exit wire")
+check("$timer_delay 4" in vmf and "doorexit2\x1binstance:counter;Add" in vmf, "Missing timer or exit wire")
 check("indicator_toggle.vmf" in vmf and "@button5_indicator" in vmf and
       "signage/indicator_lights/indicator_lights_floor" in vmf and
       "signage/indicator_lights/indicator_lights_corner_floor" in vmf, "Missing indicator lights")
-for name, mode, target in (("solo", 0, 1), ("coop", 1, 4)):
+for name, mode, target in (("solo", 0, 2), ("coop", 1, 3)):
     save = (run / f"{prefix}_{name}.p2c").read_text()
     check(re.search(rf'"Coop"\s+"{mode}"', save) and
           re.search(rf'"Sender"\s+"5"\s+"Receiver"\s+"{target}"', save), f"Incorrect {name} mode or wiring")
 coop = (run / f"{prefix}_coop.vmf").read_text()
-check("$start_open 0" in vmf and "$start_locked 1" in coop and "doorexit4\x1binstance:counter;Add" in coop
-      and "door_entrance_coop_1.vmf" in coop and "door_exit_coop_1.vmf" in coop, "Incorrect exit logic")
+check("$start_open 0" in vmf and "$start_locked 1" in coop and "doorexit3\x1binstance:counter;Add" in coop
+      and "door_entrance_coop_1.vmf" in coop and re.search(r"door_exit_coop_[1-4]\.vmf", coop), "Incorrect exit logic")
 cube = (run / f"{prefix}_cube.p2c").read_text()
 check(len(re.findall(r'"ITEM_PROPERTY_DROPPER_ENABLED"\s+"0"', cube)) == 2 and
       "CONNECTION_BOX_DROPPER" in cube, "Disabled dropper pair lost")

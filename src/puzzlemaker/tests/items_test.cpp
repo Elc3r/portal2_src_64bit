@@ -486,38 +486,38 @@ int main( int argc, char **argv )
 		CHECK( check.ItemIssues(catalog)[4] == NoConnections && check.Valid(catalog) );
 	}
 	// CPuzzleMaker::NewPuzzle also creates two inactive cooperative doors.
-	// Their zeroed transforms do not take part in collision detection.
-	Chamber withCoop = c;
-	for ( Item &item : withCoop.items )
-		item.properties = catalog.at(item.type).defaults;
-	for ( int i = 0; i < 2; ++i )
-	{
-		withCoop.items[i].properties["Enabled"] = "1";
-		Item door = Make(i ? "ITEM_COOP_EXIT_DOOR" : "ITEM_COOP_ENTRY_DOOR",Cell());
-		door.deletable = false;
-		door.properties = { {"Enabled","0"}, {"DoorInstanceID","0"}, {"Facing","0 0 0"},
-			{"ITEM_PROPERTY_CONNECTION_COUNT","0"}, {"ITEM_PROPERTY_START_OPEN","1"} };
-		withCoop.connections.push_back({i,int32_t(withCoop.items.size()),"CONNECTION_BARRIER_ANCHOR_TO_EXTENT"});
-		withCoop.items.push_back(door);
-	}
-	CHECK( withCoop.Valid(catalog) && withCoop.Budget(catalog) == c.Budget(catalog) );
+	// Their shared transforms do not take part in collision detection.
+	Chamber withCoop;
+	withCoop.Initialize(catalog);
+	CHECK( withCoop.items.size() == 5 && withCoop.connections.size() == 2 );
+	CHECK( withCoop.Valid(catalog) );
+	CHECK( withCoop.items[0].pos == withCoop.items[1].pos && withCoop.items[2].pos == withCoop.items[3].pos );
+	CHECK( withCoop.items[1].properties.at("DoorInstanceID") == "0" );
+	CHECK( catalog.at("ITEM_ENTRY_DOOR").DoorInstanceCount() == 7 );
+	CHECK( catalog.at("ITEM_COOP_ENTRY_DOOR").DoorInstanceCount() == 1 );
+	CHECK( catalog.at("ITEM_EXIT_DOOR").DoorInstanceCount() == 4 );
+	CHECK( catalog.at("ITEM_COOP_EXIT_DOOR").DoorInstanceCount() == 4 );
+	Chamber solo = c;
+	solo.items[0] = withCoop.items[0];
+	solo.items[1] = withCoop.items[2];
+	CHECK( withCoop.Budget(catalog) == solo.Budget(catalog) );
 	{
 		Chamber paired = withCoop;
 		CHECK( paired.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{2,3,0})) );
 		CHECK( paired.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{4,3,0})) );
-		CHECK( paired.Connect(catalog,5,1,"CONNECTION_STANDARD") && !ExitOpen(paired.items[1]) );
-		CHECK( paired.SetProperty(catalog,1,"ITEM_PROPERTY_START_OPEN","1") );
-		CHECK( paired.Connect(catalog,6,1,"CONNECTION_STANDARD") && ExitOpen(paired.items[1]) );
+		CHECK( paired.Connect(catalog,5,2,"CONNECTION_STANDARD") && !ExitOpen(paired.items[2]) );
+		CHECK( paired.SetProperty(catalog,2,"ITEM_PROPERTY_START_OPEN","1") );
+		CHECK( paired.Connect(catalog,6,2,"CONNECTION_STANDARD") && ExitOpen(paired.items[2]) );
 		CHECK( paired.SetProperty(catalog,0,"ITEM_PROPERTY_DOOR_IS_COOP","1") );
-		CHECK( paired.Cooperative() && paired.Valid(catalog) && ExitOpen(paired.items[4]) );
-		CHECK( paired.items[4].pos == c.items[1].pos && paired.items[3].angles == c.items[0].angles );
-		CHECK( paired.items[4].properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "2" );
-		CHECK( paired.SetProperty(catalog,4,"ITEM_PROPERTY_COOP_EXIT_STARTS_LOCKED","1") );
-		CHECK( paired.Disconnect(5,4,"CONNECTION_STANDARD") && !ExitOpen(paired.items[4]) );
-		CHECK( paired.Remove(6) && ExitOpen(paired.items[4]) && ExitOpen(paired.items[1]) );
-		CHECK( paired.Connect(catalog,5,4,"CONNECTION_STANDARD") && !ExitOpen(paired.items[4]) );
-		CHECK( SwitchDoors(paired,catalog,false) && !paired.Cooperative() && !ExitOpen(paired.items[1]) );
-		CHECK( paired.Disconnect(5,1,"CONNECTION_STANDARD") && ExitOpen(paired.items[1]) );
+		CHECK( paired.Cooperative() && paired.Valid(catalog) && ExitOpen(paired.items[3]) );
+		CHECK( paired.items[3].pos == c.items[1].pos && paired.items[1].angles == c.items[0].angles );
+		CHECK( paired.items[3].properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "2" );
+		CHECK( paired.SetProperty(catalog,3,"ITEM_PROPERTY_COOP_EXIT_STARTS_LOCKED","1") );
+		CHECK( paired.Disconnect(5,3,"CONNECTION_STANDARD") && !ExitOpen(paired.items[3]) );
+		CHECK( paired.Remove(6) && ExitOpen(paired.items[3]) && ExitOpen(paired.items[2]) );
+		CHECK( paired.Connect(catalog,5,3,"CONNECTION_STANDARD") && !ExitOpen(paired.items[3]) );
+		CHECK( SwitchDoors(paired,catalog,false) && !paired.Cooperative() && !ExitOpen(paired.items[2]) );
+		CHECK( paired.Disconnect(5,2,"CONNECTION_STANDARD") && ExitOpen(paired.items[2]) );
 		paired.connections.pop_back();
 		CHECK( !SwitchDoors(paired,catalog,true) && paired.items[0].Active() && !paired.Cooperative() );
 	}

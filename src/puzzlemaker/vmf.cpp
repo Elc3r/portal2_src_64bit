@@ -1557,9 +1557,9 @@ bool Exporter::ExportItem( const Object &obj )
 	}
 	if ( entry || exit )
 	{
-		size_t tail = entry ? (coop ? 4 : 5) : 2;
-		if ( def.instances.size() <= tail || index >= def.instances.size()-tail ) return false;
-		size_t frame = def.instances.size() - tail + (!white && !(coop && entry));
+		const size_t corridors = def.DoorInstanceCount();
+		if ( index >= corridors ) return false;
+		size_t frame = corridors + (!white && !(coop && entry));
 		// Hallways are anchored at the floor. The frame surrounds a
 		// 128-unit aperture and is authored around its center.
 		if ( !InstanceAt(def,frame,obj.origin+Cell(0,0,64),item.angles,"") ) return false;

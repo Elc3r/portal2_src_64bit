@@ -313,6 +313,24 @@ bool ReadExport( KeyValues *kv, Definition &def )
 }
 }
 
+// Save in item property enumeration order. The order in editoritems.txt
+// is local to each definition and differs from the v14 file format.
+void WriteItemProperties( KeyValues &out, const Fields &fields )
+{
+	for ( const Property &prop : properties )
+	{
+		auto field = fields.find(std::string("ITEM_PROPERTY_") + prop.puzzle);
+		if ( field != fields.end() ) out.SetString(field->first.c_str(),field->second.c_str());
+	}
+	// Preserve additional fields from other editor versions. The base item
+	// and door extra data follow the numbered properties in the save.
+	for ( const auto &field : fields )
+	{
+		if ( field.first == "DoorInstanceID" || field.first == "Enabled" || field.first == "Facing" ) continue;
+		if ( !out.FindKey(field.first.c_str()) ) out.SetString(field.first.c_str(),field.second.c_str());
+	}
+}
+
 bool ParseCatalog( KeyValues &root, Catalog &catalog )
 {
 	if ( V_stricmp(root.GetName(),"ItemData") )

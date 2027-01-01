@@ -238,8 +238,8 @@ void WritePuzzle( KeyValues &root, const Chamber &c, const PuzzleFilesInfo_t &in
 	root.SetUint64("FileID",info.m_uFileID);
 	root.SetUint64("Timestamp_Created",info.m_uTimeStamp_Created);
 	root.SetUint64("Timestamp_Modified",info.m_uTimeStamp_Modified);
-	root.SetInt("Coop",info.m_bIsCoop);
 	root.SetFloat("CompileTime",c.compileTime);
+	root.SetInt("Coop",info.m_bIsCoop);
 	root.SetInt("PreviewDirty",dirty);
 	WriteGrid(root,c.grid);
 	KeyValues *items = Append(&root,"Items");
@@ -251,15 +251,22 @@ void WritePuzzle( KeyValues &root, const Chamber &c, const PuzzleFilesInfo_t &in
 		k->SetString("Type",item.type.c_str());
 		k->SetInt("Deletable",item.deletable);
 		SetCell(*k,"VoxelPos",item.pos);
-		SetCell(*k,"Angles",item.angles);
 		char vec[64];
 		V_snprintf(vec,sizeof(vec),"%.9g %.9g %.9g",item.local[0],item.local[1],item.local[2]);
 		k->SetString("LocalPos",vec);
+		SetCell(*k,"Angles",item.angles);
+		WriteItemProperties(*k,item.properties);
+		auto facing = item.properties.find("Facing");
+		k->SetString("Facing",facing == item.properties.end() ? "0 0 0" : facing->second.c_str());
 		// SaveExtraData (Mach-O 0x332ad). The spelling is part of the P2C format.
 		k->SetInt("ConnectionVisiblity",int32_t(item.visibility));
 		if ( item.type == "ITEM_CATAPULT" ) k->SetFloat("CatapultHeight",item.catapultHeight);
-		for ( const auto &field : item.properties )
-			k->SetString(field.first.c_str(),field.second.c_str());
+		// SaveExtraData writes a float even though LoadExtraData reads an integer.
+		// ELF 0xdad70 / 0xdad00, Mach-O 0xb6f20 / 0xb6ea0.
+		auto id = item.properties.find("DoorInstanceID");
+		if ( id != item.properties.end() ) k->SetFloat("DoorInstanceID",V_atof(id->second.c_str()));
+		auto enabled = item.properties.find("Enabled");
+		if ( enabled != item.properties.end() ) k->SetString("Enabled",enabled->second.c_str());
 	}
 	KeyValues *links = Append(&root,"Connections");
 	for ( const Connection &link : c.connections )
@@ -309,7 +316,18 @@ bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &d
 			bool reserved = item.type == "ITEM_CATAPULT" && !V_stricmp(v->GetName(),"CatapultHeight");
 			for ( const char *key : { "Index", "Type", "VoxelPos", "LocalPos", "Angles", "Deletable", "ConnectionVisiblity" } )
 				reserved |= !V_stricmp(key,v->GetName());
-			if ( !reserved )
+			if ( !V_stricmp(v->GetName(),"DoorInstanceID") )
+			{
+				// Retail files store e.g. "6.000000". Normalize before selecting
+				// the instance, retaining support for integer-only older files.
+				const char *value = v->GetString();
+				char *end;
+				double id = std::strtod(value,&end);
+				if ( end == value || *end || !std::isfinite(id) || id < -1 || id > 999 || std::floor(id) != id )
+					return false;
+				if ( id >= 0 ) item.properties["DoorInstanceID"] = std::to_string(int(id));
+			}
+			else if ( !reserved )
 				item.properties[v->GetName()] = v->GetString();
 		}
 		c.items.push_back(item);

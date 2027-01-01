@@ -19,6 +19,18 @@ bool DoorPair( const Item &solo, const Item &coop )
 }
 }
 
+// GetNumDoorInstances (Mach-O 0xbb050, 0xbb930, 0xba960 and 0xb9800).
+// Only the leading instances are corridors. Frames and elevators follow.
+size_t Definition::DoorInstanceCount() const
+{
+	if ( type == "ITEM_COOP_ENTRY_DOOR" ) return instances.size() >= 5 ? 1 : 0;
+	size_t tail;
+	if ( type == "ITEM_ENTRY_DOOR" ) tail = 5;
+	else if ( type == "ITEM_EXIT_DOOR" || type == "ITEM_COOP_EXIT_DOOR" ) tail = 2;
+	else return 0;
+	return instances.size() > tail ? instances.size() - tail : 0;
+}
+
 bool IsExitDoor( const Item &door )
 {
 	return door.type == "ITEM_EXIT_DOOR" || door.type == "ITEM_COOP_EXIT_DOOR";

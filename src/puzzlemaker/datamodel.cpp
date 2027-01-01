@@ -1,4 +1,5 @@
 #include "datamodel.h"
+#include "vstdlib/random.h"
 #include <utility>
 #include <algorithm>
 
@@ -41,7 +42,7 @@ bool Grid::Resize( Cell next )
 				Cell p(x,y,z);
 				Voxel &v = resized[(size_t(z)*(next.y+1)+y)*(next.x+1)+x];
 				v = At(p);
-				if ( x == next.x || y == next.y || z == next.z )
+				if ( !Contains(p) || x == next.x || y == next.y || z == next.z )
 					v.solid = true;
 			}
 	size = next;
@@ -101,19 +102,20 @@ std::vector<Cell> Grid::SelectFaces( Cell start, Cell end, int face, bool flood 
 void Chamber::Initialize()
 {
 	*this = Chamber();
-	for ( int x = 0; x < 8; ++x )
-		for ( int y = 0; y < 6; ++y )
-		{
-			for ( int z = 0; z < 4; ++z )
+	// Retail v14 also clears the Solid bits on the positive boundary layer.
+	// Grid::Solid continues to block travel outside the playable volume.
+	const Cell size = grid.Size();
+	for ( int x = 0; x <= size.x; ++x )
+		for ( int y = 0; y <= size.y; ++y )
+			for ( int z = 0; z <= size.z; ++z )
 			{
-				Voxel &v = grid.At( Cell(x,y,z) );
+				Voxel &v = grid.At({x,y,z});
 				v.solid = false;
 				if ( x < 3 && y < 3 && z < 3 )
 					for ( bool &portal : v.portal )
 						portal = false;
+				if ( x < size.x && y < size.y && z == size.z ) v.portal[2] = false;
 			}
-			grid.Portal( Cell(x,y,3), 5 ) = false;
-		}
 	// The exit also paints the shared positive X and Y boundary faces.
 	for ( int x = 5; x <= 8; ++x )
 		for ( int y = 5; y <= 6; ++y )
@@ -131,6 +133,36 @@ void Chamber::Initialize()
 	fixed( "ITEM_ENTRY_DOOR", {1,0,0}, {-90,-90,0} );
 	fixed( "ITEM_EXIT_DOOR", {6,5,0}, {-90,90,0} );
 	fixed( "ITEM_OBSERVATION_ROOM", {7,2,3}, {-90,0,0} );
+}
+
+void Chamber::Initialize( const Catalog &catalog )
+{
+	Initialize();
+	// Each door creates its inactive partner immediately. Their item indices
+	// are also used in connection endpoints and VMF target names.
+	Item entry = items[0], exit = items[1];
+	entry.type = "ITEM_COOP_ENTRY_DOOR";
+	exit.type = "ITEM_COOP_EXIT_DOOR";
+	items.insert(items.begin()+1,std::move(entry));
+	items.insert(items.begin()+3,std::move(exit));
+	connections.push_back({0,1,"CONNECTION_BARRIER_ANCHOR_TO_EXTENT"});
+	connections.push_back({2,3,"CONNECTION_BARRIER_ANCHOR_TO_EXTENT"});
+
+	for ( Item &item : items )
+	{
+		auto found = catalog.find(item.type);
+		if ( found == catalog.end() ) continue;
+		const Definition &def = found->second;
+		item.properties = def.defaults;
+		item.properties["Facing"] = "0 0 0";
+		const size_t count = def.DoorInstanceCount();
+		if ( count )
+		{
+			// CItemBaseDoor::OnCreated (ELF 0xd9170). Choose only once.
+			item.properties["DoorInstanceID"] = std::to_string(RandomInt(0,int(count-1)));
+			item.properties["Enabled"] = item.type == "ITEM_COOP_ENTRY_DOOR" || item.type == "ITEM_COOP_EXIT_DOOR" ? "0" : "1";
+		}
+	}
 }
 
 void History::Reset()

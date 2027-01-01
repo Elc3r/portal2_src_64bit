@@ -140,9 +140,11 @@ struct Definition
 	Fields defaults, variables;
 	std::map<std::string,int32_t> indices;
 	std::map<std::string,Fields> inputs, outputs;
+	size_t DoorInstanceCount() const;
 };
 using Catalog = std::map<std::string,Definition>;
 bool ParseCatalog( KeyValues &root, Catalog &catalog );
+void WriteItemProperties( KeyValues &out, const Fields &fields );
 
 enum class ConnectionVisibility : int32_t { Antline, Signage, Hidden };
 
@@ -207,6 +209,7 @@ struct Chamber
 	std::vector<Connection> connections;
 	float compileTime = 15.0f;
 	void Initialize();
+	void Initialize( const Catalog &catalog );
 	bool Place( const Catalog &catalog, Item item, int moving = -1 );
 	bool Copy( const Catalog &catalog, int index, Cell destination, const Cell *angles = nullptr );
 	bool Remove( int index );
