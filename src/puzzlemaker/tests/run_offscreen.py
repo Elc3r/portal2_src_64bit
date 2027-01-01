@@ -135,10 +135,18 @@ if args.context:
     def colors(data):
         return data.split('"Portal0"', 1)[1].split('"Items"', 1)[0]
 
-    for state in ("wall", "button", "wired", "links", "background", "volume", "orbit", "visibility", "signs"):
+    for state in ("wall", "button", "wired", "links", "background", "volume", "orbit", "visibility", "signs",
+                  "disabled", "cube_menu"):
         check((run / f"{prefix}_{state}.jpg").read_bytes().startswith(b"\xff\xd8"), f"Missing {state} menu test")
     check(colors(saved("base")) != colors(saved("surface")), "Portalable checkbox did not change the wall")
     check('"ChamberSize"\t\t"8 7 4"' in saved("carved"), "Carve did not move the wall")
+    for state, seconds in (("off", 0), ("three", 3), ("limit", 30), ("below", 29)):
+        check(re.search(rf'"ITEM_PROPERTY_TIMER_DELAY"\s+"{seconds}"', saved(state)), f"Timer failed at {state}")
+    check("$timer_delay 0" in (run / f"{prefix}_off.vmf").read_text(), "Disabled timer did not export")
+    check(re.findall(r'"ITEM_PROPERTY_CUBE_TYPE"\s+"(\d+)"', saved("sphere")) == ["3", "3"],
+          "Flyout choice did not update both cube and dropper")
+    check("$cube_type 3" in (run / f"{prefix}_sphere.vmf").read_text(), "Sphere type lost on reload or export")
+    check(not re.search(r'"ConnectionVisiblity"\s+"[12]"', saved("hover")), "Hover committed visibility")
     for action, expected in (("timer", 0), ("connected", 1), ("unlinked", 0), ("restored", 1)):
         data = saved(action)
         check(re.search(r'"ITEM_PROPERTY_TIMER_DELAY"\s+"4"', data), f"Incorrect timer in {action}")
@@ -171,7 +179,7 @@ if args.context:
             for y in range(6):
                 check(row(black, layer, z, y)[1:9] == "00000000", f"Volume toggle missed {layer} {z} {y}")
     check("Unsaved chamber" not in console, "Context test left unsaved changes")
-    print("Context menus, volume edits, timer, wiring, undo, visibility and VMF export passed")
+    print("Context menus, flyouts, volume edits, timer limits, wiring, undo, visibility and VMF export passed")
     sys.exit(0)
 
 if args.cursor:

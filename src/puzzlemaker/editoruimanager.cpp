@@ -46,7 +46,7 @@ struct Option
 };
 
 static const Option options[] = {
-	{ "ITEM_PROPERTY_TIMER_DELAY", "Timer (s)", 1, 30 },
+	{ "ITEM_PROPERTY_TIMER_DELAY", "Timer (s)", 0, 30 },
 	{ "ITEM_PROPERTY_TIMER_SOUND", "Timer sound", 0, 1 },
 	{ "ITEM_PROPERTY_START_ENABLED", "Start enabled", 0, 1 },
 	{ "ITEM_PROPERTY_START_DEPLOYED", "Start deployed", 0, 1 },
@@ -196,7 +196,7 @@ bool CPuzzleMaker::ClickOption()
 	return ChangeOption(index,x < 24 ? -1 : 1);
 }
 
-bool CPuzzleMaker::ChangeOption( size_t index, int delta )
+bool CPuzzleMaker::ChangeOption( size_t index, int delta, int target )
 {
 	if ( selected < 0 || size_t(selected) >= chamber.items.size() ) return false;
 	const Item &item = chamber.items[selected];
@@ -206,9 +206,34 @@ bool CPuzzleMaker::ChangeOption( size_t index, int delta )
 	const Option &option = *fields[index];
 	ExtentOptions extents;
 	if ( !option.key && !extents.Read(chamber,selected) ) { Message("Incomplete item"); return true; }
-	int value = (option.key ? Value(item,def,option) : extents.Field(option)) + delta;
-	if ( value > option.last ) value = option.first;
-	if ( value < option.first ) value = option.last;
+	const int current = option.key ? Value(item,def,option) : extents.Field(option);
+	const bool timer = option.key && !V_strcmp(option.key,"ITEM_PROPERTY_TIMER_DELAY");
+	int value = current + delta;
+	if ( target >= 0 )
+	{
+		if ( !option.key || target < option.first || target > option.last ) return false;
+		value = target;
+	}
+	else if ( timer )
+	{
+		// CEditorUITimerItem::ButtonClicked (ELF 0xb7450). Zero disables the timer.
+		Play(delta > 0 ? "P2Editor.MenuIncrement" : "P2Editor.MenuDecrement");
+		if ( delta > 0 ) value = current == 0 ? 3 : MIN(current+1,option.last);
+		else value = current <= 2 ? current : current == 3 ? 0 : current-1;
+	}
+	else
+	{
+		if ( value > option.last ) value = option.first;
+		if ( value < option.first ) value = option.last;
+	}
+	if ( target >= 0 )
+	{
+		// FlyoutMenuItemCallback (Mach-O 0x63220). Panel angles decrease with the index.
+		if ( !V_strcmp(option.key,"ITEM_PROPERTY_ANGLED_PANEL_TYPE") )
+			Play(current < value ? "P2Editor.LowerPanel" : "P2Editor.RaisePanel");
+		else Play("P2Editor.MenuFocus");
+	}
+	if ( current == value ) return true;
 	Chamber next = chamber;
 	if ( !option.key ) extents.Field(option) = value;
 	if ( option.key ? next.SetProperty(catalog,selected,option.key,std::to_string(value)) :
@@ -226,6 +251,9 @@ bool CPuzzleMaker::ChangeOption( size_t index, int delta )
 					break;
 				}
 		Changed();
+		if ( timer )
+			for ( auto &row : context )
+				if ( row.IsTimer() ) row.choice = value;
 	}
 	else Message("Property would invalidate this item");
 	return true;
@@ -301,14 +329,17 @@ void CPuzzleMaker::OpenContext()
 			     !V_strcmp(option.key,"ITEM_PROPERTY_DROPPER_FALL_STRAIGHT_DOWN") ||
 			     !V_strncmp(option.key,"ITEM_PROPERTY_PISTON_LIFT_",26) ) continue;
 			int value = Value(item,def,option);
-			bool check = option.first == 0 && option.last == 1;
-			context.emplace_back(ContextAction::Property,OptionLabel(localize,option),
-			                     check ? L"" : OptionValue(localize,option,value));
+			const bool timer = !V_strcmp(option.key,"ITEM_PROPERTY_TIMER_DELAY");
+			const bool choices = !timer && (option.last > 1 || !V_strcmp(option.key,"ITEM_PROPERTY_BARRIER_TYPE") ||
+			                       !V_strcmp(option.key,"ITEM_PROPERTY_BARRIER_HAZARD_TYPE"));
+			ContextAction action = timer ? ContextAction::Timer : choices ? ContextAction::Choices : ContextAction::Property;
+			context.emplace_back(action,OptionLabel(localize,option),choices ? L">" : L"");
 			ContextRow &row = context.back();
 			row.index = int(i);
 			row.separator = firstProperty && context.size() > 2;
 			firstProperty = false;
-			if ( check ) row.checked = value;
+			if ( timer ) row.choice = value;
+			else if ( !choices ) row.checked = value;
 		}
 		ContextRow &remove = add(ContextAction::Delete,{"ContextMenu_delete_item","Delete item"},L"Del");
 		remove.disabled = !item.deletable || !def.deletable;
@@ -359,9 +390,51 @@ void CPuzzleMaker::OpenContext()
 	add(ContextAction::Void,volume ? Caption{"ContextMenu_void","Void"} : faceActions[0],L"-");
 }
 
-void CPuzzleMaker::ContextConnections()
+void CPuzzleMaker::ShowFlyout( int owner )
 {
-	context.emplace_back(ContextAction::Title,CaptionText(localize,{"ContextMenu_connections","Connections"}),L"");
+	if ( size_t(owner) >= context.size() || size_t(selected) >= chamber.items.size() ) return;
+	const ContextRow &row = context[owner];
+	if ( !row.HasFlyout() || row.disabled ) return;
+	flyout = Flyout();
+	flyout.owner = owner;
+	flyout.shownAt = Plat_FloatTime();
+	auto &rows = flyout.rows;
+	if ( row.action == ContextAction::Visibility )
+	{
+		// Original localization tokens also contain a spelling error.
+		static const Caption modes[] = {
+			{"ContextMenu_connection_visibilty_antline","Antline"},
+			{"ContextMenu_connection_visibilty_signage","Signage"},
+			{"ContextMenu_connection_visibilty_none","None"}
+		};
+		rows.emplace_back(ContextAction::Title,row.name,L"");
+		for ( int i = 0; i < ARRAYSIZE(modes); ++i )
+		{
+			rows.emplace_back(ContextAction::SetVisibility,CaptionText(localize,modes[i]),L"");
+			rows.back().index = i;
+			rows.back().checked = int(chamber.items[selected].visibility) == i;
+		}
+		return;
+	}
+	if ( row.action == ContextAction::Choices )
+	{
+		const Item &item = chamber.items[selected];
+		const Definition &def = catalog.at(item.type);
+		const auto fields = Options(def);
+		if ( size_t(row.index) >= fields.size() ) return;
+		const Option &option = *fields[row.index];
+		const int current = Value(item,def,option);
+		rows.emplace_back(ContextAction::Title,row.name,L"");
+		for ( int i = option.first; i <= option.last; ++i )
+		{
+			rows.emplace_back(ContextAction::SetChoice,OptionValue(localize,option,i),L"");
+			rows.back().index = row.index;
+			rows.back().choice = i;
+			rows.back().checked = i == current;
+		}
+		return;
+	}
+	rows.emplace_back(ContextAction::Title,CaptionText(localize,{"ContextMenu_connections","Connections"}),L"");
 	for ( size_t i = 0; i < chamber.connections.size(); ++i )
 	{
 		const Connection &link = chamber.connections[i];
@@ -373,12 +446,12 @@ void CPuzzleMaker::ContextConnections()
 		std::wstring name = Translate(localize,sub ? "#"+sub->name : "",item.type);
 		if ( link.type == "CONNECTION_TBEAM_POLARITY" )
 			name += L" (" + CaptionText(localize,{"ContextMenu_polarity","Polarity"}) + L")";
-		context.emplace_back(ContextAction::RemoveLink,name,L"#"+std::to_wstring(other+1));
-		context.back().index = int(i);
+		rows.emplace_back(ContextAction::RemoveLink,name,L"#"+std::to_wstring(other+1));
+		rows.back().index = int(i);
 	}
 }
 
-void CPuzzleMaker::ContextCommand( const ContextRow &row, bool decrement )
+void CPuzzleMaker::ContextCommand( const ContextRow &row )
 {
 	switch ( row.action )
 	{
@@ -389,28 +462,16 @@ void CPuzzleMaker::ContextCommand( const ContextRow &row, bool decrement )
 	case ContextAction::Solid: EditFace(false); break;
 	case ContextAction::Void: EditFace(true); break;
 	case ContextAction::Portal: EditPortal(Chamber::PortalEdit::Toggle); break;
-	case ContextAction::Property: ChangeOption(row.index,decrement ? -1 : 1); break;
+	case ContextAction::Property: ChangeOption(row.index,1); break;
 	case ContextAction::Delete: OnKeyCodeTyped(KEY_DELETE); break;
 	case ContextAction::Connect: Action(3); break;
+	case ContextAction::SetChoice: ChangeOption(row.index,0,row.choice); break;
+	case ContextAction::Timer:
 	case ContextAction::Visibility:
-		if ( size_t(selected) < chamber.items.size() )
-		{
-			// Original localization tokens also contain a spelling error.
-			static const Caption modes[] = {
-				{"ContextMenu_connection_visibilty_antline","Antline"},
-				{"ContextMenu_connection_visibilty_signage","Signage"},
-				{"ContextMenu_connection_visibilty_none","None"}
-			};
-			context.emplace_back(ContextAction::Title,row.name,L"");
-			for ( int i = 0; i < ARRAYSIZE(modes); ++i )
-			{
-				context.emplace_back(ContextAction::SetVisibility,CaptionText(localize,modes[i]),L"");
-				context.back().index = i;
-				context.back().checked = int(chamber.items[selected].visibility) == i;
-			}
-		}
-		break;
+	case ContextAction::Choices:
+	case ContextAction::Links: break; // ClickChrome keeps the parent menu open.
 	case ContextAction::SetVisibility:
+		Play("P2Editor.MenuFocus");
 		if ( size_t(selected) < chamber.items.size() && int(chamber.items[selected].visibility) != row.index )
 		{
 			history.Record(chamber);
@@ -418,7 +479,6 @@ void CPuzzleMaker::ContextCommand( const ContextRow &row, bool decrement )
 			Changed();
 		}
 		break;
-	case ContextAction::Links: ContextConnections(); break;
 	case ContextAction::RemoveLink:
 		if ( size_t(row.index) < chamber.connections.size() )
 		{
@@ -429,6 +489,7 @@ void CPuzzleMaker::ContextCommand( const ContextRow &row, bool decrement )
 				history.Record(chamber);
 				chamber = std::move(next);
 				Changed();
+				Play("P2Editor.DisconnectItems");
 			}
 		}
 		break;
@@ -446,6 +507,11 @@ void CPuzzleMaker::LoadAssets()
 	}
 	viewport.Init(fs,materialSystem,surface);
 	LoadChrome();
+	if ( frame )
+		for ( const char *sound : { "P2Editor.MenuFocus", "P2Editor.MenuSelect", "P2Editor.MenuIncrement",
+		                            "P2Editor.MenuDecrement", "P2Editor.LowerPanel", "P2Editor.RaisePanel",
+		                            "P2Editor.DisconnectItems" } )
+			frame->PrecacheSound(sound);
 	for ( const auto &entry : catalog )
 	{
 		const auto &subtypes = entry.second.subtypes;
@@ -614,7 +680,7 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 
 void CPuzzleMaker::ClearSelection()
 {
-	context.clear();
+	CloseContext();
 	rightClick = false;
 	connectFrom = selected = tile = face = -1;
 	selection.clear();
@@ -842,7 +908,7 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	}
 	if ( code == MOUSE_RIGHT || code == MOUSE_MIDDLE )
 	{
-		if ( !context.empty() ) { context.clear(); return; }
+		if ( !context.empty() ) { CloseContext(); return; }
 		if ( OverChrome() ) { menu = -1; return; }
 		if ( dragging || copying || connectFrom >= 0 || tile >= 0 ) { ClearSelection(); return; }
 		pressX = mouseX;
@@ -957,14 +1023,14 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	if ( code == KEY_ESCAPE || code == STEAMCONTROLLER_B || code == KEY_XBUTTON_B )
 	{
 		if ( IsCompiling() ) CancelCompile();
-		else if ( !context.empty() ) context.clear();
+		else if ( !context.empty() ) CloseContext();
 		else if ( menu >= 0 ) menu = -1;
 		else if ( selected >= 0 || tile >= 0 || face >= 0 ) ClearSelection();
 		else Command("gameui_activate");
 		return;
 	}
 	if ( IsCompiling() ) return;
-	context.clear();
+	CloseContext();
 	menu = -1;
 	bool ctrl = input->IsKeyDown(KEY_LCONTROL) || input->IsKeyDown(KEY_RCONTROL);
 	// Both ELF 0x104210 and Mach-O 0xfd790 use the Control mask for Meta.

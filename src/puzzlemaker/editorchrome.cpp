@@ -121,27 +121,63 @@ struct Layout
 // painting in the same coordinate system, including edge clamping.
 namespace
 {
+enum ChromeTexture
+{
+	MainMenu, ToolbarPlay, ToolbarUndo, ToolbarRedo, ToolbarView, FlyoutArrow, TimerUp, TimerDown,
+	LcdStart, LcdTimer, LcdNoReset, LcdNull, LcdZero, TextureCount = LcdZero + 10
+};
+
+// CEditorUITimerItem::ResizeSubMenuItem / SetItemPos (Mach-O 0x82bf0 / 0x82d60).
+struct TimerLayout
+{
+	enum { Button = 24, Height = 2*Button + 6 };
+	int x, up, down;
+
+	TimerLayout( int left, int top ) :
+		x(left+3), up(top+Height/4-Button/2), down(top+Height-Height/4-Button/2) {}
+
+	int Hit( int mx, int my ) const
+	{
+		if ( mx < x || mx >= x+Button ) return 0;
+		if ( my >= up && my < up+Button ) return 1;
+		if ( my >= down && my < down+Button ) return -1;
+		return 0;
+	}
+};
+
 struct Popup
 {
 	int x, y, width, height, hover = -1;
+	bool contains = false;
 	std::vector<int> tops;
 	template <typename Rows, typename Title>
-	Popup( const Layout &l, const Rows &rows, Title title, int left, int top, int mx, int my )
+	Popup( const Layout &l, const Rows &rows, Title title, int left, int top, int mx, int my,
+	       const Popup *parent = nullptr, int owner = -1 )
 	{
 		width = MIN(l.w-4,MAX(l.menuWidth,l.h/2));
-		x = clamp(left,1,MAX(1,l.w-width-2));
 		height = 0;
 		for ( const auto &row : rows )
 		{
 			if ( row.separator ) height += l.row/3;
 			tops.push_back(height);
-			height += row.action == title ? l.title+l.row/6 : l.row;
+			height += row.action == title ? l.title+l.row/6 : row.IsTimer() ? TimerLayout::Height : l.row;
 		}
 		height += l.row/6;
+		if ( parent && size_t(owner) < parent->tops.size() )
+		{
+			// ShowFlyOutMenu (Mach-O 0x81160) anchors at the owning row's top.
+			left = parent->x+parent->width;
+			if ( left+width > l.w ) left = parent->x-width;
+			top = parent->y+parent->tops[owner];
+			if ( top+height > l.h ) top -= height;
+		}
+		x = parent ? clamp(left,0,MAX(0,l.w-width)) : clamp(left,1,MAX(1,l.w-width-2));
 		y = clamp(top,1,MAX(1,l.h-height-3));
-		if ( mx < x || mx >= x+width ) return;
+		contains = mx >= x && mx < x+width && my >= y && my < y+height;
+		if ( !contains ) return;
 		for ( size_t i = 0; i < rows.size(); ++i )
-			if ( rows[i].action != title && my >= y+tops[i] && my < y+tops[i]+l.row ) hover = int(i);
+			if ( rows[i].action != title && my >= y+tops[i] && my < y+tops[i]+(rows[i].IsTimer() ? TimerLayout::Height : l.row) )
+				hover = int(i);
 	}
 };
 }
@@ -155,8 +191,14 @@ bool CPuzzleMaker::OverChrome() const
 
 void CPuzzleMaker::LoadChrome()
 {
-	const char *names[] = { "mainmenu", "toolbar_play", "toolbar_undo", "toolbar_redo", "toolbar_view" };
-	for ( int i = 0; i < ARRAYSIZE(uiTextures); ++i )
+	const char *names[] = {
+		"mainmenu", "toolbar_play", "toolbar_undo", "toolbar_redo", "toolbar_view", "flyout_menu_icon",
+		"timer_button_up", "timer_button_down", "lcd_start", "lcdtimer", "lcdnoreset", "lcd_null",
+		"lcd0000", "lcd0001", "lcd0002", "lcd0003", "lcd0004", "lcd0005", "lcd0006", "lcd0007", "lcd0008", "lcd0009"
+	};
+	static_assert(ARRAYSIZE(names) == TextureCount,"Incomplete editor texture table");
+	uiTextures.assign(TextureCount,-1);
+	for ( int i = 0; i < TextureCount; ++i )
 	{
 		CUtlBuffer bytes;
 		Image image;
@@ -202,7 +244,7 @@ void CPuzzleMaker::UnloadChrome()
 
 void CPuzzleMaker::CloseChrome()
 {
-	context.clear();
+	CloseContext();
 	rightClick = rotating = false;
 	menu = -1;
 	palettePinned = paletteOpen = false;
@@ -249,17 +291,65 @@ void CPuzzleMaker::OpenChamberAction()
 #endif
 }
 
+// CEditorUISubMenuItem::FrameUpdate (ELF 0xb6c30). Crossing another
+// parent row starts the hide timer. Moving into the child cancels it.
+void CPuzzleMaker::UpdateFlyout( int hover, bool overParent, bool overChild )
+{
+	const double now = Plat_FloatTime();
+	const double delay = 0.3f;
+	if ( overChild || hover < 0 || !context[hover].HasFlyout() || context[hover].disabled )
+		hover = -1;
+	if ( hover != flyout.pending )
+	{
+		flyout.pending = hover;
+		flyout.openAt = now+delay;
+	}
+	if ( hover >= 0 && hover != flyout.owner && now >= flyout.openAt )
+	{
+		ShowFlyout(hover);
+		return;
+	}
+	if ( flyout.owner < 0 || hover == flyout.owner || overChild || !overParent )
+		flyout.hideAt = 0;
+	else if ( !flyout.hideAt )
+		flyout.hideAt = now+delay;
+	else if ( now >= flyout.hideAt )
+	{
+		flyout.rows.clear();
+		flyout.owner = -1;
+		flyout.hideAt = 0;
+	}
+}
+
 bool CPuzzleMaker::ClickChrome()
 {
 	Layout l(surface);
 	if ( !context.empty() )
 	{
 		Popup popup(l,context,ContextAction::Title,contextX,contextY,mouseX,mouseY);
-		if ( popup.hover < 0 ) { context.clear(); return true; }
-		ContextRow row = context[popup.hover];
+		Popup child(l,flyout.rows,ContextAction::Title,0,0,mouseX,mouseY,&popup,flyout.owner);
+		bool inChild = !flyout.rows.empty() && child.contains;
+		int hover = inChild ? child.hover : popup.hover;
+		if ( hover < 0 )
+		{
+			if ( !inChild && !popup.contains ) CloseContext();
+			return true;
+		}
+		ContextRow row = inChild ? flyout.rows[hover] : context[hover];
 		if ( row.disabled ) return true;
-		context.clear();
-		ContextCommand(row,mouseX < popup.x+popup.width/8);
+		if ( !row.IsTimer() ) Play("P2Editor.MenuSelect");
+		if ( row.HasFlyout() ) ShowFlyout(hover);
+		else if ( row.IsTimer() )
+		{
+			TimerLayout timer(popup.x,popup.y+popup.tops[hover]);
+			int step = timer.Hit(mouseX,mouseY);
+			if ( step ) ChangeOption(row.index,step);
+		}
+		else
+		{
+			CloseContext();
+			ContextCommand(row);
+		}
 		return true;
 	}
 	const int over = l.MenuAt(mouseX,mouseY);
@@ -400,7 +490,7 @@ void CPuzzleMaker::DrawChrome( int ox, int oy )
 	const int pw = size*4+2*pad, ph = size*8+l.tab;
 	const int over = l.MenuAt(mouseX,mouseY), tool = l.ToolAt(mouseX,mouseY);
 	const bool show = menu >= 0 || over >= 0 || tool >= 0 || paletteOpen || Plat_FloatTime() < chromeUntil;
-	icon(uiTextures[0],h/64,MAX(l.bar+4,h/26),h/4,h/16,Color(25,25,25,40));
+	icon(uiTextures[MainMenu],h/64,MAX(l.bar+4,h/26),h/4,h/16,Color(25,25,25,40));
 	if ( show )
 	{
 		const int edge = MAX(4,h/135), corner = l.bar-3;
@@ -434,7 +524,7 @@ void CPuzzleMaker::DrawChrome( int ox, int oy )
 		{
 			int cx = start+i*l.button+l.button/2;
 			if ( tool == i ) rect(cx-l.button/2,1,l.button,height-2,focus);
-			icon(uiTextures[i+1],cx-height/2,0,height,height,Color(255,255,255,tool == i ? 255 : 110));
+			icon(uiTextures[ToolbarPlay+i],cx-height/2,0,height,height,Color(255,255,255,tool == i ? 255 : 110));
 		}
 	}
 	// The grab strip stays visible while the menus are hidden.
@@ -479,43 +569,94 @@ void CPuzzleMaker::DrawChrome( int ox, int oy )
 	}
 	if ( !context.empty() )
 	{
-		Popup p(l,context,ContextAction::Title,contextX,contextY,mouseX,mouseY);
-		const int gutter = p.width/8;
-		rect(p.x,p.y+3,p.width,p.height,Color(0,0,0,52));
-		rect(p.x,p.y,p.width,p.height,Color(230,230,230,250));
-		rect(p.x,p.y,gutter,p.height,Color(202,202,202,250));
-		for ( size_t i = 0; i < context.size(); ++i )
+		Popup parent(l,context,ContextAction::Title,contextX,contextY,mouseX,mouseY);
+		Popup child(l,flyout.rows,ContextAction::Title,0,0,mouseX,mouseY,&parent,flyout.owner);
+		int previous = flyout.owner;
+		UpdateFlyout(parent.hover,parent.contains,!flyout.rows.empty() && child.contains);
+		if ( previous != flyout.owner && flyout.owner >= 0 )
+			child = Popup(l,flyout.rows,ContextAction::Title,0,0,mouseX,mouseY,&parent,flyout.owner);
+		auto drawPopup = [&]( const Popup &p, const std::vector<ContextRow> &rows, bool child ) {
+			const int gutter = p.width/8;
+			rect(p.x,p.y+3,p.width,p.height,Color(0,0,0,52));
+			rect(p.x,p.y,p.width,p.height,Color(230,230,230,250));
+			rect(p.x,p.y,gutter,p.height,Color(202,202,202,250));
+			for ( size_t i = 0; i < rows.size(); ++i )
+			{
+				const ContextRow &row = rows[i];
+				const int top = p.y+p.tops[i], mid = top+l.row/2;
+				if ( row.action == ContextAction::Title )
+				{
+					rect(p.x,top,p.width,l.title,rim);
+					label(smallFont,p.x+2,top+l.title/2,p.width-6,row.name,white,true);
+					continue;
+				}
+				if ( row.separator ) rect(p.x+gutter,top-l.row/6,p.width-gutter-4,1,gray);
+				if ( row.IsTimer() )
+				{
+					TimerLayout timer(p.x,top);
+					int hit = timer.Hit(mouseX,mouseY);
+					const int size = TimerLayout::Button, height = TimerLayout::Height;
+					icon(uiTextures[TimerUp],timer.x,timer.up,size,size,hit == 1 ? white : Color(195,195,195,255));
+					icon(uiTextures[TimerDown],timer.x,timer.down,size,size,hit == -1 ? white : Color(195,195,195,255));
+					const int seconds = row.choice;
+					const int display[] = { LcdStart, seconds ? LcdZero+seconds/10 : LcdNull,
+					                        seconds ? LcdZero+seconds%10 : LcdNull, seconds ? LcdTimer : LcdNoReset };
+					int x = p.x+35;
+					for ( int part : display )
+					{
+						icon(uiTextures[part],x,top,height/2,height,white);
+						x += height/2;
+					}
+					label(smallFont,x+pad,top+height/2,p.x+p.width-x-2*pad,row.name,dark);
+					continue;
+				}
+				if ( (int(i) == p.hover || (!child && int(i) == flyout.owner)) && !row.disabled )
+					rect(p.x+1,top,p.width-2,l.row,focus);
+				Color color = row.disabled ? gray : dark;
+				if ( row.action == ContextAction::Undo || row.action == ContextAction::Redo )
+					icon(uiTextures[row.action == ContextAction::Undo ? ToolbarUndo : ToolbarRedo],p.x+(gutter-l.row)/2,top,l.row,l.row,
+					     Color(255,255,255,row.disabled ? 65 : 255));
+				else if ( row.checked >= 0 )
+				{
+					int side = l.row/2, bx = p.x+(gutter-side)/2;
+					border(bx,mid-side/2,side,side,color);
+					bool preview = row.action == ContextAction::SetVisibility && p.hover >= 0;
+					if ( preview ? p.hover == int(i) : row.checked == 1 ) rect(bx+2,mid-side/2+2,side-4,side-4,color);
+					if ( row.checked == 2 ) rect(bx+2,mid-1,side-4,2,color);
+				}
+				if ( row.HasFlyout() && uiTextures[FlyoutArrow] >= 0 )
+				{
+					label(bodyFont,p.x+gutter+pad,mid,p.width-gutter-2*pad-l.row,row.name,color);
+					icon(uiTextures[FlyoutArrow],p.x+p.width-pad-l.row,top,l.row,l.row,white);
+					continue;
+				}
+				int valueWidth, tall;
+				surface->GetTextSize(smallFont,row.value.c_str(),valueWidth,tall);
+				valueWidth = MIN(valueWidth+pad,p.width/2);
+				label(bodyFont,p.x+gutter+pad,mid,p.width-gutter-2*pad-valueWidth,row.name,color);
+				label(smallFont,p.x+p.width-pad-valueWidth,mid,valueWidth,row.value,gray,true);
+			}
+			border(p.x,p.y,p.width,p.height,rim);
+		};
+		drawPopup(parent,context,false);
+		if ( !flyout.rows.empty() )
 		{
-			const ContextRow &row = context[i];
-			const int top = p.y+p.tops[i], mid = top+l.row/2;
-			if ( row.action == ContextAction::Title )
+			// ShowMenu expands from the parent edge. Entering the panel completes it.
+			if ( child.contains ) flyout.shownAt = 0;
+			double elapsed = Plat_FloatTime()-flyout.shownAt;
+			int x0 = ox, y0 = oy, x1 = ox+l.w, y1 = oy+l.h;
+			bool animate = flyout.shownAt && elapsed < 0.15;
+			if ( animate )
 			{
-				rect(p.x,top,p.width,l.title,rim);
-				label(smallFont,p.x+2,top+l.title/2,p.width-6,row.name,white,true);
-				continue;
+				int span = MAX(1,int(child.width*elapsed/0.15));
+				surface->GetClipRect(x0,y0,x1,y1);
+				if ( child.x < parent.x )
+					surface->SetClipRect(MAX(x0,ox+child.x+child.width-span),y0,x1,y1);
+				else surface->SetClipRect(x0,y0,MIN(x1,ox+child.x+span),y1);
 			}
-			if ( row.separator ) rect(p.x+gutter,top-l.row/6,p.width-gutter-4,1,gray);
-			if ( int(i) == p.hover && !row.disabled ) rect(p.x+1,top,p.width-2,l.row,focus);
-			Color color = row.disabled ? gray : dark;
-			if ( row.action == ContextAction::Undo || row.action == ContextAction::Redo )
-				icon(uiTextures[row.action == ContextAction::Undo ? 2 : 3],p.x+(gutter-l.row)/2,top,l.row,l.row,
-				     Color(255,255,255,row.disabled ? 65 : 255));
-			else if ( row.checked >= 0 )
-			{
-				int side = l.row/2, bx = p.x+(gutter-side)/2;
-				border(bx,mid-side/2,side,side,color);
-				if ( row.checked == 1 ) rect(bx+2,mid-side/2+2,side-4,side-4,color);
-				if ( row.checked == 2 ) rect(bx+2,mid-1,side-4,2,color);
-			}
-			else if ( row.action == ContextAction::Property )
-				label(bodyFont,p.x+gutter/2-3,mid,gutter/2,L"-",color);
-			int valueWidth, tall;
-			surface->GetTextSize(smallFont,row.value.c_str(),valueWidth,tall);
-			valueWidth = MIN(valueWidth+pad,p.width/2);
-			label(bodyFont,p.x+gutter+pad,mid,p.width-gutter-2*pad-valueWidth,row.name,color);
-			label(smallFont,p.x+p.width-pad-valueWidth,mid,valueWidth,row.value,gray,true);
+			drawPopup(child,flyout.rows,true);
+			if ( animate ) surface->SetClipRect(x0,y0,x1,y1);
 		}
-		border(p.x,p.y,p.width,p.height,rim);
 		return;
 	}
 	if ( menu < 0 ) return;
@@ -535,7 +676,7 @@ void CPuzzleMaker::DrawChrome( int ox, int oy )
 		if ( e.separator ) rect(left+gutter,top-l.row/6,mw-gutter-4,1,gray);
 		if ( i == hover ) rect(left+1,top,mw-2,l.row,focus);
 		if ( e.id == Undo || e.id == Redo )
-			icon(uiTextures[e.id == Undo ? 2 : 3],left+(gutter-l.row)/2,top,l.row,l.row,white);
+			icon(uiTextures[e.id == Undo ? ToolbarUndo : ToolbarRedo],left+(gutter-l.row)/2,top,l.row,l.row,white);
 		if ( e.id == Coop )
 		{
 			int side = l.row/2;

@@ -127,24 +127,39 @@ private:
 	void MoveCursor( ButtonCode_t code, bool shift, bool alt );
 	void Changed();
 	bool ClickOption();
-	bool ChangeOption( size_t index, int delta );
-	enum class ContextAction { Title, Undo, Redo, All, Portal, Solid, Void, Connect, Visibility, SetVisibility, Links, RemoveLink, Property, Delete };
+	bool ChangeOption( size_t index, int delta, int target = -1 );
+	enum class ContextAction { Title, Undo, Redo, All, Portal, Solid, Void, Connect, Visibility, SetVisibility, Links, RemoveLink,
+	                           Property, Choices, SetChoice, Timer, Delete };
 	struct ContextRow
 	{
 		ContextAction action;
 		std::wstring name, value;
 		int index = -1;
 		bool separator = false, disabled = false;
-		int checked = -1;
+		int checked = -1, choice = -1;
+		bool IsTimer() const { return action == ContextAction::Timer; }
+		bool HasFlyout() const
+		{
+			return action == ContextAction::Visibility || action == ContextAction::Links || action == ContextAction::Choices;
+		}
 		ContextRow( ContextAction a, const std::wstring &n, const std::wstring &v ) : action(a), name(n), value(v) {}
 	};
+	struct Flyout
+	{
+		std::vector<ContextRow> rows;
+		int owner = -1, pending = -1;
+		double openAt = 0, hideAt = 0, shownAt = 0;
+	};
+	Flyout flyout;
 	std::vector<ContextRow> context;
 	int contextX = 0, contextY = 0;
 	bool rightClick = false;
 	void OpenContext();
 	bool OverChrome() const;
-	void ContextCommand( const ContextRow &row, bool decrement );
-	void ContextConnections();
+	void ContextCommand( const ContextRow &row );
+	void CloseContext() { context.clear(); flyout = Flyout(); }
+	void ShowFlyout( int owner );
+	void UpdateFlyout( int hover, bool overParent, bool overChild );
 	void EditPortal( Chamber::PortalEdit edit );
 	void EditFace( bool expand );
 	void Submit( int x, int y );
@@ -160,7 +175,7 @@ private:
 	int menu = -1;
 	bool paletteOpen = false, palettePinned = false;
 	double chromeUntil = 0;
-	int uiTextures[5] = { -1,-1,-1,-1,-1 };
+	std::vector<int> uiTextures;
 	vgui::HFont menuFont = 0, bodyFont = 0, smallFont = 0;
 	int fontHeight = 0;
 	int TileAt( int x, int y ) const;
