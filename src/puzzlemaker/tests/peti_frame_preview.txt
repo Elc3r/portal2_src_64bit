@@ -1,0 +1,59 @@
+Test_Wait 6
+developer 0
+gameui_hide
+puzzlemaker_show 1
+Test_Wait 1
+Test_PuzzleMakerWheel 4 240 0
+Test_PuzzleMakerDrag 66 218 329 293
+Test_RunFrame
+Test_PuzzleMakerDrag 316 260 316 197
+Test_RunFrame
+Test_PuzzleMakerDrag 308 271 296 258
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_preview
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_preview
+Test_RunFrame
+puzzlemaker_compile_and_preview
+Test_WaitForCheckPoint FinishedMapLoad
+Test_Wait 4
+gameui_hide
+con_drawnotify 0
+host_framerate 10
+sv_cheats 1
+Test_StartLoop entrance
+Test_RunFrame
+Test_LoopCount entrance 25
+setpos 385 448 16
+setang 0 0 0
+Test_StartLoop settle
+Test_RunFrame
+Test_LoopCount settle 6
+jpeg peti_reconstruct_glass
+Test_RunFrame
+getpos
++forward
+Test_StartLoop blocked
+Test_RunFrame
+getpos
+Test_LoopCount blocked 16
+-forward
+Test_RunFrame
+setpos 385 320 16
+setang 0 0 0
+Test_StartLoop reset
+Test_RunFrame
+Test_LoopCount reset 6
+getpos
++forward
+Test_StartLoop clear
+Test_RunFrame
+getpos
+Test_LoopCount clear 16
+-forward
+Test_RunFrame
+con_drawnotify 1
+host_framerate 0
+sv_cheats 0
+Test_Wait 1
+quit

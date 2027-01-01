@@ -558,33 +558,46 @@ struct Viewport::Scene
 		}
 	}
 
-	void BuildBarrier( const Chamber &chamber, int index, bool selected )
+	void BuildBarrier( const Chamber &chamber, const BarrierLayout &layout, int index, bool selected )
 	{
-		Barrier span;
-		if ( !span.Read(chamber,index) ) return;
+		const auto *pane = layout.Get(index);
+		if ( !pane ) return;
 		const Item &item = chamber.items[index];
 		const Basis basis(item.angles);
 		const Vector normal = Point(basis.x);
 		const Vector u = Point(basis.y)*0.5f, v = Point(basis.z)*0.5f;
-		const auto property = item.properties.find("ITEM_PROPERTY_BARRIER_TYPE");
-		const bool grate = property != item.properties.end() && property->second == "1";
+		const bool grate = pane->grate;
 		Triangles &frame = batches[Material("")];
 		const Color edge = selected ? Color(31,177,242) : Color(63,79,91);
 		int face = 0;
 		while ( face < 6 && !(Grid::Normal(face) == basis.Apply({0,0,-1})) ) ++face;
 		if ( face == 6 ) return;
-		for ( Cell p : span.Tiles(item) )
+		for ( Cell p : pane->tiles )
 		{
+			if ( layout.At(p,basis.x) != pane ) continue;
 			const Vector center = Point(p)+Vector(0.5f,0.5f,0.5f)-normal*(63.0f/128);
 			if ( !grate )
 				Quad(panes,center,u,v,normal,selected ? Color(22,165,251,110) : Color(86,186,222,72));
-			const int steps = grate ? 7 : 1;
-			for ( int i = 0; i <= steps; ++i )
+			// RenderFrames (ELF 0xc3c80) suppresses interior seams
+			// between coplanar tiles of the same subtype.
+			for ( int sign : {-1,1} )
 			{
-				float t = i*2.0f/steps-1.0f;
-				float width = (i == 0 || i == steps) ? 0.022f : 0.008f;
-				Quad(frame,center+u*t,u*width,v,normal,edge);
-				Quad(frame,center+v*t,u,v*width,normal,edge);
+				auto border = [&](Cell dir) {
+					return layout.NeedsBorder(*pane,p,dir) || layout.At(p+dir,dir);
+				};
+				if ( border(basis.Apply({0,sign,0})) )
+					Quad(frame,center+u*sign,u*0.022f,v,normal,edge);
+				if ( border(basis.Apply({0,0,sign})) )
+					Quad(frame,center+v*sign,u,v*0.022f,normal,edge);
+			}
+			if ( grate )
+			{
+				for ( int i = 1; i < 7; ++i )
+				{
+					float t = i*2.0f/7-1.0f;
+					Quad(frame,center+u*t,u*0.008f,v,normal,edge);
+					Quad(frame,center+v*t,u,v*0.008f,normal,edge);
+				}
 			}
 			hits.push_back({p,face,index,center-u-v,center+u-v,center+u+v});
 			hits.push_back({p,face,index,center-u-v,center+u+v,center-u+v});
@@ -695,7 +708,8 @@ struct Viewport::Scene
 		}
 	}
 
-	void BuildItem( const Chamber &chamber, const Definition &def, int index, bool selected )
+	void BuildItem( const Chamber &chamber, const BarrierLayout &barriers,
+	                const Definition &def, int index, bool selected )
 	{
 		const Item &item = chamber.items[index];
 		if ( !item.Active() || def.pseudoHandle ) return;
@@ -711,7 +725,7 @@ struct Viewport::Scene
 			return;
 		}
 		if ( item.type == "ITEM_BARRIER_HAZARD" ) return BuildHazard(chamber,def,index,selected);
-		if ( item.type == "ITEM_BARRIER" ) BuildBarrier(chamber,index,selected);
+		if ( item.type == "ITEM_BARRIER" ) BuildBarrier(chamber,barriers,index,selected);
 		if ( item.type == "ITEM_PISTON_PLATFORM" )
 		{
 			std::vector<PistonModel> parts;
@@ -1341,13 +1355,14 @@ void Viewport::Render( const Chamber &room, const Catalog &catalog, int selected
 	scene->BuildCursor();
 	Cell lo, hi;
 	const bool volume = scene->cursor.VolumeBounds(lo,hi);
+	const BarrierLayout barriers(chamber,catalog);
 	for ( size_t i = 0; i < chamber.items.size(); ++i )
 	{
 		const Item &item = chamber.items[i];
 		auto found = catalog.find(item.type);
 		if ( found == catalog.end() ) continue;
 		const bool highlight = int(i) == selected || (volume && item.AnchorIn(found->second,lo,hi));
-		scene->BuildItem(chamber,found->second,int(i),highlight);
+		scene->BuildItem(chamber,barriers,found->second,int(i),highlight);
 	}
 	scene->BuildExtentGrips(chamber,catalog,selected);
 	scene->BuildLinks(chamber,catalog,selected);

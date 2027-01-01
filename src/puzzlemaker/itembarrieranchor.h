@@ -1,5 +1,6 @@
 #pragma once
 #include "datamodel.h"
+#include <array>
 
 namespace peti
 {
@@ -16,8 +17,32 @@ struct Barrier
 	bool Read( const Chamber &room, int index );
 	bool Write( Chamber &room, int index ) const;
 	std::vector<Cell> Tiles( const Item &item ) const;
+	// Both handles and frame instances use the edge direction as
+	// local X and the pane normal as local Z.
+	static Cell EdgeAngles( Cell forward, Cell up );
 };
 bool ResizeBarrier( Chamber &room, const Catalog &catalog, int index, const Barrier &span );
+
+// Index oriented pane faces once for a render or export. A single cell
+// can contain several perpendicular panes with different owners.
+class BarrierLayout
+{
+public:
+	struct Pane
+	{
+		Cell normal;
+		bool grate;
+		std::vector<Cell> tiles;
+	};
+	BarrierLayout( const Chamber &room, const Catalog &catalog );
+	const Pane *Get( size_t index ) const;
+	const Pane *At( Cell p, Cell normal ) const;
+	bool Continues( const Pane &pane, Cell neighbor ) const;
+	bool NeedsBorder( const Pane &pane, Cell p, Cell direction ) const;
+private:
+	std::map<size_t,Pane> panes;
+	std::map<std::array<int32_t,6>,size_t> faces;
+};
 
 struct BarrierGrip
 {

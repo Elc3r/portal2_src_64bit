@@ -13,6 +13,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument("--preview", action="store_true", help="Play the stock chamber and check its exit timer (requires FGDs, VMFs and libjpeg development files)")
 scenarios.add_argument("--goo-preview", action="store_true", help="Compile a stepped goo pool and drop the player into it")
+scenarios.add_argument("--frame-preview", action="store_true", help="Compile glass, check its frame and walk against and around the pane")
 scenarios.add_argument("--field-preview", action="store_true", help="Wire a two-row fizzler and check the emitter relays in game")
 scenarios.add_argument("--grips", action="store_true", help="Drag platform, glass and field handles in the 3D view (requires libjpeg development files)")
 scenarios.add_argument("--catapult-preview", action="store_true", help="Compile a vertical faith plate and launch the player")
@@ -24,7 +25,7 @@ scenarios.add_argument("--cursor", action="store_true", help="Move a wall select
 scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save through the My Chambers interface")
 scenarios.add_argument("--ui", action="store_true", help="Check widescreen menus, co-op and history (requires libjpeg development files)")
 args = parser.parse_args()
-preview = args.preview or args.catapult_preview or args.field_preview or args.goo_preview
+preview = args.preview or args.catapult_preview or args.field_preview or args.goo_preview or args.frame_preview
 tests = Path(__file__).resolve().parent
 repo = tests.parents[2]
 game = repo / "game"
@@ -45,6 +46,8 @@ if args.ui:
     scenario = "peti_ui.txt"
 if args.grips:
     scenario = "peti_grips.txt"
+if args.frame_preview:
+    scenario = "peti_frame_preview.txt"
 if args.catapult_preview:
     scenario = "peti_catapult_preview.txt"
 if args.goo_preview:
@@ -462,6 +465,22 @@ if preview:
         check(f"Valve Software - {stage}.exe" in console, f"Missing {stage} output")
     play = console.split(f"Host_NewGame on map puzzlemaker/0/{name}", 1)[1]
     positions = re.findall(r"^setpos ([-.\d]+) ([-.\d]+) ([-.\d]+);setang ", play, re.MULTILINE)
+    if args.frame_preview:
+        vmf = run / f"{name}.vmf"
+        check(f"Loaded ../sdk_content/puzzles/{name}.p2c" in console, "Failed to reload glass")
+        check(vmf.read_text().count("glass_frame_") == 20, "Expected ten framed edges of a 2 by 3 pane")
+        subprocess.run([sys.executable, tests / "check_frame_props.py", vmf, run / f"{name}.bsp"], check=True)
+        # A player with a 16-unit hull stops at the near side of the
+        # playerclip at X=512. The next lane must stay traversable.
+        def lane(y):
+            return [float(px) for px, py, _ in positions if abs(float(py)-y) < 1]
+
+        blocked, clear = lane(448), lane(320)
+        check(len(blocked) >= 10 and min(blocked) < 420 and all(495 < x <= 496.1 for x in blocked[-3:]),
+              f"Wrong glass collision boundary {blocked}")
+        check(len(clear) >= 10 and min(clear) < 420 and clear[-1] > 600, f"Blocked beside the pane {clear}")
+        print(f"Glass stopped the player at X={blocked[-1]:.2f}, clear lane reached X={clear[-1]:.2f}")
+        sys.exit(0)
     if args.goo_preview:
         for state in ("dry", "basin", "preview"):
             check(f"Loaded ../sdk_content/puzzles/{prefix}_{state}.p2c" in console, f"Failed to load {state}")

@@ -2,6 +2,7 @@
 #include "itembarrierhazard.h"
 #include <algorithm>
 #include <array>
+#include <tuple>
 #include <utility>
 
 namespace peti
@@ -50,16 +51,16 @@ Cell Direction( const Basis &basis, int id )
 	return id == 1 ? basis.z : basis.Apply({0,1-id,0});
 }
 
-// VectorAngles for the axial directions of an extent. Its forward
-// vector is the constrained movement axis and its up is the pane normal.
-Cell ExtentAngles( Cell forward, Cell up )
+}
+
+// VectorAngles for the 24 axial orientations (ELF 0x115360).
+Cell Barrier::EdgeAngles( Cell forward, Cell up )
 {
 	auto yaw = []( Cell v ) { return v.y ? v.y*90 : v.x < 0 ? 180 : 0; };
 	if ( forward.z )
 		return {-90*forward.z,yaw({-forward.z*up.x,-forward.z*up.y,0}),0};
 	const int roll = up.z ? (up.z < 0 ? 180 : 0) : 90*(forward.y*up.x-forward.x*up.y);
 	return {0,yaw(forward),roll};
-}
 }
 
 // The anchor owns three extents (ELF 0xbe2f0 and 0xbe3d0). Recover
@@ -104,7 +105,7 @@ bool Barrier::Write( Chamber &room, int index ) const
 		if ( handles[i] < 0 ) continue;
 		Item &handle = room.items[handles[i]];
 		handle.pos = anchor.pos+b.Apply(offsets[i]);
-		handle.angles = ExtentAngles(Direction(b,i),b.x);
+		handle.angles = EdgeAngles(Direction(b,i),b.x);
 	}
 	return true;
 }
@@ -117,6 +118,60 @@ std::vector<Cell> Barrier::Tiles( const Item &item ) const
 		for ( int z = 0; z <= height; ++z )
 			cells.push_back(item.pos+b.Apply({0,y,z}));
 	return cells;
+}
+
+BarrierLayout::BarrierLayout( const Chamber &room, const Catalog &catalog )
+{
+	const auto def = catalog.find("ITEM_BARRIER");
+	if ( def == catalog.end() ) return;
+	const char *key = "ITEM_PROPERTY_BARRIER_TYPE";
+	const auto fallback = def->second.defaults.find(key);
+	for ( size_t i = 0; i < room.items.size(); ++i )
+	{
+		const Item &item = room.items[i];
+		if ( item.type != "ITEM_BARRIER" || !item.Active() ) continue;
+		Barrier span;
+		if ( !span.Read(room,int(i)) ) continue;
+		const auto property = item.properties.find(key);
+		Pane &pane = panes[i];
+		pane.grate = property != item.properties.end() ? property->second == "1" :
+			fallback != def->second.defaults.end() && fallback->second == "1";
+		const Cell n = Basis(item.angles).x;
+		pane.normal = n;
+		pane.tiles = span.Tiles(item);
+		std::sort(pane.tiles.begin(),pane.tiles.end(),[](Cell a, Cell b) {
+			return std::tie(a.x,a.y,a.z) < std::tie(b.x,b.y,b.z);
+		});
+		// Insertion in factory order preserves the lowest ID on overlap.
+		for ( Cell p : pane.tiles )
+			if ( !room.grid.Solid(p) )
+				faces.emplace(std::array<int32_t,6>{{p.x,p.y,p.z,n.x,n.y,n.z}},i);
+	}
+}
+
+const BarrierLayout::Pane *BarrierLayout::Get( size_t index ) const
+{
+	const auto found = panes.find(index);
+	return found == panes.end() ? nullptr : &found->second;
+}
+
+const BarrierLayout::Pane *BarrierLayout::At( Cell p, Cell n ) const
+{
+	const auto found = faces.find({{p.x,p.y,p.z,n.x,n.y,n.z}});
+	return found == faces.end() ? nullptr : Get(found->second);
+}
+
+bool BarrierLayout::Continues( const Pane &pane, Cell neighbor ) const
+{
+	const Pane *other = At(neighbor,pane.normal);
+	return other && other->grate == pane.grate;
+}
+
+bool BarrierLayout::NeedsBorder( const Pane &pane, Cell p, Cell direction ) const
+{
+	// ExportFrame (0xc1a34) retains seams at perpendicular joins
+	// and when switching between glass and grating.
+	return At(p,{-direction.x,-direction.y,-direction.z}) || !Continues(pane,p+direction);
 }
 
 bool ResizeBarrier( Chamber &room, const Catalog &catalog, int index, const Barrier &span )

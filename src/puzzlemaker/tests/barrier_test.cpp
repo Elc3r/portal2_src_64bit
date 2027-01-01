@@ -89,6 +89,38 @@ int main( int argc, char **argv )
 	assert(Count(text,"glass/glasswindow007a_less_shiny") == 12);
 	assert(Count(text,"func_detail") == 6);
 	assert(Count(text,"384.75 ") && Count(text,"385.25 "));
+	assert(text.rfind("glass_128x128.vmf") < text.find("func_detail"));
+	assert(Count(text,"\"targetname\" \"target3\"\n\t\"file\" \"instances/p2editor/glass_128x128.vmf\"") == 6);
+	assert(Count(text,"[0 0.707107 0.707107 0] 0.15") == 12);
+	assert(Count(text,"[0 0.707107 -0.707107 0] 0.15") == 12);
+	assert(Count(text,"\"rotation\" \"45\"") == 12);
+	// Turning the anchor reverses the local row order. The VMF still
+	// lists clip instances by world X, then Y, then Z.
+	{
+		Chamber turned = room;
+		turned.items[3].angles = {0,90,0};
+		assert(span.Write(turned,3) && ExportVMF(turned,catalog,false,false,text));
+		size_t pos = 0;
+		for ( const char *point : {"320 320 64","320 320 192","448 320 64","448 320 192","576 320 64","576 320 192"} )
+		{
+			pos = text.find("glass_128x128.vmf",pos);
+			assert(pos != string::npos);
+			size_t origin = text.find(string("\"origin\" \"")+point+"\"",pos);
+			assert(origin < text.find("\n}",pos));
+			pos = origin;
+		}
+		assert(Count(text,"[0.707107 0 0.707107 0] 0.15") == 12);
+		assert(Count(text,"[0.707107 0 -0.707107 0] 0.15") == 12);
+		turned.items[3].pos = {0,2,2};
+		turned.items[3].angles = {90,0,0};
+		assert(span.Write(turned,3) && ExportVMF(turned,catalog,false,false,text));
+		assert(Count(text,"[0.707107 0.707107 0 0] 0.15") == 12);
+		assert(Count(text,"[0.707107 -0.707107 0 0] 0.15") == 12);
+		assert(turned.SetProperty(catalog,3,"ITEM_PROPERTY_BARRIER_TYPE","1"));
+		assert(ExportVMF(turned,catalog,false,false,text));
+		assert(Count(text,"\"origin\" \"64 320 198\"") == 6);
+		assert(Count(text,"\"rotation\" \"45\"") == 0);
+	}
 	assert(!room.Copy(catalog,3,{3,3,0}));
 	assert(room.Copy(catalog,3,{5,2,0}));
 	assert(room.SetProperty(catalog,7,"ITEM_PROPERTY_BARRIER_TYPE","1"));
@@ -96,6 +128,7 @@ int main( int argc, char **argv )
 	assert(ExportVMF(room,catalog,false,false,text));
 	assert(Count(text,"metal/metalgrate018") == 12 && Count(text,"glass_128x128.vmf") == 12);
 	assert(Count(text,"\"renderfx\" \"14\"") == 6);
+	assert(Count(text,"\"origin\" \"826 320 64\"") == 6);
 	span.height = 4;
 	assert(!ResizeBarrier(room,catalog,3,span));
 	assert(span.Read(room,3) && span.height == 1);

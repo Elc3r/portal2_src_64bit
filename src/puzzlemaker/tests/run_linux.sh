@@ -9,7 +9,7 @@ TMPDIR=$(mktemp -d "$HOME/puzzlemaker_bins/tests.XXXXXXXX")
 trap 'rm -rf "$TMPDIR"' EXIT
 export LD_LIBRARY_PATH="$PWD/../../game/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 data=../../game/portal2_dlc2
-for test in save wheel cursor items goo antline_obstacles indicator_panels rail piston panel vmf assets barrier shell; do
+for test in save wheel cursor items goo antline_obstacles indicator_panels rail piston panel vmf assets barrier frame shell; do
     "${CXX:-clang++}" -std=gnu++11 -m64 -msse3 -DGNUC -DCOMPILER_GCC -D_LINUX -DLINUX \
         -DPOSIX -D_POSIX -DPLATFORM_64BITS -DNO_STEAM -DPORTAL2 -DPORTAL2_PUZZLEMAKER \
         -DSOURCE1=1 -DVPROF_LEVEL=1 -D_DLL_EXT=.so -fms-extensions -fasm-blocks \
@@ -97,6 +97,21 @@ for test in save wheel cursor items goo antline_obstacles indicator_panels rail 
                 )
             else
                 echo "Skipping stock instance assembly (Portal 2 FGD or p2editor missing)"
+            fi ;;
+        frame)
+            "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/frame.vmf" "$TMPDIR/notch.vmf"
+            if [[ -f ../../game/bin/portal2.fgd && -d ../../game/sdk_content/maps/instances/p2editor ]]; then
+                for map in "$TMPDIR/frame" "$TMPDIR/notch"; do
+                    (
+                        cd ../../game
+                        bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$map.vmf"
+                        test -s "$map.prt"
+                        test ! -e "$map.lin"
+                    )
+                    options=()
+                    if [[ $map == "$TMPDIR/frame" ]]; then options+=(--paired-panes); fi
+                    python3 tests/check_frame_props.py "$map.vmf" "$map.bsp" "${options[@]}"
+                done
             fi ;;
         barrier)
             "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/brushes.vmf"

@@ -50,7 +50,7 @@ int32_t FaceID( Cell boundary, int axis )
 
 struct Side
 {
-	enum Alignment { World, HullFront, HullBack, HullEdge, GooSurface, Fizzler, LaserField };
+	enum Alignment { World, HullFront, HullBack, HullEdge, GooSurface, Glass, Fizzler, LaserField };
 	Side( int32_t id = 0, const string &material = "", Alignment alignment = World, int spanAxis = -1 )
 		: id(id), material(material), alignment(alignment), spanAxis(spanAxis) {}
 	int32_t id;
@@ -119,7 +119,7 @@ struct Object
 	Rail rail;
 	string name;
 	Cell origin;
-	std::vector<Cell> panes;
+	const BarrierLayout::Pane *pane = nullptr;
 	std::vector<HazardLine> field;
 	Fields values;
 	std::vector<std::pair<string,string>> outputs;
@@ -162,7 +162,7 @@ public:
 	Exporter( const Chamber &chamber, const Catalog &catalog, bool coop, bool startInElevator )
 		: grid(chamber.grid), coop(coop),
 		  playerStart(startInElevator ? "$no_player_start 1" : "$no_player_start 0"),
-		  catalog(catalog), chamber(chamber), goo(chamber) {}
+		  catalog(catalog), chamber(chamber), barriers(chamber,catalog), goo(chamber) {}
 
 	int64_t entities = 0, brushes = 0, sides = 0, overlays = 0;
 	bool counting = false;
@@ -195,6 +195,9 @@ public:
 			if ( obj.def && !ExportItem(obj) )
 				return false;
 		if ( !Indicators() ) return false;
+		// ExportAllFrames follows the generated items (ELF 0x9584b).
+		for ( const Object &obj : objects )
+			if ( obj.pane && !BarrierFrames(obj) ) return false;
 		Begin("cameras");
 		Key("activecamera","-1");
 		End();
@@ -218,6 +221,21 @@ private:
 	int32_t nextID = 3*Stride*Stride*Stride + 4;
 	int32_t brushCount = 0;
 	std::vector<Object> objects;
+	BarrierLayout barriers;
+	struct PaneCell
+	{
+		bool used[6][6] = {};
+
+		// EdgeVoxel::GetEdge (Mach-O 0x99140) shares one flag between
+		// the two faces meeting at an edge, regardless of their order.
+		bool &Edge( Cell a, Cell b )
+		{
+			int i = FaceForNormal(a), j = FaceForNormal(b);
+			if ( i > j ) std::swap(i,j);
+			return used[i][j];
+		}
+	};
+	std::map<Point,PaneCell> paneCells;
 	std::set<Point> cutouts;
 	GooVolume goo;
 	std::set<int32_t> smallGrid;
@@ -284,6 +302,7 @@ private:
 	bool Hazard( const Object &obj, const HazardLine &line );
 	void BarrierBrushKeys( Cell origin );
 	bool BarrierTiles( const Object &obj );
+	bool BarrierFrames( const Object &obj );
 	void Catapult( const Object &obj );
 	bool PaintBomb( const Object &obj );
 	bool ExportItem( const Object &obj );
@@ -345,9 +364,8 @@ bool Exporter::Prepare()
 			obj.values[p.first] = p.second;
 		if ( type == "ITEM_BARRIER" )
 		{
-			Barrier span;
-			if ( !span.Read(chamber,int(i)) ) return false;
-			obj.panes = span.Tiles(item);
+			obj.pane = barriers.Get(i);
+			if ( !obj.pane ) return false;
 		}
 		if ( type == "ITEM_RAIL_PLATFORM" )
 		{
@@ -572,6 +590,24 @@ void Exporter::Brush( Cell low, Cell high, const Sides &sides, int bevelFace, bo
 			Key("uaxis",axis == 0 ? "[0 1  0 0] 0.25" : axis == 1 ? "[1 0  0 0] 0.25" : "[1  0 0 0] 0.25");
 			Key("vaxis",axis == 2 ? "[0 -1 0 0] 0.25" : "[0 0 -1 0] 0.25");
 			Key("rotation","0");
+		}
+		else if ( sides[i].alignment == Side::Glass )
+		{
+			// Alignment 3 (ELF 0xbb600). Rotate both world texture
+			// axes 45 degrees around V cross U and keep zero shifts.
+			static const char *const uaxis[] = {
+				"[0 0.707107 0.707107 0] 0.15",
+				"[0.707107 0 0.707107 0] 0.15",
+				"[0.707107 0.707107 0 0] 0.15"
+			};
+			static const char *const vaxis[] = {
+				"[0 0.707107 -0.707107 0] 0.15",
+				"[0.707107 0 -0.707107 0] 0.15",
+				"[0.707107 -0.707107 0 0] 0.15"
+			};
+			Key("uaxis",uaxis[axis]);
+			Key("vaxis",vaxis[axis]);
+			Key("rotation","45");
 		}
 		else if ( sides[i].alignment == Side::GooSurface )
 		{
@@ -1102,29 +1138,121 @@ void Exporter::BarrierBrushKeys( Cell origin )
 
 bool Exporter::BarrierTiles( const Object &obj )
 {
-	// ELF 0xc04d0 emits the clip instance per voxel. The surface brush
-	// at 0xbf900 is offset 63 units along the negative forward axis.
+	// Export (ELF 0xc04d0) emits the clips for an entire anchor
+	// before ExportSurfaceBrushes visits the same cells in XYZ order.
 	const Item &item = *obj.item;
 	const Cell normal = Basis(item.angles).x;
 	const int axis = normal.x ? 0 : normal.y ? 1 : 2;
-	const bool grate = Field(obj.values,"ITEM_PROPERTY_BARRIER_TYPE") == "1";
-	for ( Cell p : obj.panes )
+	const bool grate = obj.pane->grate;
+	for ( Cell p : obj.pane->tiles )
 	{
-		if ( grid.Solid(p) ) return false;
-		const Cell origin = Times(p,Scale)+obj.def->offset;
-		if ( !InstanceAt(*obj.def,0,origin,item.angles,"") ) return false;
+		if ( grid.Solid(p) ) continue;
+		if ( !InstanceAt(*obj.def,0,Times(p,Scale)+obj.def->offset,item.angles,obj.name) ) return false;
+		Replacements(obj);
 		End();
+	}
+
+	// The grating shares the rounded anchor origin, 0.95 voxels
+	// forward of its center (ELF 0xbfd00). The brush itself is
+	// positioned independently in each cell, 63 units behind center.
+	const Cell half(64,64,64);
+	const Cell anchor = Times(item.pos,Scale)+half+Times(normal,122);
+	Sides walls = Uniform(NoDraw);
+	// Grating alignment 4 uses the unrotated world axes at scale 0.25.
+	walls[axis] = walls[axis+3] = grate ? Side(0,"metal/metalgrate018") :
+		Side(0,"glass/glasswindow007a_less_shiny",Side::Glass);
+	for ( Cell p : obj.pane->tiles )
+	{
+		if ( barriers.At(p,normal) != obj.pane ) continue;
 		Entity(grate ? "func_brush" : "func_detail");
-		if ( grate ) BarrierBrushKeys(origin);
-		Sides walls = Uniform(NoDraw);
-		walls[axis].material = walls[axis+3].material =
-			grate ? "metal/metalgrate018" : "glass/glasswindow007a_less_shiny";
+		if ( grate ) BarrierBrushKeys(anchor);
 		// 128 x 128 x 0.5. Keep exact quarter-unit planes until serialization.
-		const Cell center = Times(origin+Times(normal,-63),4);
+		const Cell center = Times(Times(p,Scale)+half+Times(normal,-63),4);
 		const Cell radius = Cell(256,256,256)+Times(Grid::Normal(axis),255);
 		Brush(center+Times(radius,-1),center+radius,walls,-1,true);
 		End();
 	}
+	return true;
+}
+
+// CItemBarrierAnchor::ExportFrame (ELF 0xc0ee0, Mach-O 0x97980).
+// The frame belongs to the perimeter of the joined panes. Perpendicular
+// panes share their corner pieces even when they use different materials.
+bool Exporter::BarrierFrames( const Object &obj )
+{
+	const Basis basis(obj.item->angles);
+	const Cell normal = basis.x, back = Times(normal,-1);
+
+	// Double the coordinates so that even dimensions have an exact midpoint.
+	const Cell center = obj.pane->tiles.front() + obj.pane->tiles.back();
+	auto distance = [&](Cell p) {
+		const Cell d = center + Times(p,-2);
+		return d.x*d.x + d.y*d.y + d.z*d.z;
+	};
+	Cell light = obj.item->pos;
+	for ( Cell p : obj.pane->tiles )
+	{
+		if ( grid.Solid(p) ) continue;
+		if ( distance(p) < distance(light) ) light = p;
+		if ( barriers.At(p,normal) != obj.pane ) continue;
+		PaneCell &cell = paneCells[{{p.x,p.y,p.z}}];
+		const Cell origin = Times(p,Scale) + obj.def->offset;
+		Cell direction = basis.z;
+		for ( int i = 0; i < 4; ++i, direction = Cross(normal,direction) )
+		{
+			bool &emitted = cell.Edge(direction,back);
+			if ( emitted ) continue;
+			const Cell right = Cross(normal,direction), left = Times(right,-1);
+			const Cell opposite = Times(direction,-1);
+			auto occupied = [&](Cell side) {
+				return cell.Edge(direction,side) || cell.Edge(back,side);
+			};
+			auto emit = [&](int slot) {
+				if ( !InstanceAt(*obj.def,slot,origin,Barrier::EdgeAngles(direction,normal),obj.name) )
+					return false;
+				End();
+				return true;
+			};
+			if ( !barriers.NeedsBorder(*obj.pane,p,direction) )
+			{
+				// An interior seam needs only the convex cap where it
+				// meets a solid diagonal. The right cap takes priority.
+				if ( !occupied(right) && barriers.Continues(*obj.pane,p+right) && grid.Solid(p+direction+right) )
+				{
+					if ( !emit(8) ) return false;
+				}
+				else if ( !occupied(left) && barriers.Continues(*obj.pane,p+left) && grid.Solid(p+direction+left) )
+				{
+					if ( !emit(4) ) return false;
+				}
+				continue;
+			}
+
+			// Each exposed edge has two halves. A previously placed
+			// corner consumes four units from the corresponding half.
+			auto half = [&](Cell side, int corner) {
+				if ( occupied(side) ) return corner+2;
+				if ( !barriers.Continues(*obj.pane,p+side) || barriers.At(p,Times(side,-1)) ) return corner;
+				if ( barriers.At(p+side,opposite) && barriers.At(p+normal,opposite) &&
+				     grid.Solid(p+side+normal) ) return corner;
+				return corner+1;
+			};
+			if ( !emit(half(left,1)) || !emit(half(right,5)) ) return false;
+			emitted = true;
+		}
+	}
+
+	// Stock frame props refer to "lighting" inside the named instance.
+	// Place a shared sample just inside the pane (ELF 0xc1c18–0xc1e70).
+	Entity("info_lighting",obj.name+"-lighting");
+	auto component = [](int coordinate, int axis) {
+		return (coordinate + 0.5f - 0.45f*axis)*Scale;
+	};
+	char position[96];
+	V_snprintf(position,sizeof(position),"%g %g %g",component(light.x,normal.x),
+	           component(light.y,normal.y),component(light.z,normal.z));
+	Key("origin",position);
+	End();
 	return true;
 }
 

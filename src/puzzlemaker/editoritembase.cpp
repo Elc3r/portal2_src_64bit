@@ -213,9 +213,13 @@ const std::vector<OccupiedVoxel> *LocalOccupancy( const Chamber &chamber, int in
 		if ( !span.Read(chamber,index) ) return nullptr;
 		const auto prop = item.properties.find("ITEM_PROPERTY_BARRIER_TYPE");
 		const uint32_t mask = prop != item.properties.end() && prop->second == "1" ? 64 : 32;
+		const Basis basis(item.angles);
 		for ( int y = -span.right; y <= span.left; ++y )
 			for ( int z = 0; z <= span.height; ++z )
 			{
+				// RecomputeCollisionVoxels (ELF 0xc0b48) clips the
+				// rectangular span against solid chamber geometry.
+				if ( chamber.grid.Solid(item.pos + basis.Apply({0,y,z})) ) continue;
 				OccupiedVoxel pane = {{0,y,z},mask,1,{}};
 				for ( int u = 0; u < 4; ++u )
 					for ( int v = 0; v < 4; ++v )
@@ -260,7 +264,7 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector
 		const Cell normal = Basis(item.angles).x;
 		for ( Cell p : span.Tiles(item) )
 		{
-			if ( chamber.grid.Solid(p) ) mark(i,InvalidPosition);
+			if ( chamber.grid.Solid(p) ) continue;
 			const Cell center = p+p+Cell(1-normal.x,1-normal.y,1-normal.z);
 			const int axis = normal.x ? 0 : normal.y ? 1 : 2;
 			auto pane = panes.emplace(std::make_tuple(center.x,center.y,center.z,axis),i);
