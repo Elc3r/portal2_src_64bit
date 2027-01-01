@@ -12,6 +12,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
+scenarios.add_argument("--catapult-preview", action="store_true", help="Compile a vertical faith plate and launch the player")
 scenarios.add_argument("--catapult", action="store_true", help="Place a faith plate and move its target")
 scenarios.add_argument("--errors", action="store_true", help="Repair a floating button and check icon animation and VMF export")
 scenarios.add_argument("--context", action="store_true", help="Check context menus, properties, connections and volume edits (requires libjpeg development files)")
@@ -20,7 +21,7 @@ scenarios.add_argument("--cursor", action="store_true", help="Move a wall select
 scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save through the My Chambers interface")
 scenarios.add_argument("--ui", action="store_true", help="Check widescreen menus, co-op and history (requires libjpeg development files)")
 args = parser.parse_args()
-preview = args.preview
+preview = args.preview or args.catapult_preview
 tests = Path(__file__).resolve().parent
 repo = tests.parents[2]
 game = repo / "game"
@@ -39,6 +40,8 @@ scenario = "peti_preview.txt" if preview else "peti_reconstruct.txt"
 width, height = (960, 540) if args.ui else (640, 480)
 if args.ui:
     scenario = "peti_ui.txt"
+if args.catapult_preview:
+    scenario = "peti_catapult_preview.txt"
 if args.catapult:
     scenario = "peti_catapult.txt"
 if args.errors:
@@ -148,12 +151,46 @@ if args.catapult:
         vmf = (run / f"{prefix}_{name}.vmf").read_text()
         check(f"instance:animate_{motion}_relay" in vmf, f"Wrong launch relay in {name}")
         bsp = compile_chamber(name)
+        straight = motion == "straightup"
+        count = 2 if straight else 1
+        check(vmf.count('"classname" "trigger_catapult"') == count, f"Wrong trigger count in {name}")
+        speeds = {}
         for key, expected in (("physicsSpeed", physics), ("playerSpeed", player)):
-            match = re.search(rf'"{key}"\s+"([^"]+)"', vmf)
-            check(match and abs(float(match[1])-expected) < 0.001, f"Wrong {key} in {name}")
-            if bsp is not None:
-                check(f'"{key}" "{match[1]}"'.encode() in bsp, f"Lost {key} in compiled chamber {name}")
-    print("Faith plate targeting, height drag, undo, vertical snap, P2C reload and separate trigger speeds passed")
+            values = re.findall(rf'"{key}"\s+"([^"]+)"', vmf)
+            check(len(values) == count and all(abs(float(v)-expected) < 0.001 for v in values),
+                  f"Wrong {key} in {name}")
+            speeds[key] = values[0]
+        if bsp is None:
+            continue
+        offset, length = struct.unpack_from("<ii", bsp, 8)  # LUMP_ENTITIES
+        entities = bsp[offset:offset+length].decode("latin1").split("}")
+        triggers = [e for e in entities if '"classname" "trigger_catapult"' in e]
+        check(len(triggers) == count, f"Wrong compiled trigger count in {name}")
+        models, size = struct.unpack_from("<ii", bsp, 8 + 16 * 14)  # LUMP_MODELS, dmodel_t
+        for trigger in triggers:
+            index = int(re.search(r'"model" "\*(\d+)"', trigger)[1])
+            check(0 < index < size // 48, "Missing catapult brush model")
+            bounds = struct.unpack_from("<6f", bsp, models + index * 48)
+            check(bounds == (-24, -8, -4, 24, 8, 4), f"Wrong catapult brush bounds {bounds}")
+            for key, value in speeds.items():
+                check(f'"{key}" "{value}"' in trigger, f"Lost {key} in compiled chamber {name}")
+        primary = next(e for e in triggers if '"targetname" "catapult5-trigger"' in e)
+        check('"origin" "576 448 4"' in primary and '"StartDisabled" "0"' in primary, "Wrong launch plane")
+        if straight:
+            helper = next(e for e in triggers if '"targetname" "catapult5-helperTrigger"' in e)
+            check('"origin" "576 448 56"' in helper and '"StartDisabled" "1"' in helper, "Wrong helper plane")
+            check('"launchTarget" "catapult5-helperTrigger"' in primary and
+                  '"launchDirection" "-90 180 0"' in helper, "Wrong vertical launch direction")
+            for entity, action in ((primary, "Enable"), (helper, "Disable")):
+                check(f'"OnCatapulted" "catapult5-helperTrigger\x1b{action}\x1b\x1b0\x1b-1"' in entity,
+                      f"Missing helper {action} output")
+        else:
+            check('"launchTarget" "catapult5-target"' in primary and
+                  any('"targetname" "catapult5-target"' in e and '"origin" "192 704 0"' in e for e in entities),
+                  "Angled launch missed the target plane")
+    print("Faith plate targeting, height drag, undo, vertical snap, P2C reload and trigger speeds passed")
+    if bsp is not None:
+        print("Compiled faith plate target planes, helper trigger and Enable/Disable outputs passed")
     sys.exit(0)
 if args.errors:
     check("[PuzzleMaker] Cannot load ErrorState" not in console, "Missing error icon")
@@ -296,11 +333,33 @@ if args.keys:
     sys.exit(0)
 if preview:
     name = prefix + "_preview"
+    bsp = (run / (name + ".bsp")).read_bytes()
+    check(bsp[:4] == b"VBSP", "Missing compiled map")
+    check((run / (name + ".prt")).is_file() and not (run / (name + ".lin")).exists(), "Leaking chamber")
+    check(f"Host_NewGame on map puzzlemaker/0/{name}" in console, "Client never loaded the preview")
+    for stage in ("vbsp", "vvis", "vrad"):
+        check(f"Valve Software - {stage}.exe" in console, f"Missing {stage} output")
+    play = console.split(f"Host_NewGame on map puzzlemaker/0/{name}", 1)[1]
+    positions = re.findall(r"^setpos ([-.\d]+) ([-.\d]+) ([-.\d]+);setang ", play, re.MULTILINE)
+    if args.catapult_preview:
+        check(len(positions) >= 12, "Missing player flight samples")
+        heights = [float(z) for x, y, z in positions]
+        # The first camera samples interpolate from the entrance after setpos.
+        check(all(abs(float(x)-576) < 2 and abs(float(y)-448) < 2 for x, y, z in positions[2:]),
+              "Player drifted off the launch axis")
+        # LaunchByDirection boosts a vertical launch to 1.5 * 480 u/s.
+        # With gravity 600 this raises the view by about 432 units.
+        check(480 < max(heights) < 512 and heights[0] < 200 and heights[-1] < max(heights)-10,
+              f"Unexpected flight arc {heights}")
+        check("catapult5-catapult_arm.SetAnimation(straightup)" in play, "Missing launch animation")
+        enabled = play.find("catapult5-helperTrigger.Enable()")
+        disabled = play.find("catapult5-helperTrigger.Disable()")
+        check(0 <= enabled < disabled, "Helper did not activate and reset during flight")
+        print(f"Vertical launch, helper activation and reset passed. Peak view height {max(heights):.2f}")
+        sys.exit(0)
     before, cancel, after = console.partition("[PuzzleMaker] Canceled VBSP")
     check(cancel and f"{name}.vmf" in before and f"{name}.vmf" in after,
           "Did not cancel the first compile and restart the same chamber")
-    bsp = (run / (name + ".bsp")).read_bytes()
-    check(bsp[:4] == b"VBSP", "Missing compiled map")
     # Check the compiled overlay accessors. The toggle can fire successfully
     # even when VBSP drops an overlay or it has a different target name.
     offset, length = struct.unpack_from("<ii", bsp, 8)  # LUMP_ENTITIES
@@ -310,12 +369,6 @@ if preview:
     for suffix, count in (("floor", 9), ("corner_floor", 1)):
         material = f'"material" "signage/indicator_lights/indicator_lights_{suffix}"'.encode()
         check(sum(material in light for light in lights) == count, f"Wrong compiled {suffix} indicator count")
-    check((run / (name + ".prt")).is_file() and not (run / (name + ".lin")).exists(), "Leaking chamber")
-    check(f"Host_NewGame on map puzzlemaker/0/{name}" in console, "Client never loaded the preview")
-    for stage in ("vbsp", "vvis", "vrad"):
-        check(f"Valve Software - {stage}.exe" in console, f"Missing {stage} output")
-    play = console.split(f"Host_NewGame on map puzzlemaker/0/{name}", 1)[1]
-    positions = re.findall(r"^setpos ([-.\d]+) ([-.\d]+) ([-.\d]+);setang ", play, re.MULTILINE)
     check(len(positions) == 2, "Missing entrance positions")
     # getpos reports the view origin, 64 units above the floor.
     x, y, z = map(float, positions[0])

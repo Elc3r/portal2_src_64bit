@@ -363,6 +363,51 @@ int main( int argc, char **argv )
 	assert(Count(text,"\"physicsSpeed\" \"113.137\"") == 1);
 	assert(Count(text,"\"playerSpeed\" \"111.736\"") == 1);
 	CheckBrushes(text);
+	assert(Count(text,"\"origin\" \"320 576 0\"") >= 1);
+	assert(Count(text,"\"origin\" \"320 320 4\"") == 1);
+	assert(Count(text,"-helperTrigger") == 0);
+	{
+		Chamber vertical = chamber;
+		Item &launcher = vertical.items[plate];
+		launcher.properties["ITEM_PROPERTY_VERTICAL_ALIGNMENT"] = "1";
+		vertical.items[target].pos = {2,2,3};
+		vertical.items[target].angles = {0,180,180};
+		vertical.items[target].properties["ITEM_PROPERTY_VERTICAL_ALIGNMENT"] = "1";
+		launcher.catapultHeight = 55.5f/128;
+		string vmf;
+		assert(ExportVMF(vertical,catalog,false,false,vmf));
+		assert(Count(vmf,"\"origin\" \"320 320 55.5\"") == 1);
+		assert(Count(vmf,"-helperTrigger") == 0);
+		assert(Count(vmf,"instance:animate_angled_relay;Trigger") == 1);
+		int64_t e, b, s, o;
+		assert(CountVMF(vertical,catalog,false,e,b,s,o));
+
+		launcher.catapultHeight = 56.0f/128;
+		assert(ExportVMF(vertical,catalog,false,false,vmf));
+		assert(Count(vmf,"\"targetname\" \"catapult10-target\"") == 0);
+		assert(Count(vmf,"\"origin\" \"320 320 56\"") == 1);
+		assert(Count(vmf,"\"launchTarget\" \"catapult10-helperTrigger\"") == 1);
+		assert(Count(vmf,"\"launchDirection\" \"-90 180 0\"") == 1);
+		assert(Count(vmf,"catapult10-helperTrigger\x1b" "Disable\x1b\x1b" "0\x1b-1") == 1);
+		assert(Count(vmf,"catapult10-helperTrigger\x1b" "Enable\x1b\x1b" "0\x1b-1") == 1);
+		assert(Count(vmf,"instance:animate_straightup_relay;Trigger") == 1);
+		int64_t he, hb, hs, ho;
+		assert(CountVMF(vertical,catalog,false,he,hb,hs,ho));
+		assert(he == e && hb == b+1 && hs == s+6 && ho == o);
+		CheckBrushes(vmf);
+		launcher.angles.y = 90;
+		assert(ExportVMF(vertical,catalog,false,false,vmf));
+		assert(Count(vmf,"\"launchDirection\" \"-90 -90 0\"") == 1);
+		// A wall mount offsets the origin along its normal, not Z.
+		launcher.properties["ITEM_PROPERTY_VERTICAL_ALIGNMENT"] = "0";
+		launcher.angles = {-90,-90,0};
+		launcher.pos = {2,0,1};
+		vertical.items[target] = chamber.items[target];
+		assert(ExportVMF(vertical,catalog,false,false,vmf));
+		assert(Count(vmf,"\"origin\" \"320 4 192\"") == 1);
+		assert(Count(vmf,"-helperTrigger") == 0);
+		CheckBrushes(vmf);
+	}
 	// A wall nozzle sits 48 units into the chamber. The floor target
 	// is 400 units away horizontally and 320 units below it.
 	chamber.items[paint].pos = {1,0,2};

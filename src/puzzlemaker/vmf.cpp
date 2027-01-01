@@ -937,9 +937,28 @@ bool Exporter::Hazard( const Object &obj, const HazardLine &line )
 void Exporter::Catapult( const Object &obj )
 {
 	const Basis basis(obj.item->angles);
-	Cell target = obj.target->origin;
-	Cell pos = obj.origin + Times(basis.z,-56);
-	Cell extent = Magnitude(basis.Apply(Cell(48,48,8)));
+	// CItemCatapult::Export (ELF 0xd24d0, Mach-O 0xab45c). Short
+	// vertical launches stop below the helper and need a point target.
+	const Cell mount = MountingPoint(*obj.item);
+	const float height = obj.item->catapultHeight * Scale;
+	const bool upright = VerticalLaunch(*obj.item) && basis.z.z == 1;
+	const bool ceiling = basis.z.z == -1;
+	const bool useHelper = ceiling || (upright && height >= 56);
+	const string helperName = obj.name + "-helperTrigger";
+	const string targetName = obj.name + "-target";
+	if ( !upright || !useHelper )
+	{
+		Entity("info_target",targetName);
+		if ( upright )
+		{
+			char origin[96];
+			V_snprintf(origin,sizeof(origin),"%g %g %g",double(mount.x),double(mount.y),mount.z+height);
+			Key("origin",origin);
+		}
+		else
+			Key("origin",VectorText(MountingPoint(*obj.target->item)));
+		End();
+	}
 	// The two trigger speeds are evaluated independently (ELF 0xd0fb8,
 	// 0xd100d, 0xd1a90 and 0xd1ade), including for reloaded chambers.
 	auto speed = [&]( LaunchBody body ) {
@@ -947,25 +966,50 @@ void Exporter::Catapult( const Object &obj )
 		V_snprintf(value,sizeof(value),"%g",CatapultSpeed(*obj.item,*obj.target->item,obj.item->catapultHeight,body));
 		return string(value);
 	};
-	bool straight = pos.x == target.x && pos.y == target.y;
-	Entity("info_target",obj.name+"-target");
-	Key("origin",VectorText(target));
-	End();
-	Entity("trigger_catapult",obj.name+"-trigger");
-	Key("origin",VectorText(pos));
-	Key("launchTarget",obj.name+"-target");
-	Key("spawnflags","4105");
-	Key("StartDisabled","0");
-	Key("Visible","0");
-	Key("physicsSpeed",speed(LaunchBody::Physics));
-	Key("playerSpeed",speed(LaunchBody::Player));
-	Key("AirCtrlSupressionTime","0");
-	Begin("connections");
-	Key("OnCatapulted",obj.name+"\x1binstance:animate_" + (straight ? "straightup" : "angled") +
-	    "_relay;Trigger\x1b\x1b" "0\x1b-1");
-	End();
-	Brush(pos+Times(extent,-1),pos+extent,Uniform("tools/toolstrigger"));
-	End();
+	const string physics = speed(LaunchBody::Physics);
+	const string player = speed(LaunchBody::Player);
+	auto trigger = [&]( bool helper ) {
+		const Cell origin = mount + Times(basis.z,helper ? 56 : 4);
+		Entity("trigger_catapult",helper ? helperName : obj.name+"-trigger");
+		Key("origin",VectorText(origin));
+		Key("spawnflags","4105");
+		Key("StartDisabled",helper ? "1" : "0");
+		Key("Visible","0");
+		Key("physicsSpeed",physics);
+		Key("playerSpeed",player);
+		if ( helper )
+			Key("useExactVelocity",ceiling ? "1" : "0");
+		if ( helper && !ceiling )
+		{
+			// VectorAngles(normal, forward) for an upward-facing plate.
+			const int yaw = basis.x.y ? -90*basis.x.y : (basis.x.x > 0 ? 180 : 0);
+			Key("launchDirection",VectorText(Cell(-90,yaw,0)));
+		}
+		else
+		{
+			Key("launchTarget",!helper && useHelper ? helperName : targetName);
+			Key("AirCtrlSupressionTime","0");
+		}
+		Begin("connections");
+		if ( helper )
+			Key("OnCatapulted",helperName+"\x1b" "Disable\x1b\x1b" "0\x1b-1");
+		else
+		{
+			Key("OnCatapulted",obj.name+"\x1binstance:animate_" + (useHelper ? "straightup" : "angled") +
+			    "_relay;Trigger\x1b\x1b" "0\x1b-1");
+			if ( useHelper )
+				Key("OnCatapulted",helperName+"\x1b" "Enable\x1b\x1b" "0\x1b-1");
+		}
+		End();
+		// GenerateInvisibleTriggerSolid offsets the top face by half
+		// the depth. ComputePlanePoints (Mach-O 0x8d060) applies width
+		// across the plate and length along its forward axis.
+		const Cell extent = Magnitude(basis.Apply(Cell(24,8,4)));
+		Brush(origin+Times(extent,-1),origin+extent,Uniform("tools/toolstrigger"));
+		End();
+	};
+	if ( useHelper ) trigger(true);
+	trigger(false);
 }
 
 void Exporter::Sign( const string &name, const string &material, int32_t id, Cell pos,
