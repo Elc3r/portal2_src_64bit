@@ -82,7 +82,7 @@ def main():
                 )
         validate_linux64_so(steam_api)
         for dest in (ROOT / "lib/public/linux64/libsteam_api.so", GAME / "bin/libsteam_api.so"):
-            if steam_api != dest.resolve():
+            if not dest.exists() or not steam_api.samefile(dest):
                 shutil.copy2(steam_api, dest)
 
     subprocess.run([sys.executable, ROOT / "devtools/setup_protobuf_linux.py", "-j", str(args.jobs)],
