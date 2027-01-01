@@ -6,6 +6,22 @@
 
 namespace peti
 {
+// CreateConnectionsFlyOut (Mach-O 0x73510) and the corresponding heart
+// callbacks enumerate inputs if present, otherwise outputs, in storage order.
+std::vector<size_t> Chamber::MenuConnections( int item ) const
+{
+	std::vector<size_t> inputs, outputs;
+	if ( size_t(item) >= items.size() ) return {};
+	for ( size_t i = 0; i < connections.size(); ++i )
+	{
+		const Connection &link = connections[i];
+		if ( link.UserLink(item) )
+			(link.receiver == item ? inputs : outputs).push_back(i);
+	}
+	if ( !inputs.empty() ) return inputs;
+	return outputs;
+}
+
 bool Grid::Contains( Cell p ) const
 {
 	return p.x >= 0 && p.y >= 0 && p.z >= 0 && p.x < size.x && p.y < size.y && p.z < size.z;

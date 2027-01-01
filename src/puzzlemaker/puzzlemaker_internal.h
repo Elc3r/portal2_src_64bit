@@ -66,6 +66,8 @@ private:
 	IFileSystem *fs = nullptr;
 	IVEngineClient *client = nullptr;
 	IMaterialSystem *materialSystem = nullptr;
+	IMDLCache *modelCache = nullptr;
+	IStudioRender *studioRender = nullptr;
 	vgui::ISurface *surface = nullptr;
 	vgui::IInput *input = nullptr;
 	vgui::IVGUILocalize *localize = nullptr;
@@ -125,7 +127,7 @@ private:
 	void ClearSelection();
 	void SelectAll();
 	void MoveCursor( ButtonCode_t code, bool shift, bool alt );
-	void Changed();
+	void Changed( bool connectionsOnly = false );
 	bool ClickOption();
 	bool ChangeOption( size_t index, int delta, int target = -1 );
 	enum class ContextAction { Title, Undo, Redo, All, Portal, Solid, Void, Connect, Visibility, SetVisibility, Links, RemoveLink,

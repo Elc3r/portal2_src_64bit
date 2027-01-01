@@ -12,13 +12,15 @@ namespace peti
 static CPuzzleMaker editor;
 
 void CPuzzleMaker::Connect( IFileSystem *files, IVEngineClient *engine, IMaterialSystem *materials,
-	CGlobalVarsBase *, IMDLCache *, IVModelInfoClient *, IVModelRender *, IStudioRender *,
+	CGlobalVarsBase *, IMDLCache *models, IVModelInfoClient *, IVModelRender *, IStudioRender *studio,
 	vgui::ISurface *vguiSurface, vgui::IInput *vguiInput, vgui::IVGUILocalize *localization,
 	IProcessUtils *utils, ICvar *console, IGameEventManager2 *manager )
 {
 	fs = files;
 	client = engine;
 	materialSystem = materials;
+	modelCache = models;
+	studioRender = studio;
 	surface = vguiSurface;
 	input = vguiInput;
 	localize = localization;
@@ -224,7 +226,8 @@ bool CPuzzleMaker::GetDepthShadowState( FlashlightState_t &state )
 void CPuzzleMaker::RenderPuzzleMaker( FlashlightState_t *light, CTextureReference *depth,
 	CTextureReference *color, VMatrix *matrix )
 {
-	viewport.Highlight(selection,cursor,HoveredConnection());
+	bool links = size_t(flyout.owner) < context.size() && context[flyout.owner].action == ContextAction::Links;
+	viewport.Highlight(selection,cursor,HoveredConnection(),links ? selected : -1);
 	viewport.Render(chamber,catalog,selected,light,depth,color,matrix);
 }
 

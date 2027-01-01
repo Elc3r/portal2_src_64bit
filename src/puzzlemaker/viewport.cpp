@@ -5,6 +5,7 @@
 #include "itempistonplatform.h"
 #include "itemangledpanel.h"
 #include "viewport.h"
+#include "baserenderable.h"
 #include "wheelzoom.h"
 #include "assets.h"
 #include "materialsystem/imaterial.h"
@@ -213,7 +214,8 @@ struct Viewport::Scene
 	Cell size;
 	bool highlight[Grid::MaxSize][Grid::MaxSize] = {};
 	int highlightedFace = -1, plane = -1;
-	int highlightedConnection = -1;
+	int highlightedConnection = -1, menuOwner = -1;
+	ConnectionHearts hearts;
 	SelectionCursor cursor;
 	std::map<std::string,Mesh> meshes;
 	std::map<std::string,SurfaceMaterial> materialsByName;
@@ -765,6 +767,16 @@ void Viewport::Init( IFileSystem *fs, IMaterialSystem *materials, vgui::ISurface
 	}
 }
 
+void Viewport::InitIcons( IMDLCache *cache, IStudioRender *studio, KeyValues *renderables )
+{
+	if ( scene ) scene->hearts.Init(cache,studio,renderables);
+}
+
+void Viewport::ConnectionFeedback( int item, bool connected )
+{
+	if ( scene ) scene->hearts.Feedback(item,connected);
+}
+
 void Viewport::Shutdown()
 {
 	if ( scene )
@@ -776,9 +788,10 @@ void Viewport::Shutdown()
 	}
 }
 
-void Viewport::InvalidateRoutes()
+void Viewport::InvalidateRoutes( bool connectionsOnly )
 {
 	if ( !scene ) return;
+	if ( !connectionsOnly ) scene->hearts.Reset();
 	scene->routes.clear();
 	scene->routesCached = false;
 }
@@ -831,9 +844,10 @@ void Viewport::Zoom( int delta, int x, int y, int mode, bool control )
 	}
 }
 
-void Viewport::Highlight( const std::vector<Cell> &selection, const SelectionCursor &cursor, int connection )
+void Viewport::Highlight( const std::vector<Cell> &selection, const SelectionCursor &cursor, int connection, int menuOwner )
 {
 	if ( !scene ) return;
+	scene->menuOwner = menuOwner;
 	scene->highlightedConnection = connection;
 	scene->cursor = cursor;
 	const int face = scene->highlightedFace = cursor.face;
@@ -961,6 +975,8 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	if ( !scene->outlines.empty() ) Draw(ctx,scene->Material("antline_circle_hollow.png"),scene->outlines);
 	if ( !scene->panes.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->panes);
 	if ( !scene->guides.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->guides);
+	scene->hearts.Update(chamber,scene->menuOwner,scene->highlightedConnection);
+	scene->hearts.Draw(ctx,chamber,scene->camera.forward,scene->camera.up);
 }
 
 void Viewport::Glow()

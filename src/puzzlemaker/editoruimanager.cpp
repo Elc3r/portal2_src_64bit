@@ -259,12 +259,6 @@ bool CPuzzleMaker::ChangeOption( size_t index, int delta, int target )
 	return true;
 }
 
-static bool UserLink( const Connection &link, int item )
-{
-	return (link.sender == item || link.receiver == item) &&
-	       (link.type == "CONNECTION_STANDARD" || link.type == "CONNECTION_TBEAM_POLARITY");
-}
-
 // ShowContextMenu (ELF 0xac6e0, Mach-O 0x71110). A picked item and
 // its support share a menu, with the item section above the surface.
 void CPuzzleMaker::OpenContext()
@@ -311,7 +305,7 @@ void CPuzzleMaker::OpenContext()
 		{
 			int inputs = 0, outputs = 0;
 			for ( const Connection &link : chamber.connections )
-				if ( UserLink(link,selected) ) (link.sender == selected ? outputs : inputs)++;
+				if ( link.UserLink(selected) ) (link.sender == selected ? outputs : inputs)++;
 			int limit = def.points.empty() ? 8 : MIN(8,int(def.points.size()));
 			add(ContextAction::Connect,{"ContextMenu_connect_to","Connect to..."},L"K").disabled =
 				(!def.inputs.count("CONNECTION_STANDARD") || inputs >= limit) &&
@@ -435,10 +429,9 @@ void CPuzzleMaker::ShowFlyout( int owner )
 		return;
 	}
 	rows.emplace_back(ContextAction::Title,CaptionText(localize,{"ContextMenu_connections","Connections"}),L"");
-	for ( size_t i = 0; i < chamber.connections.size(); ++i )
+	for ( size_t i : chamber.MenuConnections(selected) )
 	{
 		const Connection &link = chamber.connections[i];
-		if ( !UserLink(link,selected) ) continue;
 		int other = link.sender == selected ? link.receiver : link.sender;
 		if ( size_t(other) >= chamber.items.size() ) continue;
 		const Item &item = chamber.items[other];
@@ -483,12 +476,14 @@ void CPuzzleMaker::ContextCommand( const ContextRow &row )
 		if ( size_t(row.index) < chamber.connections.size() )
 		{
 			const Connection &link = chamber.connections[row.index];
+			int other = link.sender == selected ? link.receiver : link.sender;
 			Chamber next = chamber;
-			if ( UserLink(link,selected) && next.Disconnect(link.sender,link.receiver,link.type) )
+			if ( link.UserLink(selected) && next.Disconnect(link.sender,link.receiver,link.type) )
 			{
 				history.Record(chamber);
 				chamber = std::move(next);
-				Changed();
+				Changed(true);
+				viewport.ConnectionFeedback(other,false);
 				Play("P2Editor.DisconnectItems");
 			}
 		}
@@ -506,6 +501,7 @@ void CPuzzleMaker::LoadAssets()
 		return;
 	}
 	viewport.Init(fs,materialSystem,surface);
+	viewport.InitIcons(modelCache,studioRender,data->FindKey("Renderables"));
 	LoadChrome();
 	if ( frame )
 		for ( const char *sound : { "P2Editor.MenuFocus", "P2Editor.MenuSelect", "P2Editor.MenuIncrement",
@@ -719,12 +715,12 @@ void CPuzzleMaker::MoveCursor( ButtonCode_t code, bool shift, bool alt )
 	selection = cursor.SurfaceCells(chamber.grid);
 }
 
-void CPuzzleMaker::Changed()
+void CPuzzleMaker::Changed( bool connectionsOnly )
 {
 	confirmQuitUntil = 0;
 	dirty = previewDirty = true;
 	info.m_bIsCoop = chamber.Cooperative();
-	viewport.InvalidateRoutes();
+	viewport.InvalidateRoutes(connectionsOnly);
 	budget.progress = -1;
 	statusUntil = 0;
 }
@@ -945,13 +941,14 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	{
 		Chamber next = chamber;
 		const char *kind = (input->IsKeyDown(KEY_LSHIFT) || input->IsKeyDown(KEY_RSHIFT)) ? "CONNECTION_TBEAM_POLARITY" : "CONNECTION_STANDARD";
-		if ( next.Disconnect(connectFrom,hit,kind) || next.Disconnect(hit,connectFrom,kind) ||
-		     next.Connect(catalog,connectFrom,hit,kind) || next.Connect(catalog,hit,connectFrom,kind) )
+		bool removed = next.Disconnect(connectFrom,hit,kind) || next.Disconnect(hit,connectFrom,kind);
+		if ( removed || next.Connect(catalog,connectFrom,hit,kind) || next.Connect(catalog,hit,connectFrom,kind) )
 		{
 			history.Record(chamber);
 			chamber = std::move(next);
-			Changed();
-			Play("P2Editor.ConnectItems");
+			Changed(true);
+			viewport.ConnectionFeedback(hit,!removed);
+			Play(removed ? "P2Editor.DisconnectItems" : "P2Editor.ConnectItems");
 		}
 		else Message("Invalid connection");
 		connectFrom = -1;

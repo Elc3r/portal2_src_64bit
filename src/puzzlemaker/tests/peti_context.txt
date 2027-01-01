@@ -54,6 +54,10 @@ Test_RunFrame
 Test_PuzzleMakerDrag 390 278 390 278
 Test_RunFrame
 Test_PuzzleMakerDrag 358 239 358 239
+Test_Wait 0.32
+jpeg peti_reconstruct_heart_success
+Test_Wait 0.80
+jpeg peti_reconstruct_heart_done
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_connected
 Test_RunFrame
@@ -161,7 +165,7 @@ Test_RunFrame
 Test_PuzzleMakerDrag 358 239 358 239 right
 Test_RunFrame
 Test_PuzzleMakerDrag 422 303 422 303
-Test_Wait 0.35
+Test_Wait 1.5
 jpeg peti_reconstruct_link_normal
 Test_RunFrame
 Test_PuzzleMakerWheel 228 322 0
@@ -171,6 +175,20 @@ Test_RunFrame
 Test_PuzzleMakerWheel 422 303 0
 Test_Wait 0.35
 jpeg peti_reconstruct_link_leave
+Test_RunFrame
+Test_PuzzleMakerDrag 600 100 600 100
+Test_Wait 1.25
+jpeg peti_reconstruct_heart_hidden
+Test_RunFrame
+Test_PuzzleMakerDrag 358 239 358 239 right
+Test_RunFrame
+Test_PuzzleMakerDrag 422 303 422 303
+Test_Wait 1.50
+Test_PuzzleMakerDrag 228 322 228 322
+Test_Wait 0.65
+jpeg peti_reconstruct_heart_break
+Test_Wait 4
+jpeg peti_reconstruct_heart_broken
 Test_RunFrame
 puzzlemaker_load_dev peti_reconstruct_restored
 Test_RunFrame

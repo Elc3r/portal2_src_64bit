@@ -139,7 +139,9 @@ if args.context:
     def colors(data):
         return data.split('"Portal0"', 1)[1].split('"Items"', 1)[0]
 
-    check_frames("link_normal", "link_highlight", "link_leave")
+    check("[PuzzleMaker] Cannot load ConnectionHeartSolid" not in console, "Missing connection animation")
+    check_frames("link_normal", "link_highlight", "link_leave", "heart_success", "heart_done",
+                 "heart_hidden", "heart_break", "heart_broken")
     for state in ("wall", "button", "wired", "links", "background", "volume", "orbit", "visibility", "signs",
                   "disabled", "cube_menu"):
         check((run / f"{prefix}_{state}.jpg").read_bytes().startswith(b"\xff\xd8"), f"Missing {state} menu test")

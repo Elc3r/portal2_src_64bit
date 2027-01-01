@@ -280,6 +280,16 @@ int main( int argc, char **argv )
 	CHECK( !c.Connect(catalog,4,3,"CONNECTION_STANDARD") );
 	CHECK( c.Connect(catalog,3,4,"CONNECTION_TBEAM_POLARITY") );
 	CHECK( c.items[4].properties.at("ITEM_PROPERTY_CONNECTION_COUNT_POLARITY") == "1" );
+	{
+		// Isolate menu ordering from placement validation with a mixed-direction fixture.
+		Chamber mixed = c;
+		mixed.connections.push_back({ 4,1,"CONNECTION_STANDARD" });
+		mixed.connections.push_back({ 2,4,"CONNECTION_BOX_DROPPER" });
+		const std::vector<size_t> both = { 0,1 };
+		CHECK( mixed.MenuConnections(3) == both && mixed.MenuConnections(4) == both );
+		CHECK( mixed.MenuConnections(1) == std::vector<size_t>{2} );
+		CHECK( mixed.MenuConnections(2).empty() && mixed.MenuConnections(-1).empty() );
+	}
 	CHECK( c.Disconnect(3,4,"CONNECTION_TBEAM_POLARITY") );
 	CHECK( c.items[4].properties.at("ITEM_PROPERTY_CONNECTION_COUNT_POLARITY") == "0" );
 	CHECK( c.Connect(catalog,3,4,"CONNECTION_TBEAM_POLARITY") );

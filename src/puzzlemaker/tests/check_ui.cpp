@@ -71,16 +71,40 @@ struct Frame : Capture<960,540,1>
 	}
 };
 
+using ContextFrame = Capture<640,480,3>;
+
+// Find the pink heart against the neutral chamber, tolerating JPEG chroma loss.
+static int HeartPixels( const ContextFrame &frame, int x0, int y0 )
+{
+	int count = 0;
+	for ( int y = y0; y < y0+56; ++y )
+		for ( int x = x0; x < x0+48; ++x )
+		{
+			const auto *rgb = &frame.data[(frame.width*y+x)*3];
+			if ( rgb[0] > 155 && rgb[0]-rgb[1] > 32 && rgb[2]-rgb[1] > 10 ) ++count;
+		}
+	return count;
+}
+
 int main( int argc, char **argv )
 {
-	if ( argc == 4 )
+	if ( argc == 9 )
 	{
-		Capture<640,480,3> normal(argv[1]), hover(argv[2]), leave(argv[3]);
+		ContextFrame normal(argv[1]), hover(argv[2]), leave(argv[3]);
+		const int success = HeartPixels(ContextFrame(argv[4]),334,174);
+		const int done = HeartPixels(ContextFrame(argv[5]),334,174);
+		const int open = HeartPixels(normal,186,232);
+		const int hidden = HeartPixels(ContextFrame(argv[6]),186,232);
+		const int breaking = HeartPixels(ContextFrame(argv[7]),186,232);
+		const int broken = HeartPixels(ContextFrame(argv[8]),186,232);
+		std::printf("Heart pixels on connect %d -> %d, menu %d -> %d, disconnect %d -> %d\n",
+		            success,done,open,hidden,breaking,broken);
+		if ( success < 10 || open < 10 || breaking < 5 || done > 2 || hidden > 2 || broken > 2 ) return 1;
 		// The exit menu begins at x=358. Sample only the exposed connection
-		// between the button and door, above the child panel.
+		// between the button and door, away from the bouncing heart.
 		int warm = 0, restored = 0;
 		for ( int y = 238; y < 288; ++y )
-			for ( int x = 192; x < 350; ++x )
+			for ( int x = 236; x < 350; ++x )
 			{
 				int i = (normal.width*y+x)*3;
 				int before = normal.data[i]-normal.data[i+2];

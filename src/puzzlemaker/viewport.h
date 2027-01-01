@@ -12,10 +12,12 @@ public:
 	Viewport( const Viewport & ) = delete;
 	Viewport &operator=( const Viewport & ) = delete;
 	void Init( IFileSystem *, IMaterialSystem *, vgui::ISurface * );
+	void InitIcons( IMDLCache *, IStudioRender *, KeyValues *renderables );
+	void ConnectionFeedback( int item, bool connected );
 	void Shutdown();
 	void Render( const Chamber &, const Catalog &, int selected, FlashlightState_t *,
 	             CTextureReference *depth, CTextureReference *color, VMatrix *worldToShadow );
-	void InvalidateRoutes();
+	void InvalidateRoutes( bool connectionsOnly = false );
 	void Glow();
 	bool Shadow( FlashlightState_t & );
 	void Orbit( int dx, int dy );
@@ -24,7 +26,7 @@ public:
 	void ResetCamera();
 	void CameraAngles( float &yaw, float &pitch ) const;
 	bool Pick( int x, int y, Cell &cell, int &face, int &item );
-	void Highlight( const std::vector<Cell> &selection, const SelectionCursor &cursor, int connection );
+	void Highlight( const std::vector<Cell> &selection, const SelectionCursor &cursor, int connection, int menuOwner );
 private:
 	struct Scene;
 	Scene *scene = nullptr;

@@ -163,6 +163,11 @@ struct Connection
 {
 	int32_t sender, receiver;
 	std::string type;
+	bool UserLink( int item ) const
+	{
+		return (sender == item || receiver == item) &&
+		       (type == "CONNECTION_STANDARD" || type == "CONNECTION_TBEAM_POLARITY");
+	}
 };
 // The more restrictive endpoint controls the entire wire (Mach-O 0x3b680).
 inline ConnectionVisibility LinkVisibility( const Item &a, const Item &b )
@@ -212,6 +217,7 @@ struct Chamber
 	bool DeleteVolume( const Catalog &catalog, Cell lo, Cell hi ) { return SetVolume(catalog,lo,hi,false); }
 	bool Connect( const Catalog &catalog, int sender, int receiver, const std::string &type );
 	bool Disconnect( int sender, int receiver, const std::string &type );
+	std::vector<size_t> MenuConnections( int item ) const;
 	bool SetProperty( const Catalog &catalog, int index, const std::string &key, const std::string &value );
 	bool EditFaces( const Catalog &catalog, std::vector<Cell> &selection, int face, bool expand );
 	enum class PortalEdit { Toggle, Invert, Enable, Disable };
