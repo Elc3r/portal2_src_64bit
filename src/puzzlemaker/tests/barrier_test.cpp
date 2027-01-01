@@ -123,6 +123,41 @@ int main( int argc, char **argv )
 	field.type = "ITEM_BARRIER_HAZARD";
 	field.pos = {3,2,0};
 	assert(room.Place(catalog,field));
+	{
+		// 512 units floor to ceiling. Each end fits 64 units and the
+		// center fits 384, with its vertical UV starting at the seam.
+		assert(ExportVMF(room,catalog,false,false,text));
+		assert(Count(text,"[0 0 -1 0] 0.0625") == 4);
+		assert(Count(text,"[0 0 -1 170.666667] 0.375") == 2);
+		assert(Count(text,"[0 -1 0 0] 0.125") == 6);
+		assert(Count(text,"\"rotation\" \"270\"") == 6);
+		Chamber laser = room;
+		assert(laser.SetProperty(catalog,3,"ITEM_PROPERTY_BARRIER_HAZARD_TYPE","1"));
+		assert(ExportVMF(laser,catalog,false,false,text));
+		assert(Count(text,"[0 0 1 0] 1\"") == 2);
+		assert(Count(text,"[0 1 0 256] 0.25") == 2);
+		assert(Count(text,"\"rotation\" \"90\"") == 2);
+
+		// Mount on the Y wall with the plane facing up, then sideways.
+		for ( Cell angles : {Cell(-90,0,-90),Cell(0,0,-90)} )
+		{
+			Chamber horizontal;
+			horizontal.Initialize();
+			Item wall = field;
+			wall.angles = angles;
+			wall.pos = {3,0,1};
+			assert(horizontal.Place(catalog,wall));
+			assert(ExportVMF(horizontal,catalog,false,false,text));
+			assert(Count(text,"[0 1 0 0] 0.0625") == 4);
+			if ( angles.x == -90 )
+			{
+				assert(Count(text,"\"rotation\" \"90\"") == 6);
+				assert(Count(text,"[1 0 0 0] 0.125") == 6);
+			}
+			else
+				assert(Count(text,"[0 0 -1 0] 0.125") == 6);
+		}
+	}
 	assert(BarrierGrips(room,3,grips) && grips.size() == 2);
 	assert(grips[0].id == 0 && grips[1].id == 2);
 	assert(grips[0].normal == 0.16f && grips[0].outward == -0.5f && grips[0].midpoint == 1.5f);

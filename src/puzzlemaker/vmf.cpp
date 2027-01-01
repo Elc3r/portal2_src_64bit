@@ -49,11 +49,34 @@ int32_t FaceID( Cell boundary, int axis )
 
 struct Side
 {
+	enum Alignment { World, Fizzler, LaserField };
+	Side( int32_t id = 0, const string &material = "", Alignment alignment = World, int spanAxis = -1 )
+		: id(id), material(material), alignment(alignment), spanAxis(spanAxis) {}
 	int32_t id;
 	string material;
+	Alignment alignment;
+	int spanAxis;
 };
 
 using Sides = std::array<Side,6>;
+
+// CExportPlane::JustifyTextureUsingExtents, mode 6 (ELF 0xbacc0).
+// Fit one repeat to the whole face and align its minimum to a texel
+// boundary. The projection axes here are signed unit vectors.
+string FieldAxis( Cell direction, Cell low, Cell high, int pixels, int offset )
+{
+	auto project = [direction]( Cell p ) {
+		return p.x*direction.x + p.y*direction.y + p.z*direction.z;
+	};
+	int a = project(low), b = project(high);
+	if ( a > b ) std::swap(a,b);
+	const double scale = double(b-a)/pixels;
+	const double shift = std::fmod(-a/scale,double(pixels))+offset;
+	char axis[96];
+	V_snprintf(axis,sizeof(axis),"[%d %d %d %.9g] %.9g",direction.x,direction.y,direction.z,
+	           shift == 0 ? 0.0 : shift,scale);
+	return axis;
+}
 
 const char *Tile( int face, bool white, bool small = false )
 {
@@ -435,9 +458,32 @@ void Exporter::Brush( Cell low, Cell high, const Sides &sides, int bevelFace, bo
 		};
 		Key("plane","(" + point(a) + ") (" + point(base) + ") (" + point(b) + ")");
 		Key("material",sides[i].material);
-		Key("uaxis",axis == 0 ? "[0 1  0 0] 0.25" : axis == 1 ? "[1 0  0 0] 0.25" : "[1  0 0 0] 0.25");
-		Key("vaxis",axis == 2 ? "[0 -1 0 0] 0.25" : "[0 0 -1 0] 0.25");
-		Key("rotation","0");
+		if ( sides[i].alignment == Side::World )
+		{
+			Key("uaxis",axis == 0 ? "[0 1  0 0] 0.25" : axis == 1 ? "[1 0  0 0] 0.25" : "[1  0 0 0] 0.25");
+			Key("vaxis",axis == 2 ? "[0 -1 0 0] 0.25" : "[0 0 -1 0] 0.25");
+			Key("rotation","0");
+		}
+		else
+		{
+			// CExportPlane::Initialize (0xbb0d0, Mach-O 0x8b220).
+			// Modes 5 and 7 rotate about V cross U before fitting.
+			const bool laser = sides[i].alignment == Side::LaserField;
+			const int span = sides[i].spanAxis;
+			const int angle = span == 2 ? (laser ? 90 : 270) : (span == 1 && axis == 2 ? 90 : 0);
+			Cell s = axis == 0 ? Cell(0,1,0) : Cell(1,0,0);
+			Cell t = axis == 2 ? Cell(0,-1,0) : Cell(0,0,-1);
+			if ( angle )
+			{
+				std::swap(s,t);
+				if ( angle == 90 ) s = Times(s,-1);
+				else t = Times(t,-1);
+			}
+			const int pixels = laser ? 512 : 1024;
+			Key("uaxis",FieldAxis(s,low,high,pixels,0));
+			Key("vaxis",FieldAxis(t,low,high,pixels,laser ? 256 : 0));
+			Key("rotation",to_string(angle));
+		}
 		Key("lightmapscale","16");
 		Key("smoothing_groups","0");
 		End();
@@ -888,6 +934,7 @@ bool Exporter::Hazard( const Object &obj, const HazardLine &line )
 	const Cell center = start + Times(basis.z,(length-1)*64);
 	const int normal = basis.x.x ? 0 : basis.x.y ? 1 : 2;
 	const int edge = basis.y.x ? 0 : basis.y.y ? 1 : 2;
+	const int span = 3-normal-edge;
 	const string name = obj.name+"_brush";
 	if ( laser )
 	{
@@ -907,7 +954,7 @@ bool Exporter::Hazard( const Object &obj, const HazardLine &line )
 		BarrierBrushKeys(center);
 		// GenerateLaserFieldSolid (ELF 0x63200) hides the four thin sides.
 		Sides walls = Uniform(NoDraw);
-		walls[normal].material = walls[normal+3].material = "effects/laserplane";
+		walls[normal] = walls[normal+3] = Side(0,"effects/laserplane",Side::LaserField,span);
 		Brush(center+Times(extent,-1),center+extent,walls);
 	}
 	else
@@ -924,7 +971,7 @@ bool Exporter::Hazard( const Object &obj, const HazardLine &line )
 		const char *middle = "EFFECTS/FIZZLER_CENTER";
 		auto segment = [&]( Cell pos, int halfLength, const char *material ) {
 			Sides walls = Uniform(NoDraw);
-			walls[normal].material = walls[normal+3].material = material;
+			walls[normal] = walls[normal+3] = Side(0,material,Side::Fizzler,span);
 			walls[edge].material = walls[edge+3].material = middle;
 			const Cell extent = Magnitude(basis.Apply(Cell(1,64,halfLength)));
 			Brush(pos+Times(extent,-1),pos+extent,walls);

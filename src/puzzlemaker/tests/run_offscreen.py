@@ -390,6 +390,29 @@ if preview:
     play = console.split(f"Host_NewGame on map puzzlemaker/0/{name}", 1)[1]
     positions = re.findall(r"^setpos ([-.\d]+) ([-.\d]+) ([-.\d]+);setang ", play, re.MULTILINE)
     if args.field_preview:
+        # Inspect the final texinfo, including VBSP's conversion to brush
+        # model coordinates. A full 1024 texels must cover each 64-unit
+        # end and the 384-unit center, with 128 units across each row.
+        def lump(index):
+            start, size = struct.unpack_from("<ii", bsp, 8 + 16*index)
+            return bsp[start:start+size]
+
+        texinfo, texdata, names, table = map(lump, (6, 2, 43, 44))
+        rows = {"L": set(), "CENTER": set(), "R": set()}
+        for ux, uy, uz, us, vx, vy, vz, vs, texture in struct.iter_unpack("<8f36xi", texinfo):
+            name_id, = struct.unpack_from("<i", texdata, 32*texture+12)
+            start, = struct.unpack_from("<i", table, 4*name_id)
+            name = names[start:names.index(b"\0", start)].decode("latin1").upper()
+            if not name.startswith("EFFECTS/FIZZLER_") or ux != 0:
+                continue  # Thin seam faces retain world projection.
+            part = name[len("EFFECTS/FIZZLER_"):]
+            check(part in rows and (uy, vx, vy, vz) == (0, 0, -8, 0), f"Wrong field axes for {name}")
+            length = 384 if part == "CENTER" else 64
+            check(abs(uz*length + 1024) < 0.01, f"Wrong field UV scale for {name}")
+            check(abs(us - (-512 if part == "CENTER" else -4096)) < 0.01, f"Misaligned {name}")
+            rows[part].add(vs)
+        check(all(shifts == {-3584, -4608} for shifts in rows.values()), f"Missing field UVs {rows}")
+
         # VBSP resolves the shared proxies for both rows. Check both pairs
         # of physical emitters as well as the actual inputs at runtime.
         offset, length = struct.unpack_from("<ii", bsp, 8)
