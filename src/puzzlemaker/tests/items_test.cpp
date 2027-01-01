@@ -503,10 +503,39 @@ int main( int argc, char **argv )
 	CHECK( withCoop.Budget(catalog) == solo.Budget(catalog) );
 	{
 		Chamber paired = withCoop;
+		// Moving a door leaves its disabled partner in the old cell.
+		// The switch transfers the current wall and orientation only.
+		Item entry = paired.items[0];
+		entry.pos = {0,3,0};
+		entry.angles = {-90,180,0};
+		entry.local[1] = 0.125f;
+		entry.properties["Facing"] = "0 1 0";
+		entry.properties["DoorInstanceID"] = "5";
+		CHECK( paired.Place(catalog,entry,0) );
+		CHECK( paired.items[1].pos == withCoop.items[1].pos && paired.items[1].angles == withCoop.items[1].angles );
+		CHECK( SwitchDoors(paired,catalog,true) );
+		CHECK( paired.items[1].pos == entry.pos && paired.items[1].angles == entry.angles );
+		CHECK( paired.items[1].local[1] == 0 && paired.items[1].properties.at("Facing") == "0 0 0" );
+		CHECK( paired.items[1].properties.at("DoorInstanceID") == "0" );
+		Item exit = paired.items[3];
+		exit.pos = {5,0,0};
+		exit.angles = {-90,-90,0};
+		CHECK( paired.Place(catalog,exit,3) && paired.items[2].pos == withCoop.items[2].pos );
+		CHECK( SwitchDoors(paired,catalog,false) );
+		CHECK( paired.items[2].pos == exit.pos && paired.items[2].angles == exit.angles );
+		CHECK( paired.items[0].local[1] == 0.125f && paired.items[0].properties.at("Facing") == "0 1 0" );
+		CHECK( paired.items[0].properties.at("DoorInstanceID") == "5" );
+	}
+	{
+		Chamber paired = withCoop;
 		CHECK( paired.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{2,3,0})) );
 		CHECK( paired.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{4,3,0})) );
+		// Imported counts may be stale. Use the actual first and last
+		// input transitions, preserving overrides on a second wire.
+		paired.items[2].properties["ITEM_PROPERTY_CONNECTION_COUNT"] = "1";
 		CHECK( paired.Connect(catalog,5,2,"CONNECTION_STANDARD") && !ExitOpen(paired.items[2]) );
 		CHECK( paired.SetProperty(catalog,2,"ITEM_PROPERTY_START_OPEN","1") );
+		paired.items[2].properties.erase("ITEM_PROPERTY_CONNECTION_COUNT");
 		CHECK( paired.Connect(catalog,6,2,"CONNECTION_STANDARD") && ExitOpen(paired.items[2]) );
 		CHECK( paired.SetProperty(catalog,0,"ITEM_PROPERTY_DOOR_IS_COOP","1") );
 		CHECK( paired.Cooperative() && paired.Valid(catalog) && ExitOpen(paired.items[3]) );
@@ -514,11 +543,13 @@ int main( int argc, char **argv )
 		CHECK( paired.items[3].properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "2" );
 		CHECK( paired.SetProperty(catalog,3,"ITEM_PROPERTY_COOP_EXIT_STARTS_LOCKED","1") );
 		CHECK( paired.Disconnect(5,3,"CONNECTION_STANDARD") && !ExitOpen(paired.items[3]) );
+		paired.items[3].properties["ITEM_PROPERTY_CONNECTION_COUNT"] = "0";
 		CHECK( paired.Remove(6) && ExitOpen(paired.items[3]) && ExitOpen(paired.items[2]) );
 		CHECK( paired.Connect(catalog,5,3,"CONNECTION_STANDARD") && !ExitOpen(paired.items[3]) );
 		CHECK( SwitchDoors(paired,catalog,false) && !paired.Cooperative() && !ExitOpen(paired.items[2]) );
 		CHECK( paired.Disconnect(5,2,"CONNECTION_STANDARD") && ExitOpen(paired.items[2]) );
 		paired.connections.pop_back();
+		CHECK( !paired.Valid(catalog) );
 		CHECK( !SwitchDoors(paired,catalog,true) && paired.items[0].Active() && !paired.Cooperative() );
 	}
 	withCoop.items[3].properties["Enabled"] = "1";

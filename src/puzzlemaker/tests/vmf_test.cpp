@@ -26,6 +26,13 @@ struct ParsedOverlay
 	}
 };
 
+static Cell ParseVec( const string &s )
+{
+	int x = 0, y = 0, z = 0;
+	assert(std::sscanf(s.c_str(),"%d %d %d",&x,&y,&z) == 3);
+	return Cell(x,y,z);
+}
+
 static std::vector<ParsedOverlay> ParseOverlays( const string &text )
 {
 	std::istringstream input(text);
@@ -49,7 +56,13 @@ static std::vector<ParsedOverlay> ParseOverlays( const string &text )
 			if ( inEntity && depth == 0 )
 			{
 				if ( current.Get("classname") == "info_overlay" )
+				{
+					const Basis basis(ParseVec(current.Get("angles")));
+					assert(basis.x == ParseVec(current.Get("BasisU")));
+					assert(basis.y == ParseVec(current.Get("BasisV")));
+					assert(basis.z == ParseVec(current.Get("BasisNormal")));
 					result.push_back(current);
+				}
 				inEntity = false;
 			}
 			continue;
@@ -64,13 +77,6 @@ static std::vector<ParsedOverlay> ParseOverlays( const string &text )
 			current.kv[line.substr(q0+1,q1-q0-1)] = line.substr(q2+1,q3-q2-1);
 	}
 	return result;
-}
-
-static Cell ParseVec( const string &s )
-{
-	int x = 0, y = 0, z = 0;
-	assert(std::sscanf(s.c_str(),"%d %d %d",&x,&y,&z) == 3);
-	return Cell(x,y,z);
 }
 
 static void CheckAntLineOverlay( const ParsedOverlay &ov )
@@ -238,6 +244,60 @@ static void CheckBrushes( const string &text )
 	assert(depth == 0 && side == 0);
 }
 
+static void CheckExitSigns( const Chamber &chamber, const Catalog &catalog, const string &stock )
+{
+	auto check = [](const string &text, Cell figure, Cell arrow, Cell n, Cell u, Cell v) {
+		int seen = 0;
+		for ( const ParsedOverlay &sign : ParseOverlays(text) )
+		{
+			if ( sign.Get("targetname").find("exitdoor_") != 0 ) continue;
+			assert(sign.Get("targetname") == (seen ? "exitdoor_arrow" : "exitdoor_stickman"));
+			assert(sign.Get("material") == (seen ? "signage/signage_overlay_arrow" : "signage/signage_exit"));
+			assert(!sign.Get("sides").empty() && sign.Get("origin") == sign.Get("BasisOrigin"));
+			assert(ParseVec(sign.Get("origin")) == (seen ? arrow : figure));
+			assert(ParseVec(sign.Get("BasisNormal")) == n);
+			assert(ParseVec(sign.Get("BasisU")) == (seen ? u : Cell(-n.y,n.x,0)));
+			assert(ParseVec(sign.Get("BasisV")) == (seen ? v : Cell(0,0,1)));
+			++seen;
+		}
+		assert(seen == 2);
+	};
+	check(stock,{784,768,144},{816,768,144},{0,-1,0},{1,0,0},{0,0,1});
+	// With the top edge folded onto a ceiling, use the next wall group.
+	Chamber low = chamber;
+	low.grid.At({6,5,1}).solid = true;
+	string text;
+	assert(ExportVMF(low,catalog,false,false,text));
+	check(text,{912,768,112},{912,768,80},{0,-1,0},{0,0,-1},{1,0,0});
+	// A side group can wrap onto the adjacent wall.
+	Chamber corner = low;
+	corner.grid.At({7,5,0}).solid = true;
+	assert(ExportVMF(corner,catalog,false,false,text));
+	check(text,{896,752,112},{896,752,80},{-1,0,0},{0,0,-1},{0,-1,0});
+	// A visible link consumes the first slot in that group.
+	Item button;
+	button.type = "ITEM_BUTTON_PEDESTAL";
+	button.pos = {2,3,0};
+	button.visibility = ConnectionVisibility::Signage;
+	low.items.push_back(button);
+	low.connections.push_back({3,1,"CONNECTION_STANDARD"});
+	assert(ExportVMF(low,catalog,false,false,text));
+	check(text,{912,768,80},{912,768,48},{0,-1,0},{0,0,-1},{1,0,0});
+
+	// With two free slots on the opposite side the arrow reverses.
+	Catalog reduced = catalog;
+	auto &points = reduced.at("ITEM_EXIT_DOOR").points;
+	points.erase(std::remove_if(points.begin(),points.end(),[](const ConnectionPoint &p) {
+		return p.group != 2 || p.priority > 1;
+	}),points.end());
+	assert(ExportVMF(chamber,reduced,false,false,text));
+	check(text,{752,768,112},{752,768,80},{0,-1,0},{0,0,1},{-1,0,0});
+	// One slot per group cannot make a pair.
+	points.back().group = 1;
+	assert(ExportVMF(chamber,reduced,false,false,text));
+	assert(text.find("exitdoor_") == string::npos);
+}
+
 int main( int argc, char **argv )
 {
 	assert(argc >= 2 && argc <= 5);
@@ -264,7 +324,7 @@ int main( int argc, char **argv )
 	const string aboveExit = "(896 768 128) (768 768 128) (768 768 256)";
 	const string exitBevel = "(892 772 128) (896 768 128) (896 768 256)";
 	assert(CheckHullFace(text,aboveExit,exitBevel,"metal/black_wall_metal_002c") == 13616);
-	assert(text.find("\"origin\" \"784 768 144\"") != string::npos);
+	CheckExitSigns(chamber,catalog,text);
 	assert(text.find("\"origin\" \"192 64 0\"") != string::npos);
 	assert(text.find("\"origin\" \"832 704 0\"") != string::npos);
 	assert(text.find("door_frame_black.vmf\"\n\t\"origin\" \"192 64 64\"") != string::npos);
@@ -293,7 +353,8 @@ int main( int argc, char **argv )
 	assert(Count(dev,"$no_player_start 1") == 3);
 	assert(Count(dev,"$no_player_start 0") == 0);
 	assert(ExportVMF(chamber,catalog,true,false,dev));
-	assert(Count(dev,"$no_player_start 0") == 2);
+	assert(dev.find("exitdoor_") == string::npos);
+	assert(Count(dev,"$no_player_start 0") == 1);
 	assert(Count(dev,"$no_player_start 1") == 0);
 	assert(dev.find("door_entrance_coop_1.vmf") != string::npos);
 	assert(dev.find("coop_exit.vmf") != string::npos);

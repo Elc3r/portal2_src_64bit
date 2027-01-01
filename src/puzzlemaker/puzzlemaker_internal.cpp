@@ -298,12 +298,12 @@ void CPuzzleMaker::LoadPuzzle( const char *path )
 	Chamber loaded;
 	PuzzleFilesInfo_t data = {};
 	bool preview;
-	if ( !puzzle->LoadFromFile(fs,path,"MOD") || !ReadPuzzle(*puzzle,loaded,data,preview) )
+	LoadAssets();
+	if ( !puzzle->LoadFromFile(fs,path,"MOD") || !ReadPuzzle(*puzzle,loaded,data,preview,catalog) )
 	{
 		Message(("Unable to load "+std::string(path)).c_str());
 		return;
 	}
-	LoadAssets();
 	for ( const Item &item : loaded.items )
 		if ( !catalog.count(item.type) )
 		{

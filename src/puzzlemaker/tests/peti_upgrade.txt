@@ -11,6 +11,12 @@ puzzlemaker_save_dev peti_reconstruct_converted
 Test_RunFrame
 puzzlemaker_export peti_reconstruct_converted
 Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_converted
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_resaved
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_resaved
+Test_RunFrame
 puzzlemaker_show 0
 Test_Wait 0.4
 quit

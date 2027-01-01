@@ -12,7 +12,7 @@ TMPDIR=$(mktemp -d "$HOME/puzzlemaker_bins/tests.XXXXXXXX")
 trap 'rm -rf "$TMPDIR"' EXIT
 export LD_LIBRARY_PATH="$PWD/../../game/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 data=../../game/portal2_dlc2
-for test in save wheel cursor items goo antline_obstacles indicator_panels rail piston panel vmf assets barrier frame replay shell; do
+for test in save wheel cursor items goo antline_obstacles indicator_panels rail piston panel door vmf assets barrier frame replay shell; do
     "${CXX:-clang++}" -std=gnu++11 -m64 -msse3 -DGNUC -DCOMPILER_GCC -D_LINUX -DLINUX \
         -DPOSIX -D_POSIX -DPLATFORM_64BITS -DNO_STEAM -DPORTAL2 -DPORTAL2_PUZZLEMAKER \
         -DSOURCE1=1 -DVPROF_LEVEL=1 -D_DLL_EXT=.so -fms-extensions -fasm-blocks \
@@ -25,7 +25,7 @@ for test in save wheel cursor items goo antline_obstacles indicator_panels rail 
         -L../../game/bin -ltier0 -lvstdlib -lpthread -ldl -lz -o "$TMPDIR/$test"
     echo "Running $test"
     case "$test" in
-        save|wheel|cursor) "$TMPDIR/$test" ;;
+        wheel|cursor) "$TMPDIR/$test" ;;
         items)
             if [[ ${PETI_TEST_PALETTE:-0} == 1 ]]; then
                 mkdir "$TMPDIR/palette"
@@ -67,7 +67,30 @@ for test in save wheel cursor items goo antline_obstacles indicator_panels rail 
                     grep -aq 'SilentDissolve' "$TMPDIR/pool.bsp"
                 )
             fi ;;
-        antline_obstacles|indicator_panels|rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
+        save|antline_obstacles|indicator_panels|rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
+        door)
+            "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/coop.vmf"
+            if [[ -f ../../game/bin/portal2.fgd && -d ../../game/sdk_content/maps/instances/p2editor ]]; then
+                (
+                    cd ../../game
+                    bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/coop.vmf"
+                    test -s "$TMPDIR/coop.prt"
+                    test ! -e "$TMPDIR/coop.lin"
+                    python3 - "$TMPDIR/coop.bsp" <<'PY'
+import re, struct, sys
+with open(sys.argv[1], "rb") as bsp:
+    bsp.seek(8)  # LUMP_ENTITIES is first after the BSP signature and version.
+    offset, size = struct.unpack("<II", bsp.read(8))
+    bsp.seek(offset)
+    entities = re.findall(rb"^\{\n(.*?)^\}", bsp.read(size), re.M | re.S)
+spawns = [dict(re.findall(rb'^"([^"]+)" "([^"]*)"', ent, re.M))
+          for ent in entities if b'"classname" "info_coop_spawn"' in ent]
+if sorted((s[b"StartingTeam"], s[b"Enabled"]) for s in spawns) != [(b"2", b"1"), (b"3", b"1")]:
+    raise SystemExit(f"Wrong co-op spawns {spawns}")
+print("Both co-op teams have a single enabled spawn")
+PY
+                )
+            fi ;;
         vmf)
             "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/full.vmf" "$TMPDIR/bomb.vmf" "$TMPDIR/checkmark.vmf"
             if [[ -f ../../game/bin/portal2.fgd && -d ../../game/sdk_content/maps/instances/p2editor ]]; then

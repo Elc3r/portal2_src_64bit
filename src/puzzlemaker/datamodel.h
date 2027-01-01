@@ -137,7 +137,7 @@ struct Definition
 	std::vector<EmbedFace> faces;
 	std::vector<Overlay> overlays;
 	std::vector<ConnectionPoint> points;
-	Fields defaults, variables;
+	Fields defaults, loadDefaults, variables;
 	std::map<std::string,int32_t> indices;
 	std::map<std::string,Fields> inputs, outputs;
 	size_t DoorInstanceCount() const;
@@ -157,6 +157,7 @@ struct Item
 	float catapultHeight = 3.0f;
 	bool deletable = true;
 	Fields properties;
+	void InitializeDoor( const Definition &def, bool enabled );
 	bool Active() const;
 	bool AnchorIn( const Definition &def, Cell lo, Cell hi ) const;
 	const SubType *Variant( const Definition &def ) const;
@@ -253,8 +254,11 @@ struct IndicatorPanel
 	IndicatorPanelType type;
 };
 using IndicatorPanels = std::map<std::size_t,IndicatorPanel>;
+// Connection signs and panels use link indices. Exit signs use item indices
+// and share the same attachment slots, after all visible links are placed.
 IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog,
-                                  ConnectionSigns *signs = nullptr, IndicatorPanels *panels = nullptr );
+                                  ConnectionSigns *signs = nullptr, IndicatorPanels *panels = nullptr,
+                                  ConnectionSigns *exitSigns = nullptr );
 
 class History
 {

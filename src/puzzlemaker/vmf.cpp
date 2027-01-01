@@ -6,6 +6,7 @@
 #include "itempistonplatform.h"
 #include "itemangledpanel.h"
 #include "vmf.h"
+#include "mathlib/mathlib.h"
 #include "tier1/strtools.h"
 
 #include <algorithm>
@@ -240,7 +241,7 @@ private:
 	GooVolume goo;
 	std::set<int32_t> smallGrid;
 	std::map<int32_t,std::vector<int32_t>> hullFaces;
-	ConnectionSigns signs;
+	ConnectionSigns signs, exitSigns;
 	struct SenderIndicators
 	{
 		string toggleName;
@@ -306,6 +307,7 @@ private:
 	void Catapult( const Object &obj );
 	bool PaintBomb( const Object &obj );
 	bool ExportItem( const Object &obj );
+	bool InstanceHeader( const Definition &def, size_t index, const string &name );
 	bool InstanceAt( const Definition &def, size_t index, Cell origin, Cell angles, const string &name );
 	void Replacements( const Object &obj );
 	bool Elevators( const Definition &def );
@@ -421,7 +423,7 @@ bool Exporter::Prepare()
 	}
 
 	IndicatorPanels layout;
-	const IndicatorRoutes paths = LayoutIndicators(chamber,catalog,&signs,&layout);
+	const IndicatorRoutes paths = LayoutIndicators(chamber,catalog,&signs,&layout,coop ? nullptr : &exitSigns);
 	for ( size_t i = 0; i < chamber.connections.size(); ++i )
 	{
 		const Connection &link = chamber.connections[i];
@@ -963,7 +965,7 @@ void Exporter::GooTriggers()
 			}
 }
 
-bool Exporter::InstanceAt( const Definition &def, size_t index, Cell origin, Cell angles, const string &name )
+bool Exporter::InstanceHeader( const Definition &def, size_t index, const string &name )
 {
 	if ( index >= def.instances.size() || def.instances[index].name.empty() )
 		return false;
@@ -977,6 +979,13 @@ bool Exporter::InstanceAt( const Definition &def, size_t index, Cell origin, Cel
 	}
 	Entity("func_instance",name);
 	Key("file",def.instances[index].name);
+	return true;
+}
+
+bool Exporter::InstanceAt( const Definition &def, size_t index, Cell origin, Cell angles, const string &name )
+{
+	if ( !InstanceHeader(def,index,name) ) return false;
+	if ( counting ) return true;
 	Key("origin",VectorText(origin));
 	Key("angles",VectorText(angles));
 	return true;
@@ -984,24 +993,27 @@ bool Exporter::InstanceAt( const Definition &def, size_t index, Cell origin, Cel
 
 bool Exporter::Elevators( const Definition &def )
 {
-	// Elevator and transition instances are the tail of the entrance list.
+	// VMFInstanceElevators (ELF 0xd8bf0 and 0xd8980) appends the
+	// fixed key blocks at 0x1fae54–0x1fafb7 directly to each header.
 	const size_t count = def.instances.size();
 	if ( count < (coop ? 2u : 3u) ) return false;
 	if ( !coop )
 	{
-		if ( !InstanceAt(def,count-3,{-2000,2000,0},Cell(),"") ) return false;
+		if ( !InstanceHeader(def,count-3,"") ) return false;
 		Key("fixup_style","0");
+		Key("origin","-2000 2000 0");
 		Key("replace01",playerStart);
 		End();
 	}
-	if ( !InstanceAt(def,count-2,{-2000,-2000,0},Cell(),"") ) return false;
+	if ( !InstanceHeader(def,count-2,"") ) return false;
 	Key("fixup_style","0");
+	Key("origin","-2000 -2000 0");
 	End();
-	int location = coop ? -3000 : -2500;
-	if ( !InstanceAt(def,count-1,{location,location,0},Cell(),"") ) return false;
+	if ( !InstanceHeader(def,count-1,"") ) return false;
 	Key("fixup_style","0");
 	Key("replace01","$arrival_video ???");
 	Key("replace02","$departure_video ???");
+	Key("origin",coop ? "-3000 -3000 0" : "-2500 -2500 0");
 	End();
 	return true;
 }
@@ -1428,6 +1440,11 @@ void Exporter::Sign( const string &name, const string &material, const string &s
 	Key("BasisNormal",VectorText(normal));
 	Key("BasisU",VectorText(u));
 	Key("BasisV",VectorText(v));
+	// VMFOverlay (ELF 0xf007c, Mach-O 0xe0b79) uses the U axis as
+	// forward and the surface normal as up, including vertical arrows.
+	QAngle angles;
+	VectorAngles(Vector(u.x,u.y,u.z),Vector(normal.x,normal.y,normal.z),angles);
+	Key("angles",VectorText({int(std::round(angles.x)),int(std::round(angles.y)),int(std::round(angles.z))}));
 	Key("StartU","0");
 	Key("EndU",endU);
 	Key("StartV",startV);
@@ -1459,21 +1476,16 @@ bool Exporter::Signs( const Object &obj )
 
 void Exporter::ExitSigns( const Object &obj )
 {
-	const Item &item = *obj.item;
-	Basis basis(item.angles);
-	Cell above = item.pos + Cell(0,0,1);
-	if ( !grid.Contains(above) || grid.Solid(above) ||
-		!grid.Solid(above + Times(basis.z,-1)) || basis.z.z != 0 )
-		return;
-	Cell u = Times(basis.y,-1);
-	for ( int sign = 0; sign < 2; ++sign )
+	auto pair = exitSigns.find(obj.index);
+	if ( pair == exitSigns.end() ) return;
+	for ( size_t i = 0; i < pair->second.size(); ++i )
 	{
-		Cell origin = obj.origin + Cell(0,0,144) + Times(basis.z,-64) + Times(u,sign ? -16 : -48);
-		const string ids = OverlaySides(above,FaceForNormal(basis.z),origin,{16,16,16});
+		const ConnectionSign &sign = pair->second[i];
+		const string ids = OverlaySides(sign.cell,sign.face,sign.center,{16,16,16});
 		if ( ids.empty() ) continue;
-		Sign(sign ? "exitdoor_arrow" : "exitdoor_stickman",
-		     sign ? "signage/signage_overlay_arrow" : "signage/signage_exit",
-		     ids,origin,basis.z,u,{0,0,1},32,32);
+		const Cell normal = Times(Grid::Normal(sign.face),-1);
+		Sign(i ? "exitdoor_arrow" : "exitdoor_stickman",sign.material,ids,
+		     sign.center,normal,sign.axis,Cross(normal,sign.axis),32,32);
 	}
 }
 
@@ -1488,7 +1500,10 @@ bool Exporter::ExportItem( const Object &obj )
 		return true;
 	if ( !obj.def->overlays.empty() && !Signs(obj) )
 		return false;
-	const bool entry = type == "ITEM_ENTRY_DOOR" || type == "ITEM_COOP_ENTRY_DOOR";
+	// The co-op entrance uses the ordinary slot-zero export (ELF
+	// 0xdae20 -> 0x78600), then its two elevator instances. Only the
+	// solo entrance and the exits add a spawn override and a frame.
+	const bool entry = type == "ITEM_ENTRY_DOOR";
 	const bool exit = type == "ITEM_EXIT_DOOR" || type == "ITEM_COOP_EXIT_DOOR";
 	const bool white = Portalable(item.pos,Times(Basis(item.angles).z,-1));
 	size_t index = 0;
@@ -1524,6 +1539,7 @@ bool Exporter::ExportItem( const Object &obj )
 	if ( entry || exit )
 		Key(entry ? "replace01" : "replace03",playerStart);
 	End();
+	if ( type == "ITEM_COOP_ENTRY_DOOR" ) return Elevators(def);
 	if ( type == "ITEM_DROPPER_PAINT" && index == 1 ) return PaintBomb(obj);
 	if ( type == "ITEM_PANEL_ANGLED" )
 	{
@@ -1559,13 +1575,13 @@ bool Exporter::ExportItem( const Object &obj )
 	{
 		const size_t corridors = def.DoorInstanceCount();
 		if ( index >= corridors ) return false;
-		size_t frame = corridors + (!white && !(coop && entry));
-		// Hallways are anchored at the floor. The frame surrounds a
-		// 128-unit aperture and is authored around its center.
-		if ( !InstanceAt(def,frame,obj.origin+Cell(0,0,64),item.angles,"") ) return false;
+		if ( exit && !coop ) ExitSigns(obj);
+		const size_t frame = corridors + !white;
+		// VMFInstance (0xef990) places the frame at the voxel center,
+		// independently of the corridor offset and local position.
+		if ( !InstanceAt(def,frame,Times(item.pos,Scale)+Cell(64,64,64),item.angles,"") ) return false;
 		End();
 		if ( entry ) return Elevators(def);
-		if ( !coop ) ExitSigns(obj);
 	}
 	if ( type == "ITEM_RAIL_PLATFORM" )
 	{

@@ -341,12 +341,24 @@ if args.upgrade:
               f"Wrong door links in {path.name}")
     check(f"Loaded ../sdk_content/puzzles/{legacy.name}" in console and "Puzzle upgrade failed" not in console,
           "Could not reload the upgraded chamber")
-    saved = (run / f"{prefix}_converted.p2c").read_text()
+    saved, items = saved_items("converted")
     check('"ITEM_BUTTON_FLOOR"' in saved and "0xfedcba9876543210" in saved.lower()
           and "0x0000000100000001" in saved.lower(), "Converted chamber lost metadata or button")
     vmf = (run / f"{prefix}_converted.vmf").read_text()
     check("floor_button_" in vmf and "doorexit1\x1binstance:counter;Add" in vmf, "Lost button or wire in VMF")
-    print("P2C v9–14 backups, reload, high-bit metadata, button conversion and VMF wiring passed")
+    for kind, stem, count in (("ENTRY", "entrance", 7), ("EXIT", "exit", 4)):
+        door = next(item for item in items if item["Type"] == f"ITEM_{kind}_DOOR")
+        selector = re.fullmatch(r'(\d+)\.000000', door.get("DoorInstanceID", ""))
+        check(selector and int(selector[1]) < count, f"Invalid upgraded {kind} corridor")
+        check(f"door_{stem}_{int(selector[1])+1}.vmf" in vmf, f"Wrong upgraded {kind} instance")
+    check(f"Loaded ../sdk_content/puzzles/{prefix}_converted.p2c" in console, "Converted v14 reload failed")
+    resaved = (run / f"{prefix}_resaved.p2c").read_text()
+    def stable_lines(data):
+        return [line for line in data.splitlines() if not line.lstrip().startswith('"Timestamp_Modified"')]
+
+    check(stable_lines(saved) == stable_lines(resaved), "Reload changed converted v14 data")
+    check(vmf == (run / f"{prefix}_resaved.vmf").read_text(), "Reload changed converted VMF")
+    print("P2C v9–14 backups, metadata, button wiring and stable v14 corridor re-export passed")
     sys.exit(0)
 def row(data, layer, z, y):
     section = data.split(f'"{layer}"', 1)[1].split(f'"Z{z}"', 1)[1].split("}", 1)[0]
@@ -651,6 +663,8 @@ for name, mode, target in (("solo", 0, 2), ("coop", 1, 3)):
 coop = (run / f"{prefix}_coop.vmf").read_text()
 check("$start_open 0" in vmf and "$start_locked 1" in coop and "doorexit3\x1binstance:counter;Add" in coop
       and "door_entrance_coop_1.vmf" in coop and re.search(r"door_exit_coop_[1-4]\.vmf", coop), "Incorrect exit logic")
+check(coop.count("$no_player_start 1") == 1 and coop.count("instances/p2editor/door_frame_") == 1
+      and "exitdoor_stickman" not in coop and "exitdoor_arrow" not in coop, "Incorrect co-op door export")
 cube = (run / f"{prefix}_cube.p2c").read_text()
 check(len(re.findall(r'"ITEM_PROPERTY_DROPPER_ENABLED"\s+"0"', cube)) == 2 and
       "CONNECTION_BOX_DROPPER" in cube, "Disabled dropper pair lost")
@@ -687,9 +701,10 @@ for name, trigger in (("fizzler", "trigger_portal_cleanser"), ("laser", "trigger
           f"Incorrect {name} row count")
     check(field.count("barrier_hazard_base.vmf") == 1 and field.count("instance:hazard_model_close_rl;Trigger") == 2,
           f"Incorrect {name} relay count")
-gel = (run / f"{prefix}_gel.p2c").read_text()
-check(re.search(r'"ITEM_PAINT_SPLAT"[^}]*"VoxelPos"\s+"3 2 0"', gel) and
-      re.search(r'"ITEM_DROPPER_PAINT"[^}]*"VoxelPos"\s+"3 5 2"\s+"Angles"\s+"-90 90 0"', gel),
+gel = {item["Type"]: item for item in saved_items("gel")[1]}
+check(gel["ITEM_PAINT_SPLAT"]["VoxelPos"] == "3 2 0" and
+      gel["ITEM_DROPPER_PAINT"]["VoxelPos"] == "3 5 2" and
+      gel["ITEM_DROPPER_PAINT"]["LocalPos"] == "0 0 0" and gel["ITEM_DROPPER_PAINT"]["Angles"] == "-90 90 0",
       "Moving the splat did not preserve the wall dispenser")
 spray = (run / f"{prefix}_gel.vmf").read_text()
 check("paint_dropper.vmf" in spray and "$paint_type 2" in spray and "$max_blob_speed 387.298" in spray,

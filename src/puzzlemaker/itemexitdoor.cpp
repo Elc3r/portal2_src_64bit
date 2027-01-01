@@ -1,5 +1,4 @@
 #include "itemexitdoor.h"
-#include <algorithm>
 #include <utility>
 
 namespace peti
@@ -89,23 +88,24 @@ bool SwitchDoors( Chamber &room, const Catalog &catalog, bool coop )
 		const int from = coop ? int(i) : other, to = coop ? other : int(i);
 		Item &source = next.items[from], &target = next.items[to];
 		if ( !source.Active() ) return false;
+		// OnPropertyChanged (ELF 0xd97dd, Mach-O 0xb7113) transfers
+		// VoxelPos and calls SetAngles. Each variant keeps its own
+		// LocalPos, Facing and corridor choice until the next switch.
 		target.pos = source.pos;
 		target.angles = source.angles;
-		std::copy(source.local,source.local+3,target.local);
-		auto facing = source.properties.find("Facing");
-		if ( facing != source.properties.end() ) target.properties["Facing"] = facing->second;
 		target.properties[Mode] = source.properties[Mode] = coop ? "1" : "0";
 		source.properties["Enabled"] = "0";
 		target.properties["Enabled"] = "1";
 		int inputs = 0;
 		for ( Connection &link : next.connections )
 		{
-			if ( link.type == Pair ) continue;
+			// Both passes in TransferConnections check for type zero.
+			if ( link.type != "CONNECTION_STANDARD" ) continue;
 			if ( link.sender == from ) link.sender = to;
 			if ( link.receiver == from )
 			{
 				link.receiver = to;
-				if ( link.type == "CONNECTION_STANDARD" ) ++inputs;
+				++inputs;
 			}
 		}
 		if ( IsExitDoor(source) )

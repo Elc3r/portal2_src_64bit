@@ -12,53 +12,56 @@ namespace
 // names, P2C keys and instance variables are three independent namespaces.
 struct Property
 {
-	const char *script, *puzzle, *variable;
+	const char *script, *puzzle, *variable, *loadDefault;
 };
+// The fourth field is used by ReadDataFromKeyValues (ELF 0x96c89,
+// Mach-O 0x52343) when a defined property is absent from an older save.
+// A new palette item instead uses DefaultValue from editoritems.txt.
 const Property properties[] = {
-	{ "ConnectionCount", "CONNECTION_COUNT", "connectioncount" },
-	{ "ConnectionCountPolarity", "CONNECTION_COUNT_POLARITY", "connectioncount_polarity" },
-	{ "StartEnabled", "START_ENABLED", "start_enabled" },
-	{ "StartDeployed", "START_DEPLOYED", "start_deployed" },
-	{ "StartOpen", "START_OPEN", "start_open" },
-	{ "StartReversed", "START_REVERSED", "start_reversed" },
-	{ "CubeType", "CUBE_TYPE", "cube_type" },
-	{ "ItemFallStraightDown", "DROPPER_FALL_STRAIGHT_DOWN", "item_fall_straight_down" },
-	{ "AutoRespawn", "AUTO_RESPAWN_CUBE", "disable_autorespawn" },
-	{ "AutoDrop", "AUTO_DROP_CUBE", "disable_autodrop" },
-	{ "PaintType", "PAINT_TYPE", nullptr },
-	{ "PaintExportType", "PAINT_EXPORT_TYPE", "paint_type" },
-	{ "PaintFlowType", "PAINT_FLOW_TYPE", nullptr },
-	{ "DropperEnabled", "DROPPER_ENABLED", nullptr },
-	{ "AllowStreak", "ALLOW_STREAK_PAINT", nullptr },
-	{ "TimerDelay", "TIMER_DELAY", "timer_delay" },
-	{ "TimerSound", "TIMER_SOUND", "timer_sound" },
-	{ "CatapultSpeed", "CATAPULT_SPEED", "catapult_speed" },
-	{ "TargetName", "TARGET_NAME", "target_name" },
-	{ "Portalable", "PORTALABLE", nullptr },
-	{ "ButtonType", "BUTTON_TYPE", nullptr },
-	{ "AngledPanelType", "ANGLED_PANEL_TYPE", nullptr },
-	{ "IndicatorName", "INDICATOR_NAME", "indicator_name" },
-	{ "AngledPanelAnimation", "ANGLED_PANEL_ANIMATION", "animation" },
-	{ "HazardType", "BARRIER_HAZARD_TYPE", nullptr },
-	{ "BottomLevel", "PISTON_LIFT_BOTTOM_LEVEL", "bottom_level" },
-	{ "TopLevel", "PISTON_LIFT_TOP_LEVEL", "top_level" },
-	{ "StartUp", "PISTON_LIFT_START_UP", "start_up" },
-	{ "AutoTrigger", "PISTON_ALLOW_AUTO_TRIGGER", "allow_auto_trigger" },
-	{ "VerticalAlignment", "VERTICAL_ALIGNMENT", nullptr },
-	{ "Oscillate", "RAIL_OSCILLATE", nullptr },
-	{ "StartingPosition", "RAIL_STARTING_POSITION", "starting_position" },
-	{ "TravelDistance", "RAIL_TRAVEL_DISTANCE", "travel_distance" },
-	{ "Speed", "RAIL_SPEED", "speed" },
-	{ "TravelDirection", "RAIL_TRAVEL_DIRECTION", "travel_direction" },
-	{ "StartActive", "RAIL_START_ACTIVE", "start_active" },
-	{ "IsTimer", "IS_PANEL_TIMER", "is_timer" },
-	{ "BarrierType", "BARRIER_TYPE", nullptr },
-	{ "HelperRadius", "HELPER_RADIUS", "helper_radius" },
-	{ "UseHelperAngles", "USE_HELPER_ANGLES", "use_helper_angles" },
-	{ "ForcePlacement", "FORCE_PLACEMENT", "force_placement" },
-	{ "DoorInstanceID", "DOOR_INSTANCE_ID", "door_instance_id" },
-	{ "CoopDoor", "DOOR_IS_COOP", nullptr },
-	{ "StartLocked", "COOP_EXIT_STARTS_LOCKED", "start_locked" }
+	{ "ConnectionCount", "CONNECTION_COUNT", "connectioncount", "0" },
+	{ "ConnectionCountPolarity", "CONNECTION_COUNT_POLARITY", "connectioncount_polarity", "0" },
+	{ "ButtonType", "BUTTON_TYPE", nullptr, "0" },
+	{ "AngledPanelType", "ANGLED_PANEL_TYPE", nullptr, "2" },
+	{ "PaintType", "PAINT_TYPE", nullptr, "3" },
+	{ "HazardType", "BARRIER_HAZARD_TYPE", nullptr, "0" },
+	{ "CubeType", "CUBE_TYPE", "cube_type", "0" },
+	{ "DropperEnabled", "DROPPER_ENABLED", nullptr, "1" },
+	{ "AllowStreak", "ALLOW_STREAK_PAINT", nullptr, "1" },
+	{ "ItemFallStraightDown", "DROPPER_FALL_STRAIGHT_DOWN", "item_fall_straight_down", "1" },
+	{ "PaintFlowType", "PAINT_FLOW_TYPE", nullptr, "1" },
+	{ "StartEnabled", "START_ENABLED", "start_enabled", "0" },
+	{ "StartDeployed", "START_DEPLOYED", "start_deployed", "1" },
+	{ "StartOpen", "START_OPEN", "start_open", "1" },
+	{ "StartReversed", "START_REVERSED", "start_reversed", "0" },
+	{ "AutoDrop", "AUTO_DROP_CUBE", "disable_autodrop", "0" },
+	{ "AutoRespawn", "AUTO_RESPAWN_CUBE", "disable_autorespawn", "0" },
+	{ "TimerDelay", "TIMER_DELAY", "timer_delay", "3" },
+	{ "TimerSound", "TIMER_SOUND", "timer_sound", "0" },
+	{ "CatapultSpeed", "CATAPULT_SPEED", "catapult_speed", "500" },
+	{ "TargetName", "TARGET_NAME", "target_name", "0" },
+	{ "Portalable", "PORTALABLE", nullptr, "0" },
+	{ "IndicatorName", "INDICATOR_NAME", "indicator_name", "" },
+	{ "AngledPanelAnimation", "ANGLED_PANEL_ANIMATION", "animation", "ramp_45_deg_open" },
+	{ "BottomLevel", "PISTON_LIFT_BOTTOM_LEVEL", "bottom_level", "0" },
+	{ "TopLevel", "PISTON_LIFT_TOP_LEVEL", "top_level", "1" },
+	{ "StartUp", "PISTON_LIFT_START_UP", "start_up", "1" },
+	{ "VerticalAlignment", "VERTICAL_ALIGNMENT", nullptr, "0" },
+	{ "Oscillate", "RAIL_OSCILLATE", nullptr, "1" },
+	{ "StartingPosition", "RAIL_STARTING_POSITION", "starting_position", "0" },
+	{ "TravelDistance", "RAIL_TRAVEL_DISTANCE", "travel_distance", "0" },
+	{ "Speed", "RAIL_SPEED", "speed", "100" },
+	{ "TravelDirection", "RAIL_TRAVEL_DIRECTION", "travel_direction", "1" },
+	{ "StartActive", "RAIL_START_ACTIVE", "start_active", "0" },
+	{ "PaintExportType", "PAINT_EXPORT_TYPE", "paint_type", "4" },
+	{ "IsTimer", "IS_PANEL_TIMER", "is_timer", "0" },
+	{ "BarrierType", "BARRIER_TYPE", nullptr, "0" },
+	{ "HelperRadius", "HELPER_RADIUS", "helper_radius", "64" },
+	{ "UseHelperAngles", "USE_HELPER_ANGLES", "use_helper_angles", "0" },
+	{ "ForcePlacement", "FORCE_PLACEMENT", "force_placement", "0" },
+	{ "AutoTrigger", "PISTON_ALLOW_AUTO_TRIGGER", "allow_auto_trigger", "1" },
+	{ "DoorInstanceID", "DOOR_INSTANCE_ID", "door_instance_id", "-1" },
+	{ "CoopDoor", "DOOR_IS_COOP", nullptr, "0" },
+	{ "StartLocked", "COOP_EXIT_STARTS_LOCKED", "start_locked", "0" },
 };
 
 bool ReadCell( KeyValues *kv, const char *name, Cell &value, int bound = 4096 )
@@ -357,6 +360,7 @@ bool ParseCatalog( KeyValues &root, Catalog &catalog )
 				{
 					std::string key = std::string("ITEM_PROPERTY_") + p.puzzle;
 					def.defaults[key] = kv->GetString("DefaultValue");
+					def.loadDefaults[key] = p.loadDefault;
 					def.indices[key] = kv->GetInt("Index");
 					if ( p.variable )
 						def.variables[key] = p.variable;

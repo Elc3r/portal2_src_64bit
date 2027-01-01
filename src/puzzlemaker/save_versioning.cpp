@@ -278,7 +278,7 @@ void WritePuzzle( KeyValues &root, const Chamber &c, const PuzzleFilesInfo_t &in
 	}
 }
 
-bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &dirty )
+bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &dirty, const Catalog &catalog )
 {
 	Chamber c;
 	if ( V_stricmp(root.GetName(),"portal2_puzzle") || !Upgrade(root) || !ReadGrid(root,c.grid) )
@@ -297,7 +297,15 @@ bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &d
 		     !ParseCell(k->GetString("VoxelPos"),item.pos) || !c.grid.Contains(item.pos) ||
 		     !ParseCell(k->GetString("Angles"),item.angles) )
 			return false;
-		item.deletable = k->GetBool("Deletable",true);
+		// ReadDataFromKeyValues creates the item before restoring saved
+		// fields. Only properties defined for this type receive defaults.
+		auto def = catalog.find(item.type);
+		if ( def != catalog.end() )
+		{
+			item.properties = def->second.loadDefaults;
+			item.InitializeDoor(def->second,true);
+		}
+		item.deletable = k->GetBool("Deletable",true) && (def == catalog.end() || def->second.deletable);
 		int32_t visibility = k->GetInt("ConnectionVisiblity",0);
 		if ( visibility < 0 || visibility > 2 ) return false;
 		item.visibility = ConnectionVisibility(visibility);

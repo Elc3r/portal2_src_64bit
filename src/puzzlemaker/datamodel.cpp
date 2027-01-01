@@ -135,6 +135,16 @@ void Chamber::Initialize()
 	fixed( "ITEM_OBSERVATION_ROOM", {7,2,3}, {-90,0,0} );
 }
 
+void Item::InitializeDoor( const Definition &def, bool enabled )
+{
+	const size_t count = def.DoorInstanceCount();
+	if ( !count ) return;
+	// CItemBaseDoor::OnCreated (ELF 0xd9170) runs before LoadExtraData.
+	// An absent or -1 selector retains this choice across later exports.
+	properties["DoorInstanceID"] = std::to_string(RandomInt(0,int(count-1)));
+	properties["Enabled"] = enabled ? "1" : "0";
+}
+
 void Chamber::Initialize( const Catalog &catalog )
 {
 	Initialize();
@@ -155,13 +165,7 @@ void Chamber::Initialize( const Catalog &catalog )
 		const Definition &def = found->second;
 		item.properties = def.defaults;
 		item.properties["Facing"] = "0 0 0";
-		const size_t count = def.DoorInstanceCount();
-		if ( count )
-		{
-			// CItemBaseDoor::OnCreated (ELF 0xd9170). Choose only once.
-			item.properties["DoorInstanceID"] = std::to_string(RandomInt(0,int(count-1)));
-			item.properties["Enabled"] = item.type == "ITEM_COOP_ENTRY_DOOR" || item.type == "ITEM_COOP_EXIT_DOOR" ? "0" : "1";
-		}
+		item.InitializeDoor(def,item.type != "ITEM_COOP_ENTRY_DOOR" && item.type != "ITEM_COOP_EXIT_DOOR");
 	}
 }
 

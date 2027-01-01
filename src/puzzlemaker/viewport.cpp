@@ -274,7 +274,7 @@ struct Viewport::Scene
 	std::vector<Hit> hits;
 	std::vector<Hit> gooHits;
 	bool routesCached = false;
-	ConnectionSigns signs;
+	ConnectionSigns signs, exitSigns;
 	IndicatorPanels panels;
 	IndicatorRoutes routes;
 	std::map<IMaterial *,Triangles> signage;
@@ -689,25 +689,6 @@ struct Viewport::Scene
 		}
 	}
 
-	void BuildExitSigns( const Grid &grid, const Item &door )
-	{
-		// Match Exporter::ExitSigns in 128-unit tiles. Keep the two decals
-		// slightly in front of the backing wall to avoid depth fighting.
-		const Basis basis(door.angles);
-		const Cell above = door.pos + Cell(0,0,1);
-		if ( basis.z.z || grid.Solid(above) || !grid.Solid(above+basis.Apply(Cell(0,0,-1))) )
-			return;
-		const Vector normal = Point(basis.z), right = -Point(basis.y);
-		const Vector base = Origin(door) + Vector(0,0,0.625f) - normal*0.49f;
-		if ( DotProduct(camera.eye-base,normal) <= 0 ) return;
-		for ( int i = 0; i < 2; ++i )
-		{
-			Triangles &sign = batches[Material(i ? "signage_doorexit01.png" : "signage_doorexit02.png")];
-			Quad(sign,base-right*(i ? 0.125f : 0.375f),right*0.125f,Vector(0,0,0.125f),
-			     normal,Color(255,255,255));
-		}
-	}
-
 	void BuildItem( const Chamber &chamber, const BarrierLayout &barriers,
 	                const Definition &def, int index, bool selected )
 	{
@@ -764,7 +745,6 @@ struct Viewport::Scene
 			     paint->second[0] >= '0' && paint->second[0] <= '3' )
 				model = paint->second[0]-'0';
 		}
-		if ( item.type == "ITEM_EXIT_DOOR" ) BuildExitSigns(chamber.grid,item);
 		if ( IsExitDoor(item) && ExitOpen(item) ) model = 1;
 		if ( item.type == "ITEM_PANEL_CLEAR" && model >= 8 ) model -= 8;
 		BuildModel(item,def,index,selected,model < 0 ? 0 : model);
@@ -929,7 +909,8 @@ struct Viewport::Scene
 
 	void CacheIndicators( const Chamber &chamber, const Catalog &catalog )
 	{
-		routes = LayoutIndicators(chamber,catalog,&signs,&panels);
+		exitSigns.clear();
+		routes = LayoutIndicators(chamber,catalog,&signs,&panels,chamber.Cooperative() ? nullptr : &exitSigns);
 		routesCached = true;
 	}
 
@@ -963,6 +944,12 @@ struct Viewport::Scene
 
 	void BuildLinks( const Chamber &chamber, const Catalog &catalog, int selected )
 	{
+		// DrawExitSignage (Mach-O 0xb8070) uses the same 0.1125 half-size
+		// and 0.02 wall offset as the connection symbols.
+		if ( !routesCached ) CacheIndicators(chamber,catalog);
+		for ( const auto &pair : exitSigns )
+			for ( const ConnectionSign &sign : pair.second )
+				BuildSignage(sign.center,sign.axis,sign.face,sign.texture);
 		Triangles &lines = batches[Material("")];
 		for ( size_t i = 0; i < chamber.connections.size(); ++i )
 		{
@@ -989,7 +976,6 @@ struct Viewport::Scene
 			}
 			if ( link.type == "CONNECTION_STANDARD" || link.type == "CONNECTION_TBEAM_POLARITY" )
 			{
-				if ( !routesCached ) CacheIndicators(chamber,catalog);
 				// Panels can accompany either a dotted path or a pair of shapes.
 				auto panel = panels.find(i);
 				if ( panel != panels.end() && panel->second.type != IndicatorPanelType::None )
@@ -1117,6 +1103,7 @@ void Viewport::InvalidateRoutes( bool connectionsOnly )
 	if ( !connectionsOnly ) scene->hearts.Reset();
 	scene->routes.clear();
 	scene->signs.clear();
+	scene->exitSigns.clear();
 	scene->panels.clear();
 	scene->routesCached = false;
 }

@@ -106,6 +106,13 @@ void SetInputDefault( Chamber &chamber, int index, bool connected )
 {
 	Item &item = chamber.items[index];
 	const char *value = connected ? "0" : "1";
+	// Both exit variants query the live standard input count after
+	// AddInput / RemoveInput (ELF 0xd81f0, 0xd8290, 0xd8330, 0xd83d0).
+	if ( IsExitDoor(item) )
+	{
+		if ( item.Active() ) SetExitOpen(chamber,index,!connected);
+		return;
+	}
 	// Stairs use StartDeployed (0xebdd0 / 0xebe70).
 	if ( item.type == "ITEM_PANEL_STAIRS" )
 	{
@@ -147,14 +154,6 @@ void CountInputs( Chamber &chamber, int added = -1, const std::set<int> &removed
 		if ( int(i) == added && standard[i] == 1 ) SetInputDefault(chamber,int(i),true);
 		if ( standard[i] == 0 && removed.count(int(i)) ) SetInputDefault(chamber,int(i),false);
 		if ( IsAngledPanel(item) ) PanelInputsChanged(item,standard[i]);
-		// First input closes the exit, removing the last opens it.
-		// ELF 0xd81f0, 0xd8290, 0xd8330 and 0xd83d0.
-		if ( item.Active() && IsExitDoor(item) )
-		{
-			auto previous = item.properties.find(Count);
-			bool connected = previous != item.properties.end() && previous->second != "0";
-			if ( connected != (standard[i] > 0) ) SetExitOpen(chamber,int(i),standard[i] == 0);
-		}
 		if ( standard[i] || item.properties.count(Count) )
 			item.properties[Count] = std::to_string(standard[i]);
 		if ( polarity[i] || item.properties.count(CountPolarity) )
@@ -1122,8 +1121,10 @@ bool Chamber::Valid( const Catalog &catalog, Validation mode ) const
 	if ( !CheckPlacement(*this,catalog,nullptr,mode) || !CheckCatapults(*this) )
 		return false;
 	int entrances = 0, exits = 0, observations = 0;
+	bool pairedDoors = false;
 	for ( const Item &item : items )
 	{
+		if ( item.type == "ITEM_COOP_ENTRY_DOOR" || item.type == "ITEM_COOP_EXIT_DOOR" ) pairedDoors = true;
 		if ( !item.Active() )
 			continue;
 		if ( item.type == "ITEM_ENTRY_DOOR" || item.type == "ITEM_COOP_ENTRY_DOOR" ) ++entrances;
@@ -1149,6 +1150,15 @@ bool Chamber::Valid( const Catalog &catalog, Validation mode ) const
 	{
 		const Item &item = items[i];
 		int required = ExtentCount(item.type);
+		// IsFullyFormed (ELF 0xd7760) checks the partner pointer on
+		// both ends. Legacy solo chambers have no alternate doors.
+		if ( pairedDoors )
+		{
+			if ( (item.type == "ITEM_ENTRY_DOOR" || item.type == "ITEM_EXIT_DOOR") && children[i] != 1 )
+				return false;
+			if ( (item.type == "ITEM_COOP_ENTRY_DOOR" || item.type == "ITEM_COOP_EXIT_DOOR") && parents[i] != 1 )
+				return false;
+		}
 		if ( required && children[i] != required )
 			return false;
 		if ( (item.type == "ITEM_CATAPULT" || item.type == "ITEM_CUBE" || item.type == "ITEM_PAINT_SPLAT")

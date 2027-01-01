@@ -1,7 +1,10 @@
 #include "../save_versioning.h"
 #include "../interface.h"
+#include "vstdlib/random.h"
 #include <cassert>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 
 static std::string Serialize( KeyValues &kv )
 {
@@ -103,9 +106,61 @@ static void CheckUpgrades()
 	}
 }
 
-int main()
+static void CheckLoadDefaults( const char *path )
+{
+	using namespace peti;
+	std::ifstream input(path);
+	std::string source((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());
+	KeyValues::AutoDelete data("ItemData");
+	Catalog catalog;
+	assert(data->LoadFromBuffer(path,source.c_str()) && ParseCatalog(*data,catalog));
+	Chamber saved, loaded;
+	saved.Initialize();
+	saved.items[0].properties["DoorInstanceID"] = "-1";
+	for ( const char *type : { "ITEM_CUBE", "ITEM_PAINT_SPLAT", "ITEM_TBEAM", "ITEM_RAIL_PLATFORM" } )
+	{
+		Item item;
+		item.type = type;
+		saved.items.push_back(item);
+	}
+	saved.items[3].properties["ITEM_PROPERTY_AUTO_RESPAWN_CUBE"] = "1";
+	PuzzleFilesInfo_t info = {};
+	bool dirty;
+	KeyValues::AutoDelete puzzle("portal2_puzzle");
+	WritePuzzle(*puzzle,saved,info,true);
+	// Both a -1 selector and an omitted selector retain the creation roll.
+	RandomSeed(67);
+	const int entrance = RandomInt(0,6);
+	const int exit = RandomInt(0,3);
+	assert(entrance || exit);
+	RandomSeed(67);
+	assert(ReadPuzzle(*puzzle,loaded,info,dirty,catalog));
+	assert(loaded.items[0].properties.at("DoorInstanceID") == std::to_string(entrance));
+	assert(loaded.items[1].properties.at("DoorInstanceID") == std::to_string(exit));
+	assert(loaded.items[0].Active() && !loaded.items[0].deletable);
+	assert(catalog.at("ITEM_CUBE").defaults.at("ITEM_PROPERTY_AUTO_DROP_CUBE") == "1");
+	const Fields &cube = loaded.items[3].properties;
+	assert(cube.at("ITEM_PROPERTY_AUTO_DROP_CUBE") == "0");
+	assert(cube.at("ITEM_PROPERTY_AUTO_RESPAWN_CUBE") == "1");
+	assert(!cube.count("ITEM_PROPERTY_PAINT_TYPE"));
+	assert(loaded.items[4].properties.at("ITEM_PROPERTY_PAINT_TYPE") == "3");
+	assert(loaded.items[5].properties.at("ITEM_PROPERTY_START_ENABLED") == "0");
+	assert(loaded.items[6].properties.at("ITEM_PROPERTY_RAIL_TRAVEL_DIRECTION") == "1");
+	assert(loaded.items[6].properties.at("ITEM_PROPERTY_RAIL_START_ACTIVE") == "0");
+	KeyValues::AutoDelete again("portal2_puzzle");
+	WritePuzzle(*again,loaded,info,dirty);
+	const std::string text = Serialize(*again);
+	assert(text.find("ITEM_PROPERTY_AUTO_DROP_CUBE") < text.find("ITEM_PROPERTY_AUTO_RESPAWN_CUBE"));
+	Chamber second;
+	assert(ReadPuzzle(*again,second,info,dirty,catalog));
+	for ( size_t i = 0; i < loaded.items.size(); ++i )
+		assert(second.items[i].properties == loaded.items[i].properties);
+}
+
+int main( int argc, char **argv )
 {
 	CheckUpgrades();
+	if ( argc == 2 ) CheckLoadDefaults(argv[1]);
 	using namespace peti;
 	Chamber original, loaded;
 	original.Initialize();

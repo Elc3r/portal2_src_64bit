@@ -1,4 +1,5 @@
 #include "itemrailplatform.h"
+#include "itemexitdoor.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -555,15 +556,43 @@ void PlaceSigns( const Router &router, const Attachment &from, Attachment to, bo
 	add(from);
 	if ( !panel || router.ShiftShape(to) ) add(to);
 }
+
+// FindExitSignagePoints (ELF 0xd9900). Keep the priority order within
+// each group, then use the lowest group ID with two free wall positions.
+void PlaceExitSigns( const Terminals &ports, ConnectionSigns &signs, size_t index )
+{
+	std::map<int,std::vector<int>> groups;
+	for ( int i : ports.signOrder )
+	{
+		const Attachment &a = ports.mounts[i];
+		if ( a.group >= 0 && !Grid::Normal(a.p.face).z ) groups[a.group].push_back(i);
+	}
+	for ( const auto &group : groups )
+	{
+		if ( group.second.size() < 2 ) continue;
+		const Attachment &man = ports.mounts[group.second[0]];
+		const Attachment &arrow = ports.mounts[group.second[1]];
+		// ExportDoorSignage (Mach-O 0xb9ee8). The figure stays upright.
+		// The arrow's V axis points away from the door, even across a fold.
+		const Cell v = arrow.outward, n = Mul(Grid::Normal(arrow.p.face),-1);
+		const Cell u(v.y*n.z-v.z*n.y,v.z*n.x-v.x*n.z,v.x*n.y-v.y*n.x);
+		signs[index] = {
+			{man.p.cell,man.Center(),PlaneX(man.p.face),man.p.face,"signage_doorexit02.png","signage/signage_exit"},
+			{arrow.p.cell,arrow.Center(),u,arrow.p.face,"signage_doorexit01.png","signage/signage_overlay_arrow"}
+		};
+		break;
+	}
+}
 }
 
 IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog,
-                                  ConnectionSigns *signs, IndicatorPanels *panels )
+                                  ConnectionSigns *signs, IndicatorPanels *panels, ConnectionSigns *exitSigns )
 {
 	IndicatorRoutes routes;
 	if ( signs ) signs->clear();
 	if ( panels ) panels->clear();
-	if ( chamber.connections.empty() ) return routes;
+	if ( exitSigns ) exitSigns->clear();
+	if ( chamber.connections.empty() && !exitSigns ) return routes;
 	std::vector<bool> colliding;
 	Router router(chamber,catalog,colliding);
 	std::vector<std::array<int,2>> inputs(chamber.items.size(),{{0,0}});
@@ -611,6 +640,10 @@ IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog
 		from.Claim(sender);
 		to.Claim(receiver);
 	}
+	if ( exitSigns )
+		for ( size_t i = 0; i < chamber.items.size(); ++i )
+			if ( IsExitDoor(chamber.items[i]) && chamber.items[i].Active() )
+				PlaceExitSigns(ports(int(i)),*exitSigns,i);
 	return routes;
 }
 }

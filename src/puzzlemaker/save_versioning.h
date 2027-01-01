@@ -10,6 +10,7 @@ namespace peti
 // version. A failed conversion or write leaves the caller's tree unchanged.
 using PuzzleVersionWriter = std::function<bool(KeyValues &)>;
 bool Upgrade( KeyValues &root, const PuzzleVersionWriter &write = {} );
-bool ReadPuzzle( KeyValues &root, Chamber &chamber, PuzzleFilesInfo_t &info, bool &previewDirty );
+bool ReadPuzzle( KeyValues &root, Chamber &chamber, PuzzleFilesInfo_t &info, bool &previewDirty,
+                 const Catalog &catalog = {} );
 void WritePuzzle( KeyValues &root, const Chamber &chamber, const PuzzleFilesInfo_t &info, bool previewDirty );
 }

@@ -33,7 +33,7 @@ int main( int argc, char **argv )
 	puzzle->UsesEscapeSequences(true);
 	if ( std::string(argv[2]) == "--new" )
 		chamber.Initialize(catalog);
-	else if ( !Load(*puzzle,argv[2]) || !ReadPuzzle(*puzzle,chamber,info,dirty) )
+	else if ( !Load(*puzzle,argv[2]) || !ReadPuzzle(*puzzle,chamber,info,dirty,catalog) )
 	{
 		std::fprintf(stderr,"Cannot read puzzle %s\n",argv[2]);
 		return 3;
