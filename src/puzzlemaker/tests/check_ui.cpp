@@ -88,6 +88,34 @@ static int HeartPixels( const ContextFrame &frame, int x0, int y0 )
 
 int main( int argc, char **argv )
 {
+	if ( argc == 7 )
+	{
+		// In the editor only the field changes color. In the compiled
+		// chamber, sample each row separately, away from the crosshair.
+		auto blue = []( const char *path, int left, int right, int top, int bottom ) {
+			ContextFrame frame(path);
+			int sum = 0;
+			for ( int y = top; y < bottom; ++y )
+				for ( int x = left; x < right; ++x )
+				{
+					const auto *rgb = &frame.data[(y*frame.width+x)*3];
+					sum += rgb[2]-rgb[0];
+				}
+			return float(sum)/((right-left)*(bottom-top));
+		};
+		float field[3], left[3], right[3];
+		for ( int i = 0; i < 3; ++i )
+		{
+			field[i] = blue(argv[1+i],311,337,180,270);
+			left[i] = blue(argv[4+i],250,285,123,195);
+			right[i] = blue(argv[4+i],355,390,123,195);
+			std::printf("Field color B-R in editor %.1f, preview rows %.1f, %.1f\n",field[i],left[i],right[i]);
+		}
+		if ( field[0] < field[1]+4 || field[2] > -5 ) return 1;
+		for ( const float *row : {left,right} )
+			if ( row[0] < row[1]+5 || row[2] < row[1]+5 ) return 1;
+		return 0;
+	}
 	if ( argc == 10 )
 	{
 		// Compare chamber pixels only. The property panel also changes

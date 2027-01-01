@@ -12,6 +12,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
+scenarios.add_argument("--field-preview", action="store_true", help="Wire a two-row fizzler and check the emitter relays in game")
 scenarios.add_argument("--grips", action="store_true", help="Drag platform, glass and field handles in the 3D view (requires libjpeg development files)")
 scenarios.add_argument("--catapult-preview", action="store_true", help="Compile a vertical faith plate and launch the player")
 scenarios.add_argument("--catapult", action="store_true", help="Place a faith plate and move its target")
@@ -22,7 +23,7 @@ scenarios.add_argument("--cursor", action="store_true", help="Move a wall select
 scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save through the My Chambers interface")
 scenarios.add_argument("--ui", action="store_true", help="Check widescreen menus, co-op and history (requires libjpeg development files)")
 args = parser.parse_args()
-preview = args.preview or args.catapult_preview
+preview = args.preview or args.catapult_preview or args.field_preview
 tests = Path(__file__).resolve().parent
 repo = tests.parents[2]
 game = repo / "game"
@@ -45,6 +46,8 @@ if args.grips:
     scenario = "peti_grips.txt"
 if args.catapult_preview:
     scenario = "peti_catapult_preview.txt"
+if args.field_preview:
+    scenario = "peti_field_preview.txt"
 if args.catapult:
     scenario = "peti_catapult.txt"
 if args.errors:
@@ -386,6 +389,31 @@ if preview:
         check(f"Valve Software - {stage}.exe" in console, f"Missing {stage} output")
     play = console.split(f"Host_NewGame on map puzzlemaker/0/{name}", 1)[1]
     positions = re.findall(r"^setpos ([-.\d]+) ([-.\d]+) ([-.\d]+);setang ", play, re.MULTILINE)
+    if args.field_preview:
+        # VBSP resolves the shared proxies for both rows. Check both pairs
+        # of physical emitters as well as the actual inputs at runtime.
+        offset, length = struct.unpack_from("<ii", bsp, 8)
+        entities = bsp[offset:offset+length].decode("latin1").split("}")
+        models = ["barrierhazard5_model" + side + "5-hazard_model" for side in ("Start", "End")]
+        for target in models + ["barrierhazard5_brush"]:
+            check(sum(f'"targetname" "{target}"' in ent for ent in entities) == 2,
+                  f"Wrong compiled row count for {target}")
+        events = re.findall(r"^\(([\d.]+)\) input [^\n]*?: ([^\r\n]+)", play, re.MULTILINE)
+        times = []
+        for command, state, sequence in (("Add", "Disable", "Close"), ("Subtract", "Enable", "Open")):
+            action = f"barrierhazard5-counter.{command}(1)"
+            time = next((t for t, event in events if event == action), None)
+            check(time, f"Missing button event {action}")
+            times.append(float(time))
+            inputs = [event.lower() for t, event in events if t == time]
+            check(inputs.count(f"barrierhazard5_brush.{state}()".lower()) == 2, f"Missing field {state}")
+            for model in models:
+                check(inputs.count(f"{model}.SetAnimation({sequence})".lower()) >= 2,
+                      f"Missing {sequence} on {model}")
+        check(3.9 <= times[1]-times[0] <= 4.5, f"Unexpected field toggle times {times}")
+        check_frames("field", "disabled", "laser", "active", "inactive", "restored")
+        print("Two-row fizzler, timed disable, emitter retraction and reopening passed")
+        sys.exit(0)
     if args.catapult_preview:
         check(len(positions) >= 12, "Missing player flight samples")
         heights = [float(z) for x, y, z in positions]

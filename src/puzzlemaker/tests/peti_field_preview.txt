@@ -1,0 +1,71 @@
+Test_Wait 6
+developer 0
+gameui_hide
+puzzlemaker_show 1
+Test_Wait 1
+Test_PuzzleMakerWheel 4 240 0
+Test_PuzzleMakerDrag 31 218 329 293
+Test_RunFrame
+Test_PuzzleMakerDrag 324 226 311 214
+Test_RunFrame
+jpeg peti_reconstruct_field
+Test_RunFrame
+Test_PuzzleMakerDrag 618 56 618 56
+Test_RunFrame
+jpeg peti_reconstruct_disabled
+Test_RunFrame
+Test_PuzzleMakerDrag 618 56 618 56
+Test_RunFrame
+Test_PuzzleMakerDrag 618 84 618 84
+Test_RunFrame
+jpeg peti_reconstruct_laser
+Test_RunFrame
+Test_PuzzleMakerDrag 397 84 397 84
+Test_RunFrame
+Test_PuzzleMakerWheel 4 240 0
+Test_PuzzleMakerDrag 31 113 202 291
+Test_RunFrame
+Test_PuzzleMakerDrag 618 56 618 56
+Test_RunFrame
+Test_PuzzleMakerKey k
+Test_RunFrame
+Test_PuzzleMakerDrag 320 228 320 228
+Test_RunFrame
+jpeg peti_reconstruct_wired
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_preview
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_preview
+Test_RunFrame
+puzzlemaker_compile_and_preview
+Test_WaitForCheckPoint FinishedMapLoad
+Test_Wait 3
+gameui_hide
+con_drawnotify 0
+developer 2
+host_framerate 10
+sv_cheats 1
+Test_RunFrame
+setpos 155 512 16
+setang -20 0 0
+Test_StartLoop settle
+Test_RunFrame
+Test_LoopCount settle 10
+jpeg peti_reconstruct_active
+Test_RunFrame
+ent_fire button8-button Press
+Test_StartLoop pressed
+Test_RunFrame
+Test_LoopCount pressed 17
+jpeg peti_reconstruct_inactive
+Test_StartLoop released
+Test_RunFrame
+Test_LoopCount released 40
+jpeg peti_reconstruct_restored
+Test_RunFrame
+developer 0
+con_drawnotify 1
+host_framerate 0
+sv_cheats 0
+Test_Wait 1
+quit

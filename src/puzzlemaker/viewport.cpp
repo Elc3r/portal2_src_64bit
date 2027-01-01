@@ -81,6 +81,7 @@ struct SurfaceMaterial
 {
 	IMaterial *material = nullptr;
 	ITexture *texture = nullptr;
+	std::string baseTexture;
 
 	void Release()
 	{
@@ -135,14 +136,19 @@ void Draw( IMatRenderContext *ctx, IMaterial *material, const Triangles &vertice
 	}
 }
 
-void Quad( Triangles &out, Vector center, Vector u, Vector v, Vector normal, Color color )
+void Quad( Triangles &out, Vector center, Vector u, Vector v, Vector normal, Color bottom, Color top )
 {
 	const DrawVertex corners[] = {
-		{ center-u-v, normal, 0, 1, color }, { center+u-v, normal, 1, 1, color },
-		{ center+u+v, normal, 1, 0, color }, { center-u+v, normal, 0, 0, color }
+		{ center-u-v, normal, 0, 1, bottom }, { center+u-v, normal, 1, 1, bottom },
+		{ center+u+v, normal, 1, 0, top }, { center-u+v, normal, 0, 0, top }
 	};
 	for ( int i : { 0,1,2, 0,2,3 } )
 		out.push_back(corners[i]);
+}
+
+void Quad( Triangles &out, Vector center, Vector u, Vector v, Vector normal, Color color )
+{
+	Quad(out,center,u,v,normal,color,color);
 }
 
 struct Hit
@@ -221,7 +227,7 @@ struct Viewport::Scene
 	SelectionCursor cursor;
 	std::map<std::string,Mesh> meshes;
 	std::map<std::string,SurfaceMaterial> materialsByName;
-	std::map<IMaterial *,Triangles> batches;
+	std::map<IMaterial *,Triangles> batches, translucentModels;
 	Triangles glow, panes, rim, guides, shadow;
 	struct Grip
 	{
@@ -270,17 +276,25 @@ struct Viewport::Scene
 	std::map<size_t,std::vector<IndicatorStrip>> routes;
 	Triangles fullDots, turnDots, outlines;
 
-	IMaterial *Material( const std::string &name )
+	IMaterial *Material( const std::string &name, bool translucent = false )
 	{
-		auto found = materialsByName.find(name);
+		const std::string key = translucent ? name+"#alpha" : name;
+		auto found = materialsByName.find(key);
 		if ( found != materialsByName.end() )
 			return found->second.material;
-		SurfaceMaterial &entry = materialsByName[name];
+		SurfaceMaterial &entry = materialsByName[key];
 		const std::string stem = name.substr(0,name.find_last_of('.'));
-		const std::string id = "__peti_" + stem;
-		std::string baseTexture = "white";
+		const std::string id = "__peti_" + stem + (translucent ? "_alpha" : "");
+		std::string &baseTexture = entry.baseTexture;
+		baseTexture = "white";
 		const bool glass = name == "barrier_preview";
-		if ( !name.empty() && !glass )
+		if ( translucent )
+		{
+			// Share the original texture with its opaque anchor.
+			Material(name);
+			baseTexture = materialsByName.at(name).baseTexture;
+		}
+		else if ( !name.empty() && !glass )
 		{
 			CUtlBuffer data;
 			Image image;
@@ -311,7 +325,7 @@ struct Viewport::Scene
 		}
 		KeyValues *params = new KeyValues("UnlitGeneric");
 		params->SetString( "$basetexture", baseTexture.c_str() );
-		if ( glass || name.find("antline_circle_") == 0 || name.find("signage_shape_") == 0 )
+		if ( translucent || glass || name.find("antline_circle_") == 0 || name.find("signage_shape_") == 0 )
 		{
 			params->SetInt("$translucent",1);
 			params->SetInt("$vertexalpha",1);
@@ -464,7 +478,7 @@ struct Viewport::Scene
 				}
 	}
 
-	void BuildModel( const Item &item, const Definition &def, int index, bool selected, size_t modelIndex )
+	void BuildModel( const Item &item, const Definition &def, int index, bool selected, size_t modelIndex, int alpha = 255 )
 	{
 		const SubType *sub = item.Variant(def);
 		if ( !item.Active() || !sub || modelIndex >= sub->models.size() ) return;
@@ -472,7 +486,7 @@ struct Viewport::Scene
 		const Mesh &mesh = ModelMesh(model.mesh);
 		if ( mesh.vertices.empty() )
 			return;
-		Triangles &batch = batches[Material(model.texture)];
+		Triangles &batch = (alpha == 255 ? batches : translucentModels)[Material(model.texture,alpha != 255)];
 		matrix3x4_t transform;
 		AngleMatrix( QAngle(item.angles.x,item.angles.y,item.angles.z), Origin(item), transform );
 		Vector down;
@@ -492,7 +506,7 @@ struct Viewport::Scene
 				const Vertex &v = mesh.vertices[j];
 				Vector pos;
 				VectorTransform(v.position,transform,pos.Base());
-				DrawVertex vertex = { pos, normal, v.uv[0], 1-v.uv[1], Color(shade,shade,shade) };
+				DrawVertex vertex = { pos, normal, v.uv[0], 1-v.uv[1], Color(shade,shade,shade,alpha) };
 				batch.push_back(vertex);
 				if ( selected )
 				{
@@ -538,39 +552,88 @@ struct Viewport::Scene
 		}
 	}
 
+	// DrawLine (ELF 0x110ef0) uses ComputePixelWidthAtPoint (Mach-O
+	// 0x1253b0) at both ends so a receding line stays the same width.
+	void FieldLine( Vector a, Vector b, float pixels, Color color )
+	{
+		const Vector eyeA = a-camera.eye, eyeB = b-camera.eye;
+		const float da = DotProduct(eyeA,camera.forward), db = DotProduct(eyeB,camera.forward);
+		if ( da <= 0.05f && db <= 0.05f ) return;
+		if ( da < 0.05f ) a += (b-a)*((0.05f-da)/(db-da));
+		if ( db < 0.05f ) b += (a-b)*((0.05f-db)/(da-db));
+		Vector across = CrossProduct(b-a,a-camera.eye);
+		if ( VectorNormalize(across) < 1e-6f ) return;
+		across *= pixels / (camera.height*camera.projection[1][1]);
+		const Vector u = across*MAX(da,0.05f), v = across*MAX(db,0.05f);
+		for ( const Vector &p : { a-u,a+u,b+v, a-u,b+v,b-v } )
+			panes.push_back({p,-camera.forward,0,0,color});
+	}
+
 	void BuildHazard( const Chamber &chamber, const Definition &def, int index, bool selected )
 	{
 		std::vector<HazardLine> lines;
 		if ( !HazardLines(chamber,index,lines) ) return;
 		const Item &item = chamber.items[index];
 		const Basis basis(item.angles);
-		const Vector normal = Point(basis.x), u = Point(basis.y)*0.5f;
+		const Vector normal = Point(basis.x), right = Point(basis.y), up = Point(basis.z);
+		const Vector u = right*0.45f;
 		auto prop = item.properties.find("ITEM_PROPERTY_BARRIER_HAZARD_TYPE");
-		bool laser = prop != item.properties.end() && prop->second == "1";
+		const bool laser = prop != item.properties.end() && prop->second == "1";
 		auto start = item.properties.find("ITEM_PROPERTY_START_ENABLED");
-		bool enabled = start == item.properties.end() || start->second != "0";
+		const bool enabled = start == item.properties.end() || start->second != "0";
+
+		// RenderPlanes (ELF 0xc9b00, Mach-O 0x9d240). Only the anchor
+		// has a short gradient. Each emitter pair has its own outline.
+		if ( enabled )
+			Quad(panes,Origin(item),u,up*0.45f,normal,
+			     laser ? Color(255,0,0,180) : Color(58,141,204,180),
+			     laser ? Color(255,0,0,0) : Color(58,141,204,0));
+		int face = 0;
+		while ( face < 6 && !(Grid::Normal(face) == basis.Apply({0,0,-1})) ) ++face;
+		if ( face == 6 ) return;
 		for ( const HazardLine &line : lines )
 		{
 			Item from = item, to = item;
 			from.pos = line.Position(item,line.first);
 			to.pos = line.Position(item,line.last);
 			to.angles.z = (to.angles.z%360+180)%360;
-			BuildModel(from,def,index,selected,0);
-			BuildModel(to,def,index,selected,0);
+			// RenderTranslucent (0xcb4e0) skips the opaque anchor.
+			BuildModel(from,def,index,selected,0,line.y == 0 ? 255 : 100);
+			BuildModel(to,def,index,selected,0,100);
 			const Vector center = (Origin(from)+Origin(to))*0.5f;
-			const Vector v = Point(basis.z)*(line.Length()*0.5f);
-			const int alpha = enabled ? (selected ? 145 : 96) : 33;
-			Quad(panes,center,u,v,normal,laser ? Color(255,51,24,alpha) : Color(40,187,255,alpha));
-			if ( laser && enabled )
-				for ( int i = -7; i <= 7; i += 2 )
-					Quad(panes,center+u*(i/8.0f),u*0.02f,v,normal,Color(255,46,15,225));
-			// Picking the plane selects the anchor. Both end meshes also
-			// use the anchor index, so the entire field moves together.
-			int face = 0;
-			while ( face < 6 && !(Grid::Normal(face) == basis.Apply({0,0,-1})) ) ++face;
-			if ( face == 6 ) continue;
-			hits.push_back({item.pos,face,index,center-u-v,center+u-v,center+u+v});
-			hits.push_back({item.pos,face,index,center-u-v,center+u+v,center-u+v});
+			const Vector v = up*(line.Length()*0.5f-0.02f);
+			if ( enabled )
+				Quad(panes,center,u,v,normal,laser ? Color(255,96,32,24) : Color(58,164,240,24));
+			for ( int side : {-1,1} )
+			{
+				const Vector edge = center+u*side;
+				if ( selected && line.y == (side < 0 ? lines.front().y : lines.back().y) )
+					Quad(panes,center+u*(0.875f*side),u*0.125f,v,normal,
+					     laser ? Color(255,64,64,75) : Color(58,164,240,75));
+				if ( enabled )
+				{
+					FieldLine(edge-v,edge+v,1,laser ? Color(255,64,32,60) : Color(193,240,255,60));
+					FieldLine(edge-v,edge+v,5,Color(laser ? 255 : 59,102,139,30));
+				}
+				else
+					FieldLine(edge-v,edge+v,2,selected ? Color(laser ? 255 : 142,156,172,240)
+					                                    : Color(laser ? 255 : 132,147,174,128));
+			}
+			// RenderHandleLines (0xc9a70) stays on the anchor row even
+			// when adjacent emitters terminate at different heights.
+			if ( selected && line.y == 0 )
+			{
+				const Vector a = center+right*(lines.front().y-0.30f);
+				const Vector b = center+right*(lines.back().y+0.30f);
+				FieldLine(a,b,4,laser ? Color(236,111,98,115) : Color(97,190,237,115));
+				FieldLine(a,b,1,laser ? Color(253,231,231,225) : Color(224,239,246,225));
+				FieldLine(center-up*0.25f,center+up*0.25f,1,
+				          laser ? Color(233,184,179,145) : Color(178,216,234,185));
+			}
+			// Keep the full cell selectable across the gap between rows.
+			const Vector w = right*0.5f, h = up*(line.Length()*0.5f);
+			hits.push_back({item.pos,face,index,center-w-h,center+w-h,center+w+h});
+			hits.push_back({item.pos,face,index,center-w-h,center+w+h,center-w+h});
 		}
 	}
 
@@ -1210,6 +1273,7 @@ void Viewport::Render( const Chamber &room, const Catalog &catalog, int selected
 	camera.Fit(scene->size,scene->yaw,scene->pitch,scene->zoom);
 	for ( auto &batch : scene->batches )
 		batch.second.clear();
+	for ( auto &batch : scene->translucentModels ) batch.second.clear();
 	scene->hits.clear();
 	scene->glow.clear();
 	scene->panes.clear();
@@ -1271,6 +1335,7 @@ void Viewport::Render( const Chamber &room, const Catalog &catalog, int selected
 	if ( !scene->turnDots.empty() ) Draw(ctx,scene->Material("antline_circle_aperture.png"),scene->turnDots);
 	if ( !scene->outlines.empty() ) Draw(ctx,scene->Material("antline_circle_hollow.png"),scene->outlines);
 	if ( !scene->panes.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->panes);
+	for ( const auto &batch : scene->translucentModels ) Draw(ctx,batch.first,batch.second);
 	if ( !scene->guides.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->guides);
 	for ( const auto &batch : scene->gripMeshes ) Draw(ctx,batch.first,batch.second);
 	scene->errors.Update(chamber);

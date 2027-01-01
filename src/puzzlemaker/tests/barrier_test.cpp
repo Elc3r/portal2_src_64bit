@@ -155,8 +155,30 @@ int main( int argc, char **argv )
 	assert(lines[1].Length() == 4 && lines[2].first == 0 && lines[2].last == 2);
 	assert(ExportVMF(room,catalog,false,false,text));
 	assert(Count(text,"barrier_hazard_base.vmf") == 1 && Count(text,"barrier_hazard_model.vmf") == 6);
-	assert(Count(text,"trigger_portal_cleanser") == 3 && Count(text,"EFFECTS/FIZZLER_CENTER") == 8);
+	assert(Count(text,"trigger_portal_cleanser") == 3 && Count(text,"EFFECTS/FIZZLER_CENTER") == 24);
+	assert(Count(text,"EFFECTS/FIZZLER_L") == 6 && Count(text,"EFFECTS/FIZZLER_R") == 6);
+	// All rows share one pair of model names. The base must only
+	// export the open/close commands once per end, including on steps.
+	for ( const char *suffix : { "_modelStart3", "_modelEnd3" } )
+	{
+		const string model = string("barrierhazard3")+suffix;
+		assert(Count(text,"\"targetname\" \""+model+"\"") == 3);
+		assert(Count(text,"OnTrue\" \""+model+"\x1binstance:hazard_model_open_rl;Trigger") == 1);
+		assert(Count(text,"OnFalse\" \""+model+"\x1binstance:hazard_model_close_rl;Trigger") == 1);
+	}
+	assert(Count(text,"OnTrue\" \"barrierhazard3_brush\x1b" "Enable") == 1);
+	assert(Count(text,"OnFalse\" \"barrierhazard3_brush\x1b" "Disable") == 1);
 	assert(Count(text,"447 ") && Count(text,"449 "));
+	{
+		// Lower the ceiling of the middle row to one voxel. The single
+		// piece replaces all three strips and keeps both seam materials.
+		Chamber shortField = room;
+		for ( int z = 1; z < 4; ++z ) shortField.grid.At({3,2,z}).solid = true;
+		shortField.grid.At({3,1,0}).solid = false;
+		assert(ExportVMF(shortField,catalog,false,false,text));
+		assert(Count(text,"\"EFFECTS/FIZZLER\"") == 2 && Count(text,"EFFECTS/FIZZLER_CENTER") == 18);
+		assert(Count(text,"EFFECTS/FIZZLER_L") == 4 && Count(text,"EFFECTS/FIZZLER_R") == 4);
+	}
 	Item button;
 	button.type = "ITEM_BUTTON_PEDESTAL";
 	button.pos = {3,3,0};
@@ -175,6 +197,8 @@ int main( int argc, char **argv )
 	assert(ReadPuzzle(*fieldSave,room,info,dirty) && room.Valid(catalog));
 	assert(ExportVMF(room,catalog,false,false,text));
 	assert(Count(text,"trigger_hurt") == 3 && Count(text,"$skin 2") == 6);
+	assert(Count(text,"effects/laserplane") == 6 && Count(text,"tools/toolstrigger") == 18);
+	assert(Count(text,"\"vrad_brush_cast_shadows\" \"0\"") == 3);
 	span.height = 1;
 	assert(!ResizeBarrier(room,catalog,3,span));
 	for ( int z = 0; z < 4; ++z ) room.grid.At({3,1,z}).solid = true;
@@ -211,6 +235,10 @@ int main( int argc, char **argv )
 	}
 	assert(Count(text,"func_instance") == 0 && Count(text,"func_brush") == 3 && Count(text,"func_detail") == 1);
 	assert(Count(text,"trigger_portal_cleanser") == 1 && Count(text,"trigger_hurt") == 1);
+	// A four-cell upward field uses two 64-unit ends and one center.
+	assert(Count(text,"(833 256 0) (833 256 64)\"\n\t\t\t\"material\" \"EFFECTS/FIZZLER_R\"") == 1);
+	assert(Count(text,"(833 256 64) (833 256 448)\"\n\t\t\t\"material\" \"EFFECTS/FIZZLER_CENTER\"") == 1);
+	assert(Count(text,"(833 256 448) (833 256 512)\"\n\t\t\t\"material\" \"EFFECTS/FIZZLER_L\"") == 1);
 	text.insert(text.find("cameras\n"),"entity\n{\n\t\"id\" \"1\"\n\t\"classname\" \"info_player_start\"\n\t\"origin\" \"192 192 32\"\n}\n");
 	std::ofstream out(argv[2]);
 	out << text;

@@ -82,6 +82,14 @@ struct Object
 	std::vector<int32_t> faceIDs;
 	std::vector<std::pair<string,string>> outputs;
 	int standard = 0, polarity = 0;
+	size_t index = 0;
+
+	// CreateHazardModel passes the owner's ID to VMFEntityInstanceHeader
+	// (ELF 0xc924f, 0xee9b0). The relay targets append it too (0xcbc16).
+	string HazardModelName( bool end ) const
+	{
+		return name + (end ? "_modelEnd" : "_modelStart") + to_string(index);
+	}
 };
 
 // VMFEntityOutputs / ELF 0x117fa0 uses ESC separators and an empty
@@ -215,6 +223,7 @@ private:
 	void Lights();
 	void Goo( Cell p );
 	bool Hazard( const Object &obj, const HazardLine &line );
+	void BarrierBrushKeys( Cell origin );
 	bool BarrierTiles( const Object &obj );
 	void Catapult( const Object &obj );
 	bool PaintBomb( const Object &obj );
@@ -268,7 +277,8 @@ bool Exporter::Prepare()
 		Object &obj = objects[i];
 		obj.item = &item;
 		obj.def = &def;
-		obj.name = def.targetName + to_string(i);
+		obj.index = i;
+		obj.name = def.targetName + to_string(obj.index);
 		obj.values = def.defaults;
 		for ( const auto &p : item.properties )
 			obj.values[p.first] = p.second;
@@ -302,8 +312,8 @@ bool Exporter::Prepare()
 			if ( out == def.outputs.end() || model == def.inputs.end() || brush == def.inputs.end() )
 				return false;
 			Wire(obj,obj.name+"_brush",out->second,brush->second);
-			Wire(obj,obj.name+"_modelStart",out->second,model->second);
-			Wire(obj,obj.name+"_modelEnd",out->second,model->second);
+			Wire(obj,obj.HazardModelName(false),out->second,model->second);
+			Wire(obj,obj.HazardModelName(true),out->second,model->second);
 		}
 		if ( item.type == "ITEM_PAINT_SPLAT" || item.type == "ITEM_DROPPER_PAINT" )
 		{
@@ -808,6 +818,26 @@ void Exporter::Replacements( const Object &obj )
 		Key((pair.first < 10 ? "replace0" : "replace") + to_string(pair.first),pair.second);
 }
 
+// Gratings and laser fields use the same non-solid func_brush keys
+// (ELF 0xc8df8, Mach-O CItemBarrierHazard::CreateLaserFieldEntities).
+void Exporter::BarrierBrushKeys( Cell origin )
+{
+	Key("origin",VectorText(origin));
+	Key("disablereceiveshadows","0");
+	Key("disableshadows","0");
+	Key("InputFilter","0");
+	Key("invert_exclusion","0");
+	Key("renderamt","255");
+	Key("rendercolor","255 255 255");
+	Key("renderfx","14");
+	Key("rendermode","0");
+	Key("solidbsp","0");
+	Key("Solidity","1");
+	Key("spawnflags","2");
+	Key("StartDisabled","0");
+	Key("vrad_brush_cast_shadows","0");
+}
+
 bool Exporter::BarrierTiles( const Object &obj )
 {
 	// ELF 0xc04d0 emits the clip instance per voxel. The surface brush
@@ -823,23 +853,7 @@ bool Exporter::BarrierTiles( const Object &obj )
 		if ( !InstanceAt(*obj.def,0,origin,item.angles,"") ) return false;
 		End();
 		Entity(grate ? "func_brush" : "func_detail");
-		if ( grate )
-		{
-			Key("origin",VectorText(origin));
-			Key("disablereceiveshadows","0");
-			Key("disableshadows","0");
-			Key("InputFilter","0");
-			Key("invert_exclusion","0");
-			Key("renderamt","255");
-			Key("rendercolor","255 255 255");
-			Key("renderfx","14");
-			Key("rendermode","0");
-			Key("solidbsp","0");
-			Key("Solidity","1");
-			Key("spawnflags","2");
-			Key("StartDisabled","0");
-			Key("vrad_brush_cast_shadows","0");
-		}
+		if ( grate ) BarrierBrushKeys(origin);
 		Sides walls = Uniform(NoDraw);
 		walls[axis].material = walls[axis+3].material =
 			grate ? "metal/metalgrate018" : "glass/glasswindow007a_less_shiny";
@@ -866,14 +880,14 @@ bool Exporter::Hazard( const Object &obj, const HazardLine &line )
 	Cell reversed(angles.x,angles.y,angles.z%360+180);
 	for ( int i = 0; i < 2; ++i )
 	{
-		if ( !InstanceAt(*obj.def,1,i ? end : start,i ? reversed : angles,
-		                 obj.name + (i ? "_modelEnd" : "_modelStart")) )
+		if ( !InstanceAt(*obj.def,1,i ? end : start,i ? reversed : angles,obj.HazardModelName(i != 0)) )
 			return false;
 		Key("replace01",laser ? "$skin 2" : "$skin 0");
 		End();
 	}
 	const Cell center = start + Times(basis.z,(length-1)*64);
-	const Cell extent = Magnitude(basis.Apply(Cell(1,64,length*64)));
+	const int normal = basis.x.x ? 0 : basis.x.y ? 1 : 2;
+	const int edge = basis.y.x ? 0 : basis.y.y ? 1 : 2;
 	const string name = obj.name+"_brush";
 	if ( laser )
 	{
@@ -886,18 +900,15 @@ bool Exporter::Hazard( const Object &obj, const HazardLine &line )
 		Key("nodmgforce","1");
 		Key("spawnflags","1");
 		Key("StartDisabled","0");
+		const Cell extent = Magnitude(basis.Apply(Cell(1,64,length*64)));
 		Brush(center+Times(extent,-1),center+extent,Uniform("tools/toolstrigger"));
 		End();
 		Entity("func_brush",name);
-		Key("origin",VectorText(center));
-		Key("renderamt","255");
-		Key("rendercolor","255 255 255");
-		Key("renderfx","14");
-		Key("rendermode","0");
-		Key("Solidity","1");
-		Key("spawnflags","2");
-		Key("StartDisabled","0");
-		Brush(center+Times(extent,-1),center+extent,Uniform("effects/laserplane"));
+		BarrierBrushKeys(center);
+		// GenerateLaserFieldSolid (ELF 0x63200) hides the four thin sides.
+		Sides walls = Uniform(NoDraw);
+		walls[normal].material = walls[normal+3].material = "effects/laserplane";
+		Brush(center+Times(extent,-1),center+extent,walls);
 	}
 	else
 	{
@@ -908,26 +919,28 @@ bool Exporter::Hazard( const Object &obj, const HazardLine &line )
 		Key("StartDisabled","0");
 		Key("UseScanline","1");
 		Key("Visible","1");
-		const Cell tile = Magnitude(basis.Apply(Cell(1,64,64)));
-		for ( int i = 0; i < length; ++i )
-		{
-			Cell pos = start + Times(basis.z,i*Scale);
+		// GenerateFizzlerSolid (ELF 0x62ce0, Mach-O 0xcd20) uses the
+		// same texture on both broad faces and the center on the seams.
+		const char *middle = "EFFECTS/FIZZLER_CENTER";
+		auto segment = [&]( Cell pos, int halfLength, const char *material ) {
 			Sides walls = Uniform(NoDraw);
-			for ( int axis = 0; axis < 3; ++axis )
-			{
-				if ( !basis.x.Axis(axis) ) continue;
-				if ( length == 1 )
-					walls[axis].material = walls[axis+3].material = "EFFECTS/FIZZLER";
-				else if ( i == 0 || i == length-1 )
-				{
-					bool left = (i == 0) == (basis.x.Axis(axis) > 0);
-					walls[axis].material = left ? "EFFECTS/FIZZLER_L" : "EFFECTS/FIZZLER_R";
-					walls[axis+3].material = left ? "EFFECTS/FIZZLER_R" : "EFFECTS/FIZZLER_L";
-				}
-				else
-					walls[axis].material = walls[axis+3].material = "EFFECTS/FIZZLER_CENTER";
-			}
-			Brush(pos+Times(tile,-1),pos+tile,walls);
+			walls[normal].material = walls[normal+3].material = material;
+			walls[edge].material = walls[edge+3].material = middle;
+			const Cell extent = Magnitude(basis.Apply(Cell(1,64,halfLength)));
+			Brush(pos+Times(extent,-1),pos+extent,walls);
+		};
+		// CreateFizzlerEntities (ELF 0xc82a7) reserves 64 map units
+		// for each emitter end, regardless of the total distance.
+		if ( length == 1 )
+			segment(center,64,"EFFECTS/FIZZLER");
+		else
+		{
+			// NormalSurface (0x1158d0) swaps end textures for +Z, -X, -Y.
+			const bool swap = basis.z.z > 0 || basis.z.x < 0 || basis.z.y < 0;
+			const char *left = "EFFECTS/FIZZLER_L", *right = "EFFECTS/FIZZLER_R";
+			segment(start+Times(basis.z,-32),32,swap ? right : left);
+			segment(center,(length-1)*64,middle);
+			segment(end+Times(basis.z,32),32,swap ? left : right);
 		}
 	}
 	End();
