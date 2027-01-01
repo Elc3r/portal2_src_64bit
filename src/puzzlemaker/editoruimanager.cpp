@@ -688,7 +688,7 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 
 void CPuzzleMaker::ClearSelection()
 {
-	viewport.CancelCatapultDrag();
+	viewport.CancelGripDrag();
 	CloseContext();
 	rightClick = false;
 	connectFrom = selected = tile = face = -1;
@@ -921,9 +921,9 @@ void CPuzzleMaker::OnCursorMoved( int x, int y )
 	}
 	mouseX = x;
 	mouseY = y;
-	if ( dragging && viewport.DragCatapult(chamber,x,y) )
+	if ( dragging && viewport.DragGrip(chamber,catalog,x,y) )
 	{
-		if ( frame ) frame->SetCursor(vgui::dc_sizens);
+		if ( frame ) frame->SetCursor(viewport.GripCursor(x,y));
 		return;
 	}
 	HoverChrome(x,y);
@@ -943,7 +943,7 @@ void CPuzzleMaker::OnCursorMoved( int x, int y )
 	}
 	if ( frame ) frame->SetCursor(rotating ? vgui::dc_sizeall : TileAt(x,y) >= 0 ? vgui::dc_hand :
 		tile >= 0 || connectFrom >= 0 ? vgui::dc_crosshair :
-		viewport.OverCatapultGrip(x,y) ? vgui::dc_sizens : vgui::dc_arrow);
+		viewport.GripCursor(x,y));
 }
 
 void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
@@ -973,7 +973,7 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	int slot = TileAt(mouseX,mouseY);
 	if ( slot >= 0 ) { ClearSelection(); tile = slot; dragging = true; return; }
 	if ( tile >= 0 || copying || aiming ) { dragging = true; return; }
-	if ( connectFrom < 0 && viewport.BeginCatapultDrag(chamber,selected,mouseX,mouseY) )
+	if ( connectFrom < 0 && viewport.BeginGripDrag(chamber,selected,mouseX,mouseY) )
 	{
 		dragging = true;
 		return;
@@ -1026,9 +1026,9 @@ void CPuzzleMaker::OnMouseReleased( ButtonCode_t code )
 	if ( code == MOUSE_LEFT ) selecting = false;
 	if ( code == MOUSE_LEFT && dragging )
 	{
-		if ( viewport.DragCatapult(chamber,mouseX,mouseY) )
+		if ( viewport.DragGrip(chamber,catalog,mouseX,mouseY) )
 		{
-			if ( viewport.FinishCatapultDrag(chamber,history) ) Changed();
+			if ( viewport.FinishGripDrag(chamber,history) ) Changed();
 		}
 		else if ( tile >= 0 || copying || aiming || abs(mouseX-pressX)+abs(mouseY-pressY) > 4 ) Submit(mouseX,mouseY);
 		dragging = false;

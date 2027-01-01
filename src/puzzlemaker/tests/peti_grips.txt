@@ -1,0 +1,94 @@
+Test_Wait 6
+developer 0
+gameui_hide
+puzzlemaker_show 1
+Test_Wait 1
+puzzlemaker_save_dev peti_reconstruct_empty
+Test_RunFrame
+Test_PuzzleMakerWheel 4 240 0
+Test_PuzzleMakerDrag 101 218 329 293
+Test_RunFrame
+jpeg peti_reconstruct_piston_base
+Test_RunFrame
+Test_PuzzleMakerDrag 329 268 329 205
+Test_RunFrame
+Test_PuzzleMakerDrag 329 283 329 252
+Test_RunFrame
+jpeg peti_reconstruct_piston
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_piston
+Test_RunFrame
+Test_PuzzleMakerDrag 306 11 306 11
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_piston_undo
+Test_RunFrame
+Test_PuzzleMakerDrag 334 11 334 11
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_piston_redo
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_piston
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_piston
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_empty
+Test_RunFrame
+Test_PuzzleMakerWheel 4 240 0
+Test_PuzzleMakerDrag 136 218 329 293
+Test_RunFrame
+jpeg peti_reconstruct_track_base
+Test_RunFrame
+Test_PuzzleMakerDrag 356 277 417 266
+Test_RunFrame
+jpeg peti_reconstruct_track
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_track
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_track
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_track
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_empty
+Test_RunFrame
+Test_PuzzleMakerWheel 4 240 0
+Test_PuzzleMakerDrag 66 218 329 293
+Test_RunFrame
+jpeg peti_reconstruct_glass_base
+Test_RunFrame
+Test_PuzzleMakerDrag 316 260 316 197
+Test_RunFrame
+Test_PuzzleMakerDrag 308 271 296 258
+Test_RunFrame
+jpeg peti_reconstruct_glass
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_glass
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_glass
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_glass
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_empty
+Test_RunFrame
+Test_PuzzleMakerWheel 4 240 0
+Test_PuzzleMakerDrag 31 218 329 293
+Test_RunFrame
+jpeg peti_reconstruct_field_base
+Test_RunFrame
+Test_PuzzleMakerDrag 324 226 311 214
+Test_RunFrame
+jpeg peti_reconstruct_field
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_field
+Test_RunFrame
+Test_PuzzleMakerDrag 311 214 298 202 cancel
+Test_RunFrame
+jpeg peti_reconstruct_field_cancel
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_field_cancel
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_field
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_field
+Test_RunFrame
+puzzlemaker_show 0
+Test_Wait 0.4
+quit

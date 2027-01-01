@@ -2,6 +2,7 @@
 
 #include "cursor.h"
 #include "interface.h"
+#include "vgui/cursor.h"
 
 namespace peti
 {
@@ -21,11 +22,11 @@ public:
 	void InvalidateRoutes( bool connectionsOnly = false );
 	void Glow();
 	bool Shadow( FlashlightState_t & );
-	bool OverCatapultGrip( int x, int y ) const;
-	bool BeginCatapultDrag( const Chamber &room, int selected, int x, int y );
-	bool DragCatapult( const Chamber &room, int x, int y );
-	bool FinishCatapultDrag( Chamber &room, History &history );
-	void CancelCatapultDrag();
+	vgui::CursorCode GripCursor( int x, int y ) const;
+	bool BeginGripDrag( const Chamber &room, int selected, int x, int y );
+	bool DragGrip( const Chamber &room, const Catalog &catalog, int x, int y );
+	bool FinishGripDrag( Chamber &room, History &history );
+	void CancelGripDrag();
 	void Orbit( int dx, int dy );
 	void Zoom( int delta, int x, int y, int mode, bool control );
 	void Pan( int dx, int dy );

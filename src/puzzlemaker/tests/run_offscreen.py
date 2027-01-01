@@ -12,6 +12,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
+scenarios.add_argument("--grips", action="store_true", help="Drag platform, glass and field handles in the 3D view (requires libjpeg development files)")
 scenarios.add_argument("--catapult-preview", action="store_true", help="Compile a vertical faith plate and launch the player")
 scenarios.add_argument("--catapult", action="store_true", help="Place a faith plate and move its target")
 scenarios.add_argument("--errors", action="store_true", help="Repair a floating button and check icon animation and VMF export")
@@ -40,6 +41,8 @@ scenario = "peti_preview.txt" if preview else "peti_reconstruct.txt"
 width, height = (960, 540) if args.ui else (640, 480)
 if args.ui:
     scenario = "peti_ui.txt"
+if args.grips:
+    scenario = "peti_grips.txt"
 if args.catapult_preview:
     scenario = "peti_catapult_preview.txt"
 if args.catapult:
@@ -123,11 +126,53 @@ def compile_chamber(state):
 
 
 console = (run / "console.log").read_text(errors="replace")
+
+
+def saved_items(name):
+    data = (run / f"{prefix}_{name}.p2c").read_text()
+    items = [dict(re.findall(r'"([^"]+)"\s+"([^"]*)"', item))
+             for item in re.findall(r'"Item"\s*\{([^}]+)\}', data)]
+    return data, items
+
+
+if args.grips:
+    check("PuzzleMaker: unable to load texture" not in console and "PuzzleMaker: unable to load model" not in console,
+          "Missing extent material or mesh")
+    def extent_state(name, kind, expected):
+        data, items = saved_items(name)
+        owners = [item for item in items if item["Type"] == kind]
+        check(len(owners) == 1 and owners[0]["VoxelPos"] == "4 3 0", f"Moved or missing {kind} in {name}")
+        handles = {item["Index"]: item["VoxelPos"] for item in items if item["Type"] == kind + "_EXTENT"}
+        check(sorted(handles.values()) == sorted(expected), f"Wrong {kind} extents in {name}: {handles}")
+        links = re.findall(r'"Sender"\s+"(\d+)"\s+"Receiver"\s+"(\d+)"\s+'
+                           r'"Type"\s+"CONNECTION_BARRIER_ANCHOR_TO_EXTENT"', data)
+        targets = [dst for src, dst in links if src == owners[0]["Index"]]
+        check(sorted(targets) == sorted(handles), f"Broken handles in {name}")
+        return owners[0]
+
+    base = "4 3 0"
+    piston = extent_state("piston", "ITEM_PISTON_PLATFORM", ["4 3 1", "4 3 2"])
+    check(piston["ITEM_PROPERTY_PISTON_LIFT_BOTTOM_LEVEL"] == "1" and
+          piston["ITEM_PROPERTY_PISTON_LIFT_TOP_LEVEL"] == "3", "Piston levels disagree with endpoints")
+    extent_state("piston_undo", "ITEM_PISTON_PLATFORM", [base, "4 3 2"])
+    check(saved_items("piston")[1] == saved_items("piston_redo")[1], "Redo lost piston data")
+    rail = extent_state("track", "ITEM_RAIL_PLATFORM", [base, base, base, "6 3 0"])
+    check(rail["ITEM_PROPERTY_RAIL_TRAVEL_DISTANCE"] == "256", "Wrong travel distance")
+    extent_state("glass", "ITEM_BARRIER", [base, "4 3 2", "4 4 0"])
+    extent_state("field", "ITEM_BARRIER_HAZARD", [base, "4 4 0"])
+    check(saved_items("field")[1] == saved_items("field_cancel")[1], "Escape committed the preview")
+    check_frames("piston_base", "piston", "track_base", "track", "glass_base", "glass",
+                 "field_base", "field", "field_cancel")
+    for name, part, count in (("piston", "$top_level 3", 1), ("track", "$travel_distance 256", 1),
+                              ("glass", "glass_128x128.vmf", 6), ("field", "barrier_hazard_model.vmf", 4)):
+        vmf = (run / f"{prefix}_{name}.vmf").read_text()
+        check(vmf.count(part) == count, f"Wrong export after reloading {name}")
+        compile_chamber(name)
+    print("Piston, track, glass and field grip drags, undo/redo, cancel, P2C and VMF passed")
+    sys.exit(0)
 if args.catapult:
     def plate_pair(name):
-        data = (run / f"{prefix}_{name}.p2c").read_text()
-        items = [dict(re.findall(r'"([^"]+)"\s+"([^"]*)"', item))
-                 for item in re.findall(r'"Item"\s*\{([^}]+)\}', data)]
+        data, items = saved_items(name)
         pair = {item["Type"]: item for item in items if item["Type"].startswith("ITEM_CATAPULT")}
         check(len(pair) == 2 and "CONNECTION_CATAPULT_TARGET" in data, "Plate or target missing")
         plate = pair["ITEM_CATAPULT"]

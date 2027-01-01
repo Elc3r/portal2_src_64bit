@@ -472,3 +472,18 @@ REA records ev_1ab3112b85dee6b79990ec740654d1013cc71ac3e600089e848a852a7c27b67f 
 - Glass and grating expose two lateral handles and height. Fizzlers and laser fields use the two lateral handles at the midpoint of the anchor row. Child angles orient forward along the drag axis and up along the pane normal. See ELF 0xc62b0, 0xc70d0, 0xcea90 and 0xcedb0, Mach-O 0x99f00, 0x99ff0, 0xa5c80 and 0xa6180.
 - REA verified the ELF ranges in ~/puzzlemaker_bins/rea-grip-routes.json, including ev_3241795a23f5f9f65534c740bbfab3637b8ff56f8aba03fa98950bfbd41fabd3, ev_41ec2bd0f2d7dd8176a2fe0286e5b5b7446a88c105f35ce00ccef3d5651a6b9c and ev_7983c9df6a6566420a3f5a1332c0447ec513b5b6b63cb53750cb8eb2de800332. Native disassembly and the Mach-O symbol map supplied the behavior. No open binary or pending cleanup.
 - Linux x86-64 Steam-enabled build passed in extent-grips-steam.log. All eleven standalone suites and all 32 palette VMF builds passed in extent-palette.log. Tests include reversal, direction locking, supports, blocked and stepped rows, rotated child axes, saved data and VMF export. The collision policy still rejects invalid drops instead of reproducing every original temporary placement state.
+
+## Selecting and dragging handles in the viewport
+
+The viewport draws handles for the selected item and tests the pointer ray against the corresponding selection_*.3ds triangles. The piston destination_arrow.3ds mesh needs a 1/128 scale to match its selection geometry. DLC2 provides black_white_unlit as a VTF in models/props_map_editor even though the catalog references a PNG. The material loader checks that location when the loose image is unavailable.
+
+The eye-facing plane through the initial handle position generalizes the faith plate drag at ELF 0x125c30. The projected axis determines the cursor. Extents snap to whole cells from the starting geometry. Mouse release commits one history entry for the entire edit, including linked children. Escape discards the preview. The faith plate still uses a continuous height.
+
+The Steam-enabled Linux x86-64 build passed in extent-material-steam.log. Runtime results under ~/puzzlemaker_bins/ use a separate --no-steam build in headless/ with SDL offscreen and Czech localization.
+
+- --grips in offscreen_l11ceixh passed. The two piston drags set levels 1 and 3. Undo restored the lower level and redo restored the edit. The rail traveled 256 units, the glass spanned six panels and the field used four emitters. Escape preserved the previous field. The test checked P2C links, reloaded each save, exported VMF and built all four BSPs without leaks. No missing editor meshes or textures were reported. The four chamber regions changed by 1040, 545, 2189 and 1710 pixels.
+- --catapult in offscreen_nt3vvyqw passed height, speed, undo, VMF and compiled trigger checks with the new picking path. The four captures contained 0, 92, 83 and 93 yellow grip pixels.
+- --preview in offscreen_6y7jz4ub passed VBSP cancellation and retry, VVIS, VRAD, walking into the chamber, button indicators and the four-second exit door cycle. The log still reports environment_testchamber awaiting refire, missing axis_helper_thick.mdl and unresolved inputs including exit_door_areaportal on close.
+- --context in offscreen_vtjh48nu passed menu and flyout interaction, volume editing, timer limits, link creation and removal, hover, visibility, undo and VMF export.
+
+Piston property labels still fall back to English in the Czech UI. The grip screenshots verify movement, without establishing exact retail shading, animation, hit tolerances or controller behavior. Physical input, GPU, Steam services, macOS and Windows runtime checks remain open.

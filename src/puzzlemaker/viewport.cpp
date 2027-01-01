@@ -223,27 +223,45 @@ struct Viewport::Scene
 	std::map<std::string,SurfaceMaterial> materialsByName;
 	std::map<IMaterial *,Triangles> batches;
 	Triangles glow, panes, rim, guides, shadow;
-	struct CatapultGrip
+	struct Grip
 	{
-		int sender = -1, receiver = -1;
-		Vector position;
-	} grip, pressed;
-	Item previewPlate;
-	float pressHeight = 0;
-	Triangles gripMesh;
+		enum Kind { Catapult, Piston, Track, Pane } kind;
+		int owner, id; // Target index, piston end flag or local extent index.
+		Vector position, axis;
+	};
+	std::vector<Grip> grips;
+	std::vector<Hit> gripHits;
+	std::map<IMaterial *,Triangles> gripMeshes;
+	Grip pressed = {Grip::Catapult,-1,-1,Vector(0,0,0),Vector(0,0,1)};
+	float pressCoordinate = 0;
+	int snapped = 0;
+	bool changed = false;
+	Chamber preview;
 
-	// DragCatapultHandle (ELF 0x125c30). The plane contains world Z
-	// and faces the eye at the initial grip position.
-	bool GripHeight( int x, int y, float &height ) const
+	// DragCatapultHandle (ELF 0x125c30) intersects the mouse ray with
+	// an eye-facing plane through the grip. Allow any unit drag axis.
+	bool GripCoordinate( int x, int y, float &coordinate ) const
 	{
 		Vector normal = camera.eye-pressed.position;
-		normal.z = 0;
-		Vector ray = camera.Ray(x,y);
-		float denom = DotProduct(normal,ray);
+		normal -= pressed.axis*DotProduct(normal,pressed.axis);
+		const Vector ray = camera.Ray(x,y);
+		const float denom = DotProduct(normal,ray);
 		if ( denom >= -1e-5f ) return false;
-		float t = -normal.LengthSqr()/denom;
-		height = camera.eye.z + t*ray.z;
-		return std::isfinite(height);
+		const float t = -normal.LengthSqr()/denom;
+		coordinate = DotProduct(camera.eye + ray*t,pressed.axis);
+		return std::isfinite(coordinate);
+	}
+
+	const Grip *PickGrip( int x, int y ) const
+	{
+		if ( grips.empty() ) return nullptr;
+		const Vector ray = camera.Ray(x,y);
+		float nearest = 512;
+		const Grip *best = nullptr;
+		for ( const Hit &hit : gripHits )
+			if ( hit.Intersect(camera.eye,ray,nearest) )
+				best = &grips[hit.item];
+		return best;
 	}
 
 	std::vector<Hit> hits;
@@ -258,7 +276,9 @@ struct Viewport::Scene
 		if ( found != materialsByName.end() )
 			return found->second.material;
 		SurfaceMaterial &entry = materialsByName[name];
-		std::string id = "__peti_" + name.substr(0,name.find_last_of('.'));
+		const std::string stem = name.substr(0,name.find_last_of('.'));
+		const std::string id = "__peti_" + stem;
+		std::string baseTexture = "white";
 		const bool glass = name == "barrier_preview";
 		if ( !name.empty() && !glass )
 		{
@@ -275,13 +295,22 @@ struct Viewport::Scene
 					source->image = std::move(image);
 					entry.texture->SetTextureRegenerator(source);
 					entry.texture->Download();
+					baseTexture = id;
 				}
 			}
 			if ( IsErrorTexture(entry.texture) )
-				Warning( "PuzzleMaker: unable to load texture %s\n", name.c_str() );
+			{
+				// The stock arrow and undeployed glass reference PNG names
+				// in editoritems.txt but ship as VTFs in the DLC2 VPK.
+				const std::string packed = "models/props_map_editor/" + stem;
+				if ( fs->FileExists(("materials/"+packed+".vtf").c_str(),"GAME") )
+					baseTexture = packed;
+				else
+					Warning( "PuzzleMaker: unable to load texture %s\n", name.c_str() );
+			}
 		}
 		KeyValues *params = new KeyValues("UnlitGeneric");
-		params->SetString( "$basetexture", IsErrorTexture(entry.texture) ? "white" : id.c_str() );
+		params->SetString( "$basetexture", baseTexture.c_str() );
 		if ( glass || name.find("antline_circle_") == 0 || name.find("signage_shape_") == 0 )
 		{
 			params->SetInt("$translucent",1);
@@ -626,24 +655,94 @@ struct Viewport::Scene
 		}
 	}
 
-	// DrawHandles (Mach-O 0x11a3e4). Hide the height control when
-	// looking nearly parallel to the drag axis.
-	void BuildCatapultGrip( const Connection &link, const Vector &position )
+	void BuildGrip( const Grip &grip, const Model &model, const Vector &origin,
+	                const Vector &forward, const Vector &up, float scale = 1.0f )
 	{
-		if ( fabsf(camera.forward.z) >= 0.97f ) return;
-		const Mesh &mesh = ModelMesh("handle_grip_sphere.3ds");
+		// DrawHandles (Mach-O 0x11a3e4). A parallel view has no
+		// usable projection of the drag axis.
+		if ( fabsf(DotProduct(camera.forward,grip.axis)) >= 0.97f ) return;
+		const Mesh &mesh = ModelMesh(model.mesh);
 		if ( mesh.vertices.empty() ) return;
-		grip.sender = link.sender;
-		grip.receiver = link.receiver;
-		grip.position = position;
+		const matrix3x4_t transform(forward,CrossProduct(up,forward),up,origin);
+		Triangles &batch = gripMeshes[Material(model.texture)];
 		for ( const Vertex &v : mesh.vertices )
 		{
-			Vector normal(v.normal[0],v.normal[1],v.normal[2]);
-			Vector local(v.position[0],v.position[1],v.position[2]);
+			Vector normal, pos;
+			VectorRotate(v.normal,transform,normal.Base());
+			VectorTransform(Vector(v.position[0],v.position[1],v.position[2])*scale,transform,pos);
 			float light = MAX(0.0f,DotProduct(normal,Vector(-0.4f,-0.5f,0.76f)));
 			int shade = 160+int(94*light);
-			gripMesh.push_back({position+local,normal,v.uv[0],1-v.uv[1],
-			                    Color(shade,shade*228/255,shade*68/255)});
+			Color tint = grip.kind == Grip::Catapult ? Color(shade,shade*228/255,shade*68/255) :
+			             Color(shade,shade,shade);
+			batch.push_back({pos,normal,v.uv[0],1-v.uv[1],tint});
+		}
+		const Mesh &selection = ModelMesh("selection_"+model.mesh);
+		const int index = int(grips.size());
+		grips.push_back(grip);
+		for ( size_t i = 0; i+2 < selection.vertices.size(); i += 3 )
+		{
+			Vector points[3];
+			for ( int j = 0; j < 3; ++j )
+				VectorTransform(selection.vertices[i+j].position,transform,points[j].Base());
+			gripHits.push_back({Cell(),-1,index,points[0],points[1],points[2]});
+		}
+	}
+
+	void BuildCatapultGrip( const Connection &link, const Vector &position )
+	{
+		const Vector up(0,0,1);
+		BuildGrip({Grip::Catapult,link.sender,link.receiver,position,up},
+		          {"handle_grip_sphere.3ds",""},position,Vector(1,0,0),up);
+	}
+
+	void BuildExtentGrips( const Chamber &room, const Catalog &catalog, int index )
+	{
+		if ( size_t(index) >= room.items.size() ) return;
+		const Item &item = room.items[index];
+		const bool piston = item.type == "ITEM_PISTON_PLATFORM";
+		if ( !piston && item.type != "ITEM_RAIL_PLATFORM" && !IsBarrier(item) ) return;
+		auto def = catalog.find(item.type+"_EXTENT");
+		if ( def == catalog.end() || def->second.subtypes.empty() ) return;
+		const auto &models = def->second.subtypes.front().models;
+		const Basis basis(item.angles);
+		const Vector up = Point(basis.z), forward = Point(basis.x);
+		if ( piston )
+		{
+			std::vector<PistonGrip> handles;
+			if ( models.size() < 2 || !PistonGrips(room,index,handles) ) return;
+			for ( const PistonGrip &handle : handles )
+			{
+				Vector pos = Origin(item)+up*(handle.offset-0.5f);
+				if ( handle.descending ) pos += (forward-Point(basis.y))*0.25f;
+				const Vector direction = handle.descending && handle.end ? -up : up;
+				// destination_arrow is authored in map units, its selection
+				// mesh and the other handles are already in voxel units.
+				BuildGrip({Grip::Piston,index,int(handle.end),pos,up},models[handle.end],pos,
+				          forward,direction,handle.end ? 1.0f/128 : 1.0f);
+			}
+		}
+		else if ( IsBarrier(item) )
+		{
+			std::vector<BarrierGrip> handles;
+			if ( models.empty() || !BarrierGrips(room,index,handles) ) return;
+			for ( const BarrierGrip &handle : handles )
+			{
+				const Vector axis = Point(handle.direction);
+				const Vector pos = Point(handle.pos)+Vector(0.5f,0.5f,0.5f)+axis*handle.outward+
+				                   forward*handle.normal+up*handle.midpoint;
+				BuildGrip({Grip::Pane,index,handle.id,pos,axis},models.front(),pos,-axis,forward);
+			}
+		}
+		else
+		{
+			std::vector<RailGrip> handles;
+			if ( models.empty() || !RailGrips(room,index,handles) ) return;
+			for ( const RailGrip &handle : handles )
+			{
+				const Vector axis = Point(handle.direction);
+				const Vector pos = Point(handle.pos)+Vector(0.5f,0.5f,0.5f)+axis*handle.outward+up*handle.normal;
+				BuildGrip({Grip::Track,index,handle.id,pos,axis},models.front(),pos,-axis,up);
+			}
 		}
 	}
 
@@ -762,7 +861,7 @@ struct Viewport::Scene
 			bool active = link.sender == selected || link.receiver == selected;
 			if ( link.type == "CONNECTION_CATAPULT_TARGET" )
 			{
-				const Item &plate = pressed.sender == link.sender ? previewPlate : chamber.items[link.sender];
+				const Item &plate = chamber.items[link.sender];
 				CatapultArc(link,plate,chamber.items[link.receiver],active);
 				continue;
 			}
@@ -895,74 +994,98 @@ void Viewport::Shutdown()
 void Viewport::InvalidateRoutes( bool connectionsOnly )
 {
 	if ( !scene ) return;
-	CancelCatapultDrag();
-	scene->grip.sender = -1;
+	CancelGripDrag();
+	scene->grips.clear();
+	scene->gripHits.clear();
 	if ( !connectionsOnly ) scene->hearts.Reset();
 	scene->routes.clear();
 	scene->routesCached = false;
 }
 
-bool Viewport::OverCatapultGrip( int x, int y ) const
+vgui::CursorCode Viewport::GripCursor( int x, int y ) const
 {
-	if ( !scene || scene->grip.sender < 0 ) return false;
-	const Vector ray = scene->camera.Ray(x,y);
-	const Vector delta = scene->grip.position-scene->camera.eye;
-	float t = DotProduct(delta,ray)/ray.LengthSqr();
-	return t > 0 && (delta-ray*t).LengthSqr() <= 0.18f*0.18f;
+	if ( !scene ) return vgui::dc_arrow;
+	const auto *grip = scene->pressed.owner >= 0 ? &scene->pressed : scene->PickGrip(x,y);
+	if ( !grip ) return vgui::dc_arrow;
+	const float u = DotProduct(scene->camera.right,grip->axis);
+	const float v = DotProduct(scene->camera.up,grip->axis);
+	// Divide the projected axis into four cursor directions.
+	const float slope = tanf(DEG2RAD(22.5f));
+	if ( fabsf(u) <= slope*fabsf(v) ) return vgui::dc_sizens;
+	if ( fabsf(v) <= slope*fabsf(u) ) return vgui::dc_sizewe;
+	return u*v > 0 ? vgui::dc_sizenesw : vgui::dc_sizenwse;
 }
 
-bool Viewport::BeginCatapultDrag( const Chamber &room, int selected, int x, int y )
+bool Viewport::BeginGripDrag( const Chamber &room, int selected, int x, int y )
 {
-	if ( !OverCatapultGrip(x,y) ) return false;
-	const auto &grip = scene->grip;
-	if ( (selected != grip.sender && selected != grip.receiver) ||
-	     size_t(grip.sender) >= room.items.size() || size_t(grip.receiver) >= room.items.size() ) return false;
-	scene->pressed = grip;
-	if ( !scene->GripHeight(x,y,scene->pressHeight) )
+	const Scene::Grip *grip = scene ? scene->PickGrip(x,y) : nullptr;
+	if ( !grip || size_t(grip->owner) >= room.items.size() ) return false;
+	const bool plate = grip->kind == Scene::Grip::Catapult;
+	if ( plate && size_t(grip->id) >= room.items.size() ) return false;
+	if ( selected != grip->owner && !(plate && selected == grip->id) ) return false;
+	scene->pressed = *grip;
+	if ( !scene->GripCoordinate(x,y,scene->pressCoordinate) )
 	{
-		CancelCatapultDrag();
+		CancelGripDrag();
 		return false;
 	}
-	scene->previewPlate = room.items[grip.sender];
+	scene->snapped = 0;
+	scene->changed = false;
+	if ( plate ) scene->preview = room;
 	return true;
 }
 
-bool Viewport::DragCatapult( const Chamber &room, int x, int y )
+bool Viewport::DragGrip( const Chamber &room, const Catalog &catalog, int x, int y )
 {
-	if ( !scene || scene->pressed.sender < 0 ) return false;
-	float z;
-	if ( scene->GripHeight(x,y,z) && size_t(scene->pressed.receiver) < room.items.size() )
+	if ( !scene || scene->pressed.owner < 0 ) return false;
+	const Scene::Grip &grip = scene->pressed;
+	float coordinate;
+	if ( !scene->GripCoordinate(x,y,coordinate) ) return true;
+	const float delta = coordinate-scene->pressCoordinate;
+	if ( grip.kind == Scene::Grip::Catapult )
 	{
-		// Returning the mouse to its original position must not replace
-		// a loaded chamber's precise height with a rounded speed inverse.
-		if ( z == scene->pressHeight )
-		{
-			scene->previewPlate = room.items[scene->pressed.sender];
-			return true;
-		}
-		Item &plate = scene->previewPlate;
-		float start = plate.pos.z+0.5f-0.5f*Basis(plate.angles).z.z;
-		AdjustCatapultHeight(plate,room.items[scene->pressed.receiver],
-		                     scene->pressed.position.z - start + (z-scene->pressHeight));
+		Item &plate = scene->preview.items[grip.owner];
+		const float start = plate.pos.z+0.5f-0.5f*Basis(plate.angles).z.z;
+		scene->changed = delta != 0 && AdjustCatapultHeight(plate,room.items[grip.id],
+		                 grip.position.z-start+delta) &&
+		                 fabsf(plate.catapultHeight-room.items[grip.owner].catapultHeight) >= 0.0001f;
+	}
+	else
+	{
+		// Always measure from the original endpoint, including after a
+		// reversal. An invalid drop leaves the saved chamber untouched.
+		const int step = int(roundf(clamp(delta,-float(Grid::MaxSize),float(Grid::MaxSize))));
+		if ( step == scene->snapped ) return true;
+		scene->snapped = step;
+		scene->preview = room;
+		if ( grip.kind == Scene::Grip::Piston )
+			scene->changed = DragPistonGrip(scene->preview,catalog,grip.owner,grip.id != 0,step);
+		else if ( grip.kind == Scene::Grip::Pane )
+			scene->changed = DragBarrierGrip(scene->preview,catalog,grip.owner,grip.id,step);
+		else
+			scene->changed = DragRailGrip(scene->preview,catalog,grip.owner,grip.id,step);
 	}
 	return true;
 }
 
-bool Viewport::FinishCatapultDrag( Chamber &room, History &history )
+bool Viewport::FinishGripDrag( Chamber &room, History &history )
 {
-	if ( !scene || scene->pressed.sender < 0 ) return false;
-	const int index = scene->pressed.sender;
-	CancelCatapultDrag();
-	if ( size_t(index) >= room.items.size() ||
-	     fabsf(room.items[index].catapultHeight-scene->previewPlate.catapultHeight) < 0.0001f ) return false;
-	history.Record(room);
-	room.items[index] = std::move(scene->previewPlate);
-	return true;
+	if ( !scene || scene->pressed.owner < 0 ) return false;
+	const bool commit = scene->changed;
+	if ( commit )
+	{
+		history.Record(room);
+		room = std::move(scene->preview);
+	}
+	CancelGripDrag();
+	return commit;
 }
 
-void Viewport::CancelCatapultDrag()
+void Viewport::CancelGripDrag()
 {
-	if ( scene ) scene->pressed.sender = -1;
+	if ( !scene ) return;
+	scene->pressed.owner = -1;
+	scene->changed = false;
 }
 
 void Viewport::Orbit( int dx, int dy )
@@ -1072,12 +1195,13 @@ bool Viewport::Shadow( FlashlightState_t &state )
 	return true;
 }
 
-void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selected,
+void Viewport::Render( const Chamber &room, const Catalog &catalog, int selected,
                        FlashlightState_t *light, CTextureReference *depth,
                        CTextureReference *color, VMatrix *worldToShadow )
 {
 	if ( !scene )
 		return;
+	const Chamber &chamber = scene->changed ? scene->preview : room;
 	Camera &camera = scene->camera;
 	scene->surface->GetScreenSize(camera.width,camera.height);
 	if ( camera.width <= 0 || camera.height <= 0 )
@@ -1094,8 +1218,9 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	scene->outlines.clear();
 	scene->rim.clear();
 	scene->guides.clear();
-	scene->gripMesh.clear();
-	scene->grip.sender = -1;
+	for ( auto &batch : scene->gripMeshes ) batch.second.clear();
+	scene->grips.clear();
+	scene->gripHits.clear();
 	scene->shadow.clear();
 	scene->BuildFootprint(chamber.grid);
 	scene->BuildWalls(chamber.grid);
@@ -1110,6 +1235,7 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 		const bool highlight = int(i) == selected || (volume && item.AnchorIn(found->second,lo,hi));
 		scene->BuildItem(chamber,found->second,int(i),highlight);
 	}
+	scene->BuildExtentGrips(chamber,catalog,selected);
 	scene->BuildLinks(chamber,catalog,selected);
 
 	CMatRenderContextPtr ctx(scene->materials);
@@ -1146,7 +1272,7 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	if ( !scene->outlines.empty() ) Draw(ctx,scene->Material("antline_circle_hollow.png"),scene->outlines);
 	if ( !scene->panes.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->panes);
 	if ( !scene->guides.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->guides);
-	if ( !scene->gripMesh.empty() ) Draw(ctx,scene->Material(""),scene->gripMesh);
+	for ( const auto &batch : scene->gripMeshes ) Draw(ctx,batch.first,batch.second);
 	scene->errors.Update(chamber);
 	scene->errors.Draw(ctx,chamber,scene->camera.forward,scene->camera.up);
 	scene->hearts.UpdateConnections(chamber,scene->menuOwner,scene->highlightedConnection);

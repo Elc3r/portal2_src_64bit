@@ -112,7 +112,7 @@ void CPuzzleMaker::Show( bool show )
 		StopSounds();
 		Play("P2Editor.OnEditorExit");
 		CloseChrome();
-		viewport.CancelCatapultDrag();
+		viewport.CancelGripDrag();
 		rotating = dragging = false;
 	}
 	visible = show;

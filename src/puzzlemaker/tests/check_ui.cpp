@@ -88,6 +88,36 @@ static int HeartPixels( const ContextFrame &frame, int x0, int y0 )
 
 int main( int argc, char **argv )
 {
+	if ( argc == 10 )
+	{
+		// Compare chamber pixels only. The property panel also changes
+		// when dragging, even if the 3D view fails to update.
+		auto changed = []( const ContextFrame &before, const ContextFrame &after ) {
+			int count = 0;
+			for ( int y = 164; y < 321; ++y )
+				for ( int x = 262; x < 425; ++x )
+				{
+					const int i = (y*640+x)*3;
+					for ( int c = 0; c < 3; ++c )
+						if ( std::abs(before.data[i+c]-after.data[i+c]) > 25 )
+						{
+							++count;
+							break;
+						}
+				}
+			return count;
+		};
+		for ( int i = 1; i <= 7; i += 2 )
+		{
+			ContextFrame before(argv[i]), after(argv[i+1]);
+			const int pixels = changed(before,after);
+			std::printf("3D extent edit %d changed %d pixels\n",(i+1)/2,pixels);
+			if ( pixels < 80 ) return 1;
+		}
+		ContextFrame before(argv[7]), edited(argv[8]), canceled(argv[9]);
+		// Escape removes selection highlighting, but keeps the new span.
+		return changed(edited,canceled) < changed(before,canceled) ? 0 : 1;
+	}
 	if ( argc == 5 )
 	{
 		auto yellow = []( const ContextFrame &frame, int cx, int cy ) {
