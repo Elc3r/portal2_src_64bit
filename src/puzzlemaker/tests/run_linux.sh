@@ -61,6 +61,8 @@ for test in save wheel cursor items antline_obstacles indicator_panels rail pist
                     bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/full.vmf"
                     test -s "$TMPDIR/full.prt"
                     test ! -e "$TMPDIR/full.lin"
+                    # The pedestal and its wire leave the room shell unchanged.
+                    python3 ../src/puzzlemaker/tests/check_embedding_hull.py "$TMPDIR/full.bsp"
                     grep -aq 'doorexit1-counter' "$TMPDIR/full.bsp"
                     bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/checkmark.vmf"
                     test -s "$TMPDIR/checkmark.prt"

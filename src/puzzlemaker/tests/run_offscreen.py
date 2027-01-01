@@ -223,6 +223,26 @@ if args.catapult:
             speeds[key] = values[0]
         if bsp is None:
             continue
+        # The three pictograms share two strips of wall around the plate.
+        # Check both the source side lists and the resolved BSP faces.
+        strips = re.findall(r'"material" "signage/signage_overlay_(?:catapult[12]|arrow)"'
+                            r'[^{}]*?"BasisNormal" "0 0 1"[^{}]*?"sides" "([0-9 ]+)"', vmf)
+        check(len(strips) == 3 and len(set(strips)) == 1 and len(set(strips[0].split())) == 2,
+              f"Missing plate strip in {name}")
+        offset, length = struct.unpack_from("<ii", bsp, 8 + 16 * 45)  # LUMP_OVERLAYS
+        _, face_bytes = struct.unpack_from("<ii", bsp, 8 + 16 * 7)  # LUMP_FACES
+        plate_faces = {}
+        for base in range(offset, offset + length, 352):
+            x, y, z = struct.unpack_from("<3f", bsp, base + 328)
+            if z != 0:
+                continue
+            face_count = struct.unpack_from("<H", bsp, base + 6)[0] & 0x3fff
+            check(face_count == 2, f"Wrong plate face count in {name}")
+            faces = set(struct.unpack_from("<2I", bsp, base + 8))
+            check(len(faces) == 2 and max(faces) < face_bytes // 56, f"Invalid BSP face in {name}")
+            plate_faces[x, y] = faces
+        check(set(plate_faces) == {(528, 400), (624, 400), (624, 496)} and
+              len(set.union(*plate_faces.values())) == 2, f"Incorrect plate faces in {name}")
         offset, length = struct.unpack_from("<ii", bsp, 8)  # LUMP_ENTITIES
         entities = bsp[offset:offset+length].decode("latin1").split("}")
         triggers = [e for e in entities if '"classname" "trigger_catapult"' in e]

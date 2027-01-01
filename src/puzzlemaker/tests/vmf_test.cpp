@@ -14,6 +14,7 @@
 
 using namespace peti;
 using std::string;
+const int reservedIDs = 4 + 3*27*27*27; // Three oriented faces at each lattice point.
 
 struct ParsedOverlay
 {
@@ -125,6 +126,27 @@ static size_t Count( const string &text, const string &needle )
 	return result;
 }
 
+// Locate the exposed side by its three VMF points. The back and the
+// four bevels must belong to this brush, including on narrow EmbedFaces.
+static int CheckHullFace( const string &text, const string &front, const string &bevel, const string &material )
+{
+	const string plane = "\"plane\" \"" + front + "\"";
+	const size_t pos = text.find(plane);
+	assert(pos != string::npos && text.find(plane,pos+1) == string::npos);
+	const size_t start = text.rfind("\tsolid\n",pos), end = text.find("\n\t}\n",pos);
+	assert(start != string::npos && end != string::npos);
+	const string brush = text.substr(start,end-start);
+	assert(Count(brush,"anim_wp/framework/backpanels_cheap") == 1);
+	assert(Count(brush,"anim_wp/framework/squarebeams") == 4);
+	assert(brush.find("\"plane\" \"" + bevel + "\"\n\t\t\t\"material\" \"anim_wp/framework/squarebeams\"") != string::npos);
+	assert(brush.find(plane + "\n\t\t\t\"material\" \"" + material + "\"") != string::npos);
+	const size_t key = text.rfind("\"id\" \"",pos);
+	assert(key != string::npos && key > start);
+	int id = 0;
+	assert(std::sscanf(text.c_str()+key,"\"id\" \"%d\"",&id) == 1);
+	return id;
+}
+
 static void CheckPedestalPanel( const string &text, int index, const string &origin,
                                 const string &angles, int timer )
 {
@@ -172,13 +194,26 @@ static void CheckBrushes( const string &text )
 		{
 			const size_t start = sides + 9;
 			std::istringstream inputIDs(line.substr(start,line.find('"',start)-start));
-			int last = 0;
+			// A strip crossing an opening can resume on a lower lattice
+			// ID after all the additional faces of the previous cell.
+			int lastTile = 0, lastExtra = 0;
+			std::set<int> referenced;
 			while ( inputIDs >> id )
 			{
-				assert(id > last && sideIDs.count(id));
-				last = id;
+				assert(sideIDs.count(id) && referenced.insert(id).second);
+				if ( id <= reservedIDs )
+				{
+					assert(id > lastTile);
+					lastTile = id;
+					lastExtra = 0;
+				}
+				else
+				{
+					assert(id > lastExtra);
+					lastExtra = id;
+				}
 			}
-			assert(inputIDs.eof() && last > 0);
+			assert(inputIDs.eof() && !referenced.empty());
 		}
 		if ( line.find("\"plane\"") == string::npos ) continue;
 		assert(currentID > 0 && sideIDs.insert(currentID).second);
@@ -226,6 +261,9 @@ int main( int argc, char **argv )
 	assert(Count(text,"anim_wp/framework/squarebeams") == 180*4);
 	assert(Count(text,"instances/p2editor/point_light.vmf") == 4);
 	assert(Count(text,"\"sides\" \"13616\"") == 2);
+	const string aboveExit = "(896 768 128) (768 768 128) (768 768 256)";
+	const string exitBevel = "(892 772 128) (896 768 128) (896 768 256)";
+	assert(CheckHullFace(text,aboveExit,exitBevel,"metal/black_wall_metal_002c") == 13616);
 	assert(text.find("\"origin\" \"784 768 144\"") != string::npos);
 	assert(text.find("\"origin\" \"192 64 0\"") != string::npos);
 	assert(text.find("\"origin\" \"832 704 0\"") != string::npos);
@@ -260,6 +298,49 @@ int main( int argc, char **argv )
 	assert(dev.find("door_entrance_coop_1.vmf") != string::npos);
 	assert(dev.find("coop_exit.vmf") != string::npos);
 	assert(dev.find("elevator_exit.vmf") == string::npos);
+	// The co-op exit caps its second occupied voxel with an EmbedFace.
+	// The door itself stays black when only that upper tile turns white.
+	Chamber coop = chamber;
+	coop.grid.Portal({6,5,1},4) = true;
+	assert(ExportVMF(coop,catalog,true,false,dev));
+	assert(CheckHullFace(dev,aboveExit,exitBevel,"tile/white_wall_tile003a") == 13613);
+	assert(dev.find("door_frame_black.vmf\"\n\t\"origin\" \"832 704 64\"") != string::npos);
+	CheckBrushes(dev);
+	{
+		Chamber laser = chamber;
+		Item item;
+		item.type = "ITEM_LASER_EMITTER_CENTER";
+		item.pos = {1,1,0};
+		laser.items.push_back(item);
+		assert(ExportVMF(laser,catalog,false,false,dev));
+		// Five walls of the recess, four strips around the 64x64 opening.
+		assert(Count(dev,"anim_wp/framework/backpanels_cheap") == 180+5+4);
+		assert(CheckHullFace(dev,"(160 160 0) (128 160 0) (128 224 0)",
+			"(156 224 -4) (156 160 -4) (160 160 0)","metal/black_floor_metal_001c") > reservedIDs);
+		CheckBrushes(dev);
+
+		// With the emitter on the far wall, the local 2x2 strip lies
+		// above the opening. The light strip subdivides its own tile.
+		Item &offset = laser.items.back();
+		offset.type = "ITEM_LASER_EMITTER_OFFSET";
+		offset.pos = {3,5,1};
+		offset.angles = {-90,90,0};
+		item.type = "ITEM_LIGHT_PANEL";
+		item.pos = {2,5,0};
+		item.angles = offset.angles;
+		laser.items.push_back(item);
+		for ( bool white : {false,true} )
+		{
+			laser.grid.Portal({3,5,1},4) = white;
+			laser.grid.Portal({2,5,0},4) = white;
+			assert(ExportVMF(laser,catalog,false,false,dev));
+			assert(CheckHullFace(dev,"(512 768 192) (384 768 192) (384 768 256)",
+				"(508 772 192) (512 768 192) (512 768 256)",
+				white ? "tile/white_wall_tile003c" : "metal/black_wall_metal_002a") > reservedIDs);
+			const string light = "\"plane\" \"(384 768 0) (256 768 0) (256 768 128)\"\n\t\t\t\"material\" \"";
+			assert(Count(dev,light + (white ? "tile/white_wall_tile003f\"" : "metal/black_wall_metal_002b\"")) == 1);
+		}
+	}
 	Item button;
 	button.type = "ITEM_BUTTON_PEDESTAL";
 	button.pos = {2,3,0};
@@ -400,6 +481,11 @@ int main( int argc, char **argv )
 	assert(Count(text,"instance:hazard_model_open_rl;Trigger") == 2);
 	assert(Count(text,"trigger_portal_cleanser") == 1);
 	assert(Count(text,"EFFECTS/FIZZLER_CENTER") == 8);
+	// The field subdivides the wall under each emitter, including
+	// the opposite end with no separate item at that position.
+	const string smallTile = "\"\n\t\t\t\"material\" \"tile/white_wall_tile003f\"";
+	assert(Count(text,"\"plane\" \"(512 0 128) (512 0 0) (640 0 0)" + smallTile) == 1);
+	assert(Count(text,"\"plane\" \"(640 768 0) (512 768 0) (512 768 128)" + smallTile) == 1);
 	CheckBrushes(text);
 	chamber.items[hazard].properties["ITEM_PROPERTY_BARRIER_HAZARD_TYPE"] = "1";
 	assert(ExportVMF(chamber,catalog,false,false,text));
@@ -426,6 +512,15 @@ int main( int argc, char **argv )
 	assert(Count(text,"\"paintinmap\" \"1\"") == 1);
 	assert(Count(text,"instance:animate_angled_relay;Trigger") == 1);
 	assert(Count(text,"signage/signage_overlay_catapult") == 2);
+	// Both strips are candidates for each pictogram, even when its
+	// center falls entirely inside the other strip.
+	const int first = CheckHullFace(text,"(384 256 0) (256 256 0) (256 288 0)",
+		"(380 288 -4) (380 256 -4) (384 256 0)","metal/black_floor_metal_001c");
+	const int second = CheckHullFace(text,"(384 352 0) (256 352 0) (256 384 0)",
+		"(380 384 -4) (380 352 -4) (384 352 0)","metal/black_floor_metal_001c");
+	assert(first > reservedIDs && second > first);
+	const string plateSides = std::to_string(first) + " " + std::to_string(second);
+	assert(Count(text,"\"sides\" \"" + plateSides + "\"") == 3);
 	assert(CountVMF(chamber,catalog,false,entities,brushes,sides,overlays) && overlays == 5);
 	assert(Count(text,"\"launchTarget\" \"catapult10-target\"") == 1);
 	assert(Count(text,"\"physicsSpeed\" \"113.137\"") == 1);
@@ -680,11 +775,24 @@ int main( int argc, char **argv )
 			c.items.push_back(t);
 			c.connections.push_back({3,4,fc.link});
 			ovs = checkAntlineChamber(c,"@lasercatch3_indicator",sc,cc);
-			// An embedded catcher removes the backing side for its
-			// first dot except where the hull restores the wall.
-			assert(cc == (fc.normal.y == 1 ? 2 : 1) && sc == 2);
+			// Both the first dot and the strip leaving it project onto
+			// the four beveled strips of the recessed catcher.
+			assert(cc == 2 && sc == 2);
+			std::vector<int> catcher;
+			int backed = 0;
 			for ( const auto &ov : ovs )
 			{
+				std::istringstream sides(ov.Get("sides"));
+				std::vector<int> extras;
+				int id;
+				while ( sides >> id )
+					if ( id > reservedIDs ) extras.push_back(id);
+				if ( !extras.empty() )
+				{
+					++backed;
+					if ( catcher.empty() ) catcher = extras;
+					assert(extras.size() == 4 && extras == catcher);
+				}
 				if ( ov.Get("material") == "signage/indicator_lights/indicator_lights_corner_floor" )
 				{
 					assert(ParseVec(ov.Get("BasisNormal")) == fc.normal);
@@ -692,6 +800,7 @@ int main( int argc, char **argv )
 					assert(ParseVec(ov.Get("BasisV")) == fc.v);
 				}
 			}
+			assert(backed == 2);
 		}
 
 		// Standard and polarity links can use different point pairs.

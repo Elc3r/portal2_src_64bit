@@ -127,16 +127,19 @@ int main( int argc, char **argv )
 		// 512 units floor to ceiling. Each end fits 64 units and the
 		// center fits 384, with its vertical UV starting at the seam.
 		assert(ExportVMF(room,catalog,false,false,text));
-		assert(Count(text,"[0 0 -1 0] 0.0625") == 4);
-		assert(Count(text,"[0 0 -1 170.666667] 0.375") == 2);
-		assert(Count(text,"[0 -1 0 0] 0.125") == 6);
-		assert(Count(text,"\"rotation\" \"270\"") == 6);
+		// Embedding hulls in worldspawn also rotate their beam textures.
+		std::string entities = text.substr(text.find("\nentity\n"));
+		assert(Count(entities,"[0 0 -1 0] 0.0625") == 4);
+		assert(Count(entities,"[0 0 -1 170.666667] 0.375") == 2);
+		assert(Count(entities,"[0 -1 0 0] 0.125") == 6);
+		assert(Count(entities,"\"rotation\" \"270\"") == 6);
 		Chamber laser = room;
 		assert(laser.SetProperty(catalog,3,"ITEM_PROPERTY_BARRIER_HAZARD_TYPE","1"));
 		assert(ExportVMF(laser,catalog,false,false,text));
-		assert(Count(text,"[0 0 1 0] 1\"") == 2);
-		assert(Count(text,"[0 1 0 256] 0.25") == 2);
-		assert(Count(text,"\"rotation\" \"90\"") == 2);
+		entities = text.substr(text.find("\nentity\n"));
+		assert(Count(entities,"[0 0 1 0] 1\"") == 2);
+		assert(Count(entities,"[0 1 0 256] 0.25") == 2);
+		assert(Count(entities,"\"rotation\" \"90\"") == 2);
 
 		// Mount on the Y wall with the plane facing up, then sideways.
 		for ( Cell angles : {Cell(-90,0,-90),Cell(0,0,-90)} )
@@ -148,14 +151,15 @@ int main( int argc, char **argv )
 			wall.pos = {3,0,1};
 			assert(horizontal.Place(catalog,wall));
 			assert(ExportVMF(horizontal,catalog,false,false,text));
-			assert(Count(text,"[0 1 0 0] 0.0625") == 4);
+			entities = text.substr(text.find("\nentity\n"));
+			assert(Count(entities,"[0 1 0 0] 0.0625") == 4);
 			if ( angles.x == -90 )
 			{
-				assert(Count(text,"\"rotation\" \"90\"") == 6);
-				assert(Count(text,"[1 0 0 0] 0.125") == 6);
+				assert(Count(entities,"\"rotation\" \"90\"") == 6);
+				assert(Count(entities,"[1 0 0 0] 0.125") == 6);
 			}
 			else
-				assert(Count(text,"[0 0 -1 0] 0.125") == 6);
+				assert(Count(entities,"[0 0 -1 0] 0.125") == 6);
 		}
 	}
 	assert(BarrierGrips(room,3,grips) && grips.size() == 2);

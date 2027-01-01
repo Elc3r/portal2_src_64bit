@@ -49,7 +49,7 @@ int32_t FaceID( Cell boundary, int axis )
 
 struct Side
 {
-	enum Alignment { World, Fizzler, LaserField };
+	enum Alignment { World, HullFront, HullBack, HullEdge, Fizzler, LaserField };
 	Side( int32_t id = 0, const string &material = "", Alignment alignment = World, int spanAxis = -1 )
 		: id(id), material(material), alignment(alignment), spanAxis(spanAxis) {}
 	int32_t id;
@@ -60,17 +60,16 @@ struct Side
 
 using Sides = std::array<Side,6>;
 
-// CExportPlane::JustifyTextureUsingExtents, mode 6 (ELF 0xbacc0).
-// Fit one repeat to the whole face and align its minimum to a texel
-// boundary. The projection axes here are signed unit vectors.
-string FieldAxis( Cell direction, Cell low, Cell high, int pixels, int offset )
+// CExportPlane::JustifyTextureUsingExtents (ELF 0xbacc0). Align to
+// the projected minimum. Mode 6 fits one repeat to the whole face.
+string TextureAxis( Cell direction, Cell low, Cell high, int pixels, int offset, double scale = 0 )
 {
 	auto project = [direction]( Cell p ) {
 		return p.x*direction.x + p.y*direction.y + p.z*direction.z;
 	};
 	int a = project(low), b = project(high);
 	if ( a > b ) std::swap(a,b);
-	const double scale = double(b-a)/pixels;
+	if ( !scale ) scale = double(b-a)/pixels;
 	const double shift = std::fmod(-a/scale,double(pixels))+offset;
 	char axis[96];
 	V_snprintf(axis,sizeof(axis),"[%d %d %d %.9g] %.9g",direction.x,direction.y,direction.z,
@@ -78,16 +77,36 @@ string FieldAxis( Cell direction, Cell low, Cell high, int pixels, int offset )
 	return axis;
 }
 
-const char *Tile( int face, bool white, bool small = false )
+// GetSurfaceMaterial (ELF 0x66cc0). Only walls distinguish each grid
+// size. A checkered white floor uses the same tile as a checkered wall.
+const char *Tile( int face, bool white, const string &grid = "" )
 {
 	if ( !white )
 	{
 		if ( face % 3 == 2 ) return "metal/black_floor_metal_001c";
-		return small ? "metal/black_wall_metal_002b" : "metal/black_wall_metal_002c";
+		if ( grid == "2x1" ) return "metal/black_wall_metal_002e";
+		if ( grid == "2x2" ) return "metal/black_wall_metal_002a";
+		if ( grid == "4x4" ) return "metal/black_wall_metal_002b";
+		return "metal/black_wall_metal_002c";
 	}
+	if ( grid == "4x4_Checkered" ) return "tile/white_floor_tile002b";
 	if ( face == 2 ) return "tile/white_floor_tile002a";
-	if ( face == 5 || small ) return "tile/white_wall_tile003f";
+	if ( face == 5 || grid == "4x4" ) return "tile/white_wall_tile003f";
+	if ( grid == "1x1" ) return "tile/white_wall_tile003h";
+	if ( grid == "2x2" ) return "tile/white_wall_tile003c";
 	return "tile/white_wall_tile003a";
+}
+
+int FaceForNormal( Cell normal )
+{
+	for ( int i = 0; i < 6; ++i )
+		if ( Grid::Normal((i+3)%6) == normal ) return i;
+	return -1;
+}
+
+int32_t SurfaceID( Cell air, int face )
+{
+	return FaceID(face < 3 ? air : air + Grid::Normal(face),face%3);
 }
 
 struct Object
@@ -102,7 +121,6 @@ struct Object
 	std::vector<Cell> panes;
 	std::vector<HazardLine> field;
 	Fields values;
-	std::vector<int32_t> faceIDs;
 	std::vector<std::pair<string,string>> outputs;
 	int standard = 0, polarity = 0;
 	size_t index = 0;
@@ -199,7 +217,9 @@ private:
 	int32_t brushCount = 0;
 	std::vector<Object> objects;
 	std::set<Point> cutouts;
-	std::set<int32_t> hullFaces;
+	std::set<Point> goo;
+	std::set<int32_t> smallGrid;
+	std::map<int32_t,std::vector<int32_t>> hullFaces;
 	ConnectionSigns signs;
 	struct SenderIndicators
 	{
@@ -214,8 +234,7 @@ private:
 		Cell angles;
 	};
 	std::vector<PanelInstance> panels;
-	int32_t OverlayFace( Cell air, int face ) const;
-	string IndicatorSides( Cell cell, int face, Cell center, Cell extent ) const;
+	string OverlaySides( Cell cell, int face, Cell center, Cell extent ) const;
 	bool PrepareIndicators( const IndicatorPanels &layout );
 	bool Indicators();
 
@@ -256,6 +275,7 @@ private:
 	bool Prepare();
 	bool World();
 	void EmbeddingHull( const Object &obj );
+	void HullSolid( Cell center, Cell size, int face, Cell air, Cell anchor, const char *material );
 	void Brush( Cell low, Cell high, const Sides &sides, int bevelFace = -1, bool quarterUnits = false, int inset = 2 );
 	Sides Uniform( const string &material );
 	void Goo( Cell p );
@@ -278,6 +298,8 @@ private:
 
 bool Exporter::Portalable( Cell p, Cell normal ) const
 {
+	// Recesses can extend several cells outside the chamber.
+	if ( !grid.Contains(p) && !grid.Contains(p+normal) ) return false;
 	Cell boundary = p;
 	for ( int i = 0; i < 3; ++i )
 	{
@@ -362,6 +384,17 @@ bool Exporter::Prepare()
 			obj.values["ITEM_PROPERTY_PAINT_EXPORT_TYPE"] = gel;
 		}
 		Basis basis(item.angles);
+		// HasSmallGridItem (ELF 0x6afd0) only considers light panels and
+		// the two emitters of each row, including stepped hazard fields.
+		if ( type == "ITEM_LIGHT_PANEL" )
+			smallGrid.insert(SurfaceID(item.pos,FaceForNormal(basis.z)));
+		for ( const HazardLine &line : obj.field )
+		{
+			smallGrid.insert(SurfaceID(line.Position(item,line.first),FaceForNormal(basis.z)));
+			smallGrid.insert(SurfaceID(line.Position(item,line.last),FaceForNormal(Times(basis.z,-1))));
+		}
+		if ( type == "ITEM_GOO" )
+			goo.insert({{item.pos.x,item.pos.y,item.pos.z}});
 		for ( Cell local : def.embedded )
 		{
 			Cell q = item.pos + basis.Apply(local + Cell(0,0,-1));
@@ -540,6 +573,32 @@ void Exporter::Brush( Cell low, Cell high, const Sides &sides, int bevelFace, bo
 			Key("vaxis",axis == 2 ? "[0 -1 0 0] 0.25" : "[0 0 -1 0] 0.25");
 			Key("rotation","0");
 		}
+		else if ( sides[i].alignment == Side::HullEdge )
+		{
+			// Alignment 2 rotates the beam across the slope. For a
+			// 45 degree plane the first nonzero axis wins the tie.
+			const int depth = bevelFace%3;
+			const int across = axis > depth ? axis : depth;
+			const int along = 3-axis-depth;
+			const Cell edge = across == 2 ? Grid::Normal(along+3) : Cell(0,0,-1);
+			Cell start = low;
+			if ( across == axis && i < 3 )
+				start = high + Times(Grid::Normal(axis),inset);
+			Key("uaxis",TextureAxis(Grid::Normal(across+3),start,high,512,17,0.15));
+			Key("vaxis",TextureAxis(edge,low,high,512,0,0.25));
+			Key("rotation",across == 2 ? "90" : "0");
+		}
+		else if ( sides[i].alignment == Side::HullFront || sides[i].alignment == Side::HullBack )
+		{
+			const bool back = sides[i].alignment == Side::HullBack;
+			const Cell margin = back ? Cell(inset,inset,inset) + Times(Grid::Normal(axis),inset) : Cell();
+			const Cell lo = low + margin, hi = high + Times(margin,-1);
+			Cell s = axis == 0 ? Cell(0,1,0) : Cell(1,0,0);
+			Cell t = axis == 2 ? Cell(0,-1,0) : Cell(0,0,-1);
+			Key("uaxis",TextureAxis(s,lo,hi,512,0,back ? 0 : 0.25));
+			Key("vaxis",TextureAxis(t,lo,hi,512,0,back ? 0 : 0.25));
+			Key("rotation","0");
+		}
 		else
 		{
 			// CExportPlane::Initialize (0xbb0d0, Mach-O 0x8b220).
@@ -556,8 +615,8 @@ void Exporter::Brush( Cell low, Cell high, const Sides &sides, int bevelFace, bo
 				else t = Times(t,-1);
 			}
 			const int pixels = laser ? 512 : 1024;
-			Key("uaxis",FieldAxis(s,low,high,pixels,0));
-			Key("vaxis",FieldAxis(t,low,high,pixels,laser ? 256 : 0));
+			Key("uaxis",TextureAxis(s,low,high,pixels,0));
+			Key("vaxis",TextureAxis(t,low,high,pixels,laser ? 256 : 0));
 			Key("rotation",to_string(angle));
 		}
 		Key("lightmapscale","16");
@@ -579,9 +638,38 @@ Sides Exporter::Uniform( const string &material )
 	return sides;
 }
 
-// GenerateEmbeddingHull and GenerateEmbeddingHullSolid (Mach-O 0xbf40,
-// 0xc670). Seal the recess behind an item on every external voxel face
-// except the openings into the space occupied by the item itself.
+// GenerateEmbeddingHullSolid (ELF 0x621f0). Center lies on the outer
+// plane. All four edges recede by the brush depth at the back plane.
+void Exporter::HullSolid( Cell center, Cell size, int face, Cell air, Cell anchor, const char *material )
+{
+	const int axis = face%3;
+	const int depth = size.Axis(axis);
+	if ( depth <= 0 || size.Axis((axis+1)%3) <= 2*depth || size.Axis((axis+2)%3) <= 2*depth )
+	{
+		failed = true;
+		return;
+	}
+	const Cell half(size.x/2,size.y/2,size.z/2);
+	center = center + Times(Grid::Normal(face),depth/2);
+	Sides walls = Uniform("anim_wp/framework/squarebeams");
+	for ( Side &side : walls ) side.alignment = Side::HullEdge;
+	walls[(face+3)%6] = {0,"anim_wp/framework/backpanels_cheap",Side::HullBack};
+	int32_t id = 0;
+	if ( grid.Exposed(air,face) )
+	{
+		// A full cap keeps the item's lattice ID. The co-op exit
+		// samples the adjacent tile but is anchored at the door.
+		const bool full = size.Axis((axis+1)%3) == Scale && size.Axis((axis+2)%3) == Scale;
+		id = full ? SurfaceID(anchor,face) : ++nextID;
+		hullFaces[SurfaceID(air,face)].push_back(id);
+	}
+	walls[face] = {id,material,Side::HullFront};
+	Brush(center + Times(half,-1),center + half,walls,face,false,depth);
+}
+
+// GenerateEmbeddingHull (ELF 0x62500) and ExportWorldSolidsForItem
+// (0x7c620). Leave openings at the item's own occupied voxels, then
+// fill just the strips explicitly specified by EmbedFace.
 void Exporter::EmbeddingHull( const Object &obj )
 {
 	const Definition &def = *obj.def;
@@ -604,21 +692,31 @@ void Exporter::EmbeddingHull( const Object &obj )
 			Cell normal = Grid::Normal((i+3)%6);
 			Cell next = p + normal;
 			if ( volume.count({{next.x,next.y,next.z}}) ) continue;
-			Cell low = Times(p,Scale), high = low+Cell(Scale,Scale,Scale);
-			if ( i < 3 ) low = low + Times(normal,Scale-4);
-			else high = high + Times(normal,Scale-4);
-			Sides walls = Uniform("anim_wp/framework/squarebeams");
-			walls[(i+3)%6].material = "anim_wp/framework/backpanels_cheap";
-			if ( !grid.Solid(next) )
-			{
-				Cell boundary = i < 3 ? next : p;
-				walls[i] = { FaceID(boundary,i%3), Tile(i,grid.At(boundary).portal[i%3]) };
-				hullFaces.insert(walls[i].id);
-			}
-			else walls[i].material = NoDraw;
-			Brush(low,high,walls,i,false,4);
+			const bool liquid = goo.count({{next.x,next.y,next.z}}) != 0;
+			const bool small = liquid || (grid.Contains(next) && smallGrid.count(SurfaceID(next,i)));
+			const bool white = !liquid && Portalable(next,Grid::Normal(i));
+			Cell center = Times(p,Scale) + Cell(64,64,64) + Times(normal,64);
+			Cell size = Cell(128,128,128) + Times(Grid::Normal(i%3),124);
+			HullSolid(center,size,i,next,next,Tile(i,white,small ? "4x4" : ""));
 			if ( failed ) return;
 		}
+	}
+	const int side = FaceForNormal(basis.z);
+	const Cell ahead = item.pos + basis.z;
+	const bool small = grid.Contains(ahead) &&
+		(goo.count({{ahead.x,ahead.y,ahead.z}}) || smallGrid.count(SurfaceID(ahead,side)));
+	for ( const EmbedFace &face : def.faces )
+	{
+		const Cell center = Times(item.pos,Scale) + Cell(64,64,64)
+			+ basis.Apply(face.center + Cell(-64,-64,-192));
+		const Cell size = Magnitude(basis.Apply(face.dimensions));
+		// IntVector3D(float,float,float) rounds half away from zero.
+		const Cell sample = center + Times(basis.z,64) + Cell(-64,-64,-64);
+		auto nearest = [](int v) { return (v+(v < 0 ? -64 : 64))/Scale; };
+		const Cell air(nearest(sample.x),nearest(sample.y),nearest(sample.z));
+		const bool white = !small && Portalable(air,Grid::Normal(side));
+		HullSolid(center,size,side,air,item.pos,Tile(side,white,small ? "4x4" : face.grid));
+		if ( failed ) return;
 	}
 }
 
@@ -650,7 +748,11 @@ bool Exporter::World()
 					Cell air = p + n;
 					if ( grid.Solid(air) ) continue;
 					Cell boundary = i < 3 ? air : p;
-					sides[i] = { FaceID(boundary,i%3), Tile(i,grid.At(boundary).portal[i%3]) };
+					const int32_t id = FaceID(boundary,i%3);
+					const bool white = grid.At(boundary).portal[i%3];
+					const char *material = goo.count({{air.x,air.y,air.z}}) ? "metal/black_wall_metal_002b"
+						: Tile(i,white,smallGrid.count(id) ? "4x4" : "");
+					sides[i] = {id,material};
 					visible = true;
 				}
 				if ( visible )
@@ -661,27 +763,6 @@ bool Exporter::World()
 	{
 		if ( !obj.def || obj.hasDropper ) continue;
 		const Item &item = *obj.item;
-		Basis basis(item.angles);
-		for ( const EmbedFace &face : obj.def->faces )
-		{
-			Cell center = Times(item.pos,Scale) + Cell(64,64,64)
-				+ basis.Apply(face.center + Cell(-64,-64,-192));
-			Cell extent = basis.Apply(face.dimensions);
-			extent = Cell(std::abs(extent.x)/2,std::abs(extent.y)/2,std::abs(extent.z)/2);
-			int side = 0;
-			while ( side < 6 && !(Grid::Normal((side+3)%6) == basis.z) ) ++side;
-			if ( side == 6 ) return false;
-			Sides walls = Uniform(NoDraw);
-			walls[side].material = Tile(side,Portalable(item.pos,Times(basis.z,-1)),face.grid == "4x4");
-			if ( !obj.def->overlays.empty() )
-			{
-				walls[side].id = ++nextID;
-				obj.faceIDs.push_back(nextID);
-			}
-			// The requested center names the exposed plane, not the brush center.
-			center = center + Times(basis.z,-face.dimensions.z/2);
-			Brush(center + Times(extent,-1), center + extent,walls);
-		}
 		EmbeddingHull(obj);
 		if ( item.type == "ITEM_GOO" )
 		{
@@ -695,17 +776,7 @@ bool Exporter::World()
 	return brushCount != 0 && !failed;
 }
 
-int32_t Exporter::OverlayFace( Cell air, int face ) const
-{
-	Cell wall = air + Grid::Normal(face);
-	const int32_t id = FaceID(face < 3 ? air : wall,face%3);
-	// A door cuts away the original brush, but its embedding hull
-	// restores the neighboring wall panels with their lattice IDs.
-	if ( cutouts.count({{wall.x,wall.y,wall.z}}) && !hullFaces.count(id) ) return 0;
-	return id;
-}
-
-string Exporter::IndicatorSides( Cell cell, int face, Cell center, Cell extent ) const
+string Exporter::OverlaySides( Cell cell, int face, Cell center, Cell extent ) const
 {
 	// UTIL_GetSolidVoxelsBehindSurfaceBounds (ELF 0x118790) enumerates
 	// every tile touched by the overlay in ascending world coordinate
@@ -727,10 +798,19 @@ string Exporter::IndicatorSides( Cell cell, int face, Cell center, Cell extent )
 			{
 				const Cell air(x,y,z);
 				if ( !grid.Exposed(air,face) ) continue;
-				const int32_t id = OverlayFace(air,face);
-				if ( !id ) continue;
-				if ( !ids.empty() ) ids += ' ';
-				ids += to_string(id);
+				// GetAllFaceIDsForSurface (ELF 0x73d20). Keep generated
+				// strips in insertion order. Omit unbacked lattice IDs
+				// when the original solid was removed for an opening.
+				const int32_t id = SurfaceID(air,face);
+				auto append = [&](int32_t side) {
+					if ( !ids.empty() ) ids += ' ';
+					ids += to_string(side);
+				};
+				const Cell wall = air + Grid::Normal(face);
+				if ( !cutouts.count({{wall.x,wall.y,wall.z}}) ) append(id);
+				auto found = hullFaces.find(id);
+				if ( found != hullFaces.end() )
+					for ( int32_t side : found->second ) append(side);
 			}
 	return ids;
 }
@@ -748,7 +828,7 @@ bool Exporter::Indicators()
 	for ( const auto &pair : signs )
 		for ( const ConnectionSign &sign : pair.second )
 		{
-			const string ids = IndicatorSides(sign.cell,sign.face,sign.center,Cell(16,16,16));
+			const string ids = OverlaySides(sign.cell,sign.face,sign.center,Cell(16,16,16));
 			if ( ids.empty() ) continue;
 			Cell n = Times(Grid::Normal(sign.face),-1);
 			const Object &sender = objects[chamber.connections[pair.first].sender];
@@ -771,7 +851,7 @@ bool Exporter::Indicators()
 		for ( const IndicatorStrip &strip : entry.second.strips )
 		{
 			const Cell extent = Cell(8,8,8)+Times(Magnitude(strip.axis),8*(strip.dots-1));
-			const string ids = IndicatorSides(strip.cell,strip.face,strip.center,extent);
+			const string ids = OverlaySides(strip.cell,strip.face,strip.center,extent);
 			if ( ids.empty() ) continue;
 			Cell n = Times(Grid::Normal(strip.face),-1);
 			string repeats = to_string(strip.dots);
@@ -1206,20 +1286,13 @@ bool Exporter::Signs( const Object &obj )
 	const Basis basis(obj.item->angles);
 	for ( const Overlay &sign : obj.def->overlays )
 	{
-		// Embedded surfaces get their own side IDs. Resolve in local space
-		// so rotating the item preserves the attachment of each pictogram.
-		size_t i = 0;
-		for ( ; i < obj.faceIDs.size(); ++i )
-		{
-			const EmbedFace &face = obj.def->faces[i];
-			if ( std::abs(sign.center.x-face.center.x)*2 <= face.dimensions.x &&
-			     std::abs(sign.center.y-face.center.y)*2 <= face.dimensions.y )
-				break;
-		}
-		if ( i == obj.faceIDs.size() ) return false;
-		Cell pos = obj.origin + basis.Apply(sign.center + Cell(-64,-64,-64));
-		Basis rotation(Cell(0,sign.rotation,0));
-		Sign("",sign.material,to_string(obj.faceIDs[i]),pos,basis.z,basis.Apply(rotation.x),
+		const Cell pos = obj.origin + basis.Apply(sign.center + Cell(-64,-64,-64));
+		const Basis rotation(Cell(0,sign.rotation,0));
+		const Cell size = Magnitude(basis.Apply(rotation.Apply(sign.dimensions)));
+		const Cell extent(size.x/2,size.y/2,size.z/2);
+		const string ids = OverlaySides(obj.item->pos,FaceForNormal(basis.z),pos,extent);
+		if ( ids.empty() ) return false;
+		Sign("",sign.material,ids,pos,basis.z,basis.Apply(rotation.x),
 		     basis.Apply(rotation.y),sign.dimensions.x,sign.dimensions.y);
 	}
 	return true;
@@ -1233,16 +1306,15 @@ void Exporter::ExitSigns( const Object &obj )
 	if ( !grid.Contains(above) || grid.Solid(above) ||
 		!grid.Solid(above + Times(basis.z,-1)) || basis.z.z != 0 )
 		return;
-	Cell boundary = above;
-	if ( basis.z.x < 0 || basis.z.y < 0 ) boundary = above + Times(basis.z,-1);
-	int32_t id = FaceID(boundary,basis.z.x ? 0 : 1);
 	Cell u = Times(basis.y,-1);
 	for ( int sign = 0; sign < 2; ++sign )
 	{
 		Cell origin = obj.origin + Cell(0,0,144) + Times(basis.z,-64) + Times(u,sign ? -16 : -48);
+		const string ids = OverlaySides(above,FaceForNormal(basis.z),origin,{16,16,16});
+		if ( ids.empty() ) continue;
 		Sign(sign ? "exitdoor_arrow" : "exitdoor_stickman",
 		     sign ? "signage/signage_overlay_arrow" : "signage/signage_exit",
-		     to_string(id),origin,basis.z,u,{0,0,1},32,32);
+		     ids,origin,basis.z,u,{0,0,1},32,32);
 	}
 }
 
