@@ -176,15 +176,8 @@ inline ConnectionVisibility LinkVisibility( const Item &a, const Item &b )
 	return a.visibility > b.visibility ? a.visibility : b.visibility;
 }
 
-struct LineSegment
-{
-	Cell cell;
-	int face;
-	Cell from, to; // Half-cell units, including the shared edge at a corner.
-};
-std::vector<LineSegment> RouteConnection( const Grid &grid, const Item &sender, const Item &receiver );
-
-// A sender's connections share strips and turns. Coordinates are in Hammer units.
+// A straight run can cross multiple voxel faces. The first dot belongs
+// to cell, with the center of the whole strip in Hammer units.
 struct IndicatorStrip
 {
 	Cell cell;
@@ -192,10 +185,7 @@ struct IndicatorStrip
 	Cell center, axis;
 	int dots;
 	bool corner;
-	std::size_t route;
 };
-std::vector<IndicatorStrip> LayoutIndicators( const std::vector<std::vector<LineSegment>> &routes );
-
 
 struct MapBudget
 {
@@ -238,6 +228,11 @@ struct Chamber
 	bool OverLimits( const Catalog &catalog ) const;
 };
 
+// 64 bits per face in grid order, with world tangents in ascending axis order.
+std::vector<uint64_t> AntLineObstructions( const Chamber &chamber, const Catalog &catalog,
+                                          std::vector<bool> &colliding );
+using IndicatorRoutes = std::map<std::size_t,std::vector<IndicatorStrip>>;
+
 struct ConnectionSign
 {
 	Cell cell, center, axis; // Center in Hammer units, axis in the mounting plane.
@@ -245,7 +240,7 @@ struct ConnectionSign
 	const char *texture, *material;
 };
 using ConnectionSigns = std::map<std::size_t,std::vector<ConnectionSign>>;
-ConnectionSigns LayoutConnectionSigns( const Chamber &chamber, const Catalog &catalog );
+IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog, ConnectionSigns *signs = nullptr );
 
 class History
 {

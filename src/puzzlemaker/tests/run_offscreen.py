@@ -462,9 +462,26 @@ if preview:
     lights = [entity for entity in bsp[offset:offset + length].split(b"}")
               if b'"classname" "info_overlay_accessor"' in entity and
               b'"targetname" "@button5_indicator"' in entity]
-    for suffix, count in (("floor", 9), ("corner_floor", 1)):
+    for suffix, count in (("floor", 4), ("corner_floor", 3)):
         material = f'"material" "signage/indicator_lights/indicator_lights_{suffix}"'.encode()
         check(sum(material in light for light in lights) == count, f"Wrong compiled {suffix} indicator count")
+    # Check the real geometry too. VBSP can merge adjacent brush faces,
+    # so the compiled face count need not match the VMF sides list.
+    offset, length = struct.unpack_from("<ii", bsp, 8 + 16 * 45)  # LUMP_OVERLAYS
+    strips = {}
+    for light in lights:
+        index = int(re.search(rb'"OverlayID" "(\d+)"', light)[1])
+        check(352 * (index + 1) <= length, "Indicator outside overlay lump")
+        base = offset + 352 * index  # doverlay_t
+        faces = struct.unpack_from("<H", bsp, base + 6)[0] & 0x3fff
+        uv = struct.unpack_from("<4f", bsp, base + 264)
+        origin = struct.unpack_from("<3f", bsp, base + 328)
+        check(0 < faces <= 64 and uv == (0, 1 if b"corner_floor" in light else 0.25, uv[2], 0),
+              f"Invalid compiled indicator at {origin}")
+        strips[origin] = uv[2]
+    check(strips == {(504, 488, 0): 1, (480, 488, 0): 2, (456, 488, 0): 1,
+                     (456, 632, 0): 17, (456, 768, 48): 6, (456, 768, 104): 1,
+                     (616, 768, 104): 19}, f"Unexpected indicator path {strips}")
     check(len(positions) == 2, "Missing entrance positions")
     # getpos reports the view origin, 64 units above the floor.
     x, y, z = map(float, positions[0])

@@ -196,6 +196,48 @@ struct Footprint
 	OccupiedVoxel voxel;
 };
 
+// Use the same item-local footprint for placement tests and antline routing.
+// The caller owns scratch storage for items whose extents determine their shape.
+const std::vector<OccupiedVoxel> *LocalOccupancy( const Chamber &chamber, int index,
+	const Definition &def, std::vector<OccupiedVoxel> &generated )
+{
+	const Item &item = chamber.items[index];
+	if ( item.type == "ITEM_BARRIER_HAZARD" )
+		return HazardFootprint(chamber,index,generated) ? &generated : nullptr;
+	if ( item.type == "ITEM_PISTON_PLATFORM" )
+		return PistonOccupancy(chamber,index,generated) ? &generated : nullptr;
+	if ( item.type == "ITEM_BARRIER" )
+	{
+		Barrier span;
+		if ( !span.Read(chamber,index) ) return nullptr;
+		const auto prop = item.properties.find("ITEM_PROPERTY_BARRIER_TYPE");
+		const uint32_t mask = prop != item.properties.end() && prop->second == "1" ? 64 : 32;
+		for ( int y = -span.right; y <= span.left; ++y )
+			for ( int z = 0; z <= span.height; ++z )
+			{
+				OccupiedVoxel pane = {{0,y,z},mask,1,{}};
+				for ( int u = 0; u < 4; ++u )
+					for ( int v = 0; v < 4; ++v )
+						pane.surfaces.push_back({{1,0,0},{0,u,v}});
+				generated.push_back(std::move(pane));
+			}
+		return &generated;
+	}
+	if ( item.type == "ITEM_RAIL_PLATFORM" )
+	{
+		Rail rail;
+		if ( !rail.Read(chamber,index) ) return nullptr;
+		for ( int k = -rail.behind; k <= rail.ahead; ++k )
+		{
+			Cell offset = rail.axis ? Cell(0,k,0) : Cell(k,0,0);
+			// The track clears COLLIDE_ANTLINES (ELF 0xe8b50).
+			generated.push_back({offset,~4u,~4u,{}});
+		}
+		return &generated;
+	}
+	return &def.occupied;
+}
+
 bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector<uint32_t> *issues = nullptr )
 {
 	bool valid = true;
@@ -274,47 +316,8 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector
 		}
 
 		std::vector<OccupiedVoxel> generated;
-		const std::vector<OccupiedVoxel> *volume = &def.occupied;
-		if ( item.type == "ITEM_BARRIER_HAZARD" )
-		{
-			if ( !HazardFootprint(chamber,int(i),generated) ) { mark(i,InvalidPosition); continue; }
-			volume = &generated;
-		}
-		if ( item.type == "ITEM_BARRIER" )
-		{
-			Barrier span;
-			if ( !span.Read(chamber,int(i)) ) { mark(i,InvalidPosition); continue; }
-			const auto prop = item.properties.find("ITEM_PROPERTY_BARRIER_TYPE");
-			const uint32_t mask = prop != item.properties.end() && prop->second == "1" ? 64 : 32;
-			for ( int y = -span.right; y <= span.left; ++y )
-				for ( int z = 0; z <= span.height; ++z )
-				{
-					OccupiedVoxel pane = {{0,y,z},mask,1,{}};
-					for ( int u = 0; u < 4; ++u )
-						for ( int v = 0; v < 4; ++v )
-							pane.surfaces.push_back({{1,0,0},{0,u,v}});
-					generated.push_back(std::move(pane));
-				}
-			volume = &generated;
-		}
-		if ( item.type == "ITEM_RAIL_PLATFORM" )
-		{
-			Rail rail;
-			if ( !rail.Read(chamber,int(i)) ) { mark(i,InvalidPosition); continue; }
-			for ( int k = -rail.behind; k <= rail.ahead; ++k )
-			{
-				Cell offset = rail.axis ? Cell(0,k,0) : Cell(k,0,0);
-				if ( !chamber.grid.Solid(item.pos + basis.Apply(offset) + back) ) mark(i,InvalidPosition);
-				// The track clears COLLIDE_ANTLINES (ELF 0xe8b50).
-				generated.push_back({offset,~4u,~4u,{}});
-			}
-			volume = &generated;
-		}
-		if ( item.type == "ITEM_PISTON_PLATFORM" )
-		{
-			if ( !PistonOccupancy(chamber,int(i),generated) ) { mark(i,InvalidPosition); continue; }
-			volume = &generated;
-		}
+		const auto *volume = LocalOccupancy(chamber,int(i),def,generated);
+		if ( !volume ) { mark(i,InvalidPosition); continue; }
 		const int panel = IsAngledPanel(item) ? AngledPanelModel(item) : 0;
 		if ( panel < 0 ) { mark(i,InvalidPosition); continue; }
 		for ( const OccupiedVoxel &local : *volume )
@@ -322,6 +325,8 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector
 			OccupiedVoxel v = local;
 			if ( panel >= 8 ) v.against &= ~uint32_t(2);
 			v.pos = item.pos + basis.Apply(local.pos);
+			if ( item.type == "ITEM_RAIL_PLATFORM" && !chamber.grid.Solid(v.pos + back) )
+				mark(i,InvalidPosition);
 			if ( chamber.grid.Solid(v.pos) )
 			{
 				mark(i,InvalidPosition);
@@ -501,6 +506,82 @@ void RemoveItems( Chamber &chamber, std::set<int> removed )
 	chamber.items.resize(next);
 	CountInputs(chamber,-1,disconnected);
 }
+}
+
+// ELF 0x683e0, Mach-O 0x21470. The grid indexes faces towards the
+// supporting solid, whereas collision surfaces point back into the room.
+std::vector<uint64_t> AntLineObstructions( const Chamber &chamber, const Catalog &catalog,
+                                          std::vector<bool> &colliding )
+{
+	const Cell size = chamber.grid.Size();
+	std::vector<uint64_t> masks(6 * size_t(size.x) * size.y * size.z);
+	std::map<int,std::vector<Footprint>> occupied;
+	std::set<std::pair<int,int>> collisions;
+	auto faces = [&](Cell p) { return &masks[6 * (p.x + size.x * (p.y + size.y * p.z))]; };
+	for ( size_t index = 0; index < chamber.items.size(); ++index )
+	{
+		const Item &item = chamber.items[index];
+		if ( !chamber.grid.Contains(item.pos) ) continue;
+		if ( item.type == "ITEM_GOO" )
+		{
+			std::fill_n(faces(item.pos),6,UINT64_MAX);
+			continue;
+		}
+		const auto found = catalog.find(item.type);
+		if ( found == catalog.end() || found->second.pseudoHandle || !item.Active() ) continue;
+		std::vector<OccupiedVoxel> generated;
+		const auto *volume = LocalOccupancy(chamber,int(index),found->second,generated);
+		if ( !volume ) continue;
+		const Basis basis(item.angles);
+		const bool raised = IsAngledPanel(item) && AngledPanelModel(item) >= 8;
+		for ( const OccupiedVoxel &local : *volume )
+		{
+			const Cell p = item.pos + basis.Apply(local.pos);
+			if ( !chamber.grid.Contains(p) ) continue;
+			// IsCollidingWith (Mach-O 0x31ce0) suppresses both dots and
+			// signs only for the two endpoints that actually intersect.
+			auto &previous = occupied[Index(p)];
+			OccupiedVoxel world = local;
+			world.pos = p;
+			if ( raised ) world.against &= ~uint32_t(2);
+			for ( Surface &s : world.surfaces ) s = Transform(s,basis);
+			for ( const Footprint &other : previous )
+				if ( other.owner != int(index) && Intersects(world,other.voxel) )
+					collisions.emplace(other.owner,int(index));
+			previous.push_back({int(index),std::move(world)});
+			const OccupiedVoxel &voxel = previous.back().voxel;
+			if ( !(voxel.against & 4) ) continue;
+			uint64_t *mask = faces(p);
+			if ( voxel.surfaces.empty() )
+			{
+				std::fill_n(mask,6,UINT64_MAX);
+				continue;
+			}
+			for ( const Surface &s : voxel.surfaces )
+			{
+				if ( !s.pos.Inside(Cell(),Cell(3,3,3)) ) continue;
+				for ( int face = 0; face < 6; ++face )
+				{
+					const int axis = face % 3;
+					if ( !(s.normal == Grid::Normal((face+3)%6)) || s.pos.Axis(axis) != (face < 3 ? 0 : 3) )
+						continue;
+					// Each occupied quarter covers 2x2 eighths. Bits use ascending
+					// world axes on both sides of the room, without mirroring.
+					const int u = axis == 0 ? s.pos.y : s.pos.x;
+					const int v = axis == 2 ? s.pos.y : s.pos.z;
+					mask[face] |= uint64_t(0x303) << (2*u + 16*v);
+					break;
+				}
+			}
+		}
+	}
+	colliding.assign(chamber.connections.size(),false);
+	for ( size_t i = 0; i < chamber.connections.size(); ++i )
+	{
+		const Connection &link = chamber.connections[i];
+		colliding[i] = collisions.count(std::minmax(link.sender,link.receiver)) != 0;
+	}
+	return masks;
 }
 
 // IsBoundIntersectingWithAnchorPoint (Mach-O 0x2e270). Procedurally

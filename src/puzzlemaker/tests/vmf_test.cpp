@@ -101,10 +101,20 @@ static void CheckAntLineOverlay( const ParsedOverlay &ov )
 	}
 	else
 	{
-		assert(length == 64 || length == 48 || length == 32);
+		assert(length % 16 == 0);
 		assert(ov.Get("EndU") == "0.25");
 		assert(ov.Get("StartV") == std::to_string(length/16));
 	}
+	// Each dot is centered on an eighth of a voxel. A run with an even
+	// number of dots has its origin between the two middle dots.
+	const Cell center = ParseVec(ov.Get("origin"));
+	for ( int axis = 0; axis < 3; ++axis )
+	{
+		const int first = center.Axis(axis) - v.Axis(axis)*(length/2-8);
+		if ( n.Axis(axis) ) assert(first % 128 == 0);
+		else assert(first % 16 == 8);
+	}
+	assert(!ov.Get("sides").empty());
 }
 
 static size_t Count( const string &text, const string &needle )
@@ -135,8 +145,19 @@ static void CheckBrushes( const string &text )
 			assert(id > 0 && ids.insert(id).second);
 			currentID = id;
 		}
-		if ( std::sscanf(line.c_str()," \"sides\" \"%d\"",&id) == 1 )
-			assert(sideIDs.count(id));
+		const size_t sides = line.find("\"sides\" \"");
+		if ( sides != string::npos )
+		{
+			const size_t start = sides + 9;
+			std::istringstream inputIDs(line.substr(start,line.find('"',start)-start));
+			int last = 0;
+			while ( inputIDs >> id )
+			{
+				assert(id > last && sideIDs.count(id));
+				last = id;
+			}
+			assert(inputIDs.eof() && last > 0);
+		}
 		if ( line.find("\"plane\"") == string::npos ) continue;
 		assert(currentID > 0 && sideIDs.insert(currentID).second);
 		assert(std::sscanf(line.c_str()," \"plane\" \"(%d %d %d) (%d %d %d) (%d %d %d)\"",
@@ -241,7 +262,8 @@ int main( int argc, char **argv )
 	{
 		Chamber paired = chamber;
 		paired.items[1].visibility = ConnectionVisibility::Signage;
-		auto signs = LayoutConnectionSigns(paired,catalog);
+		ConnectionSigns signs;
+		assert(LayoutIndicators(paired,catalog,&signs).empty());
 		assert(signs.size() == 1 && signs.begin()->second.size() == 2);
 		for ( const ConnectionSign &sign : signs.begin()->second )
 			assert(paired.grid.Exposed(sign.cell,sign.face));
@@ -250,58 +272,52 @@ int main( int argc, char **argv )
 		assert(Count(output,"signage/shape05") == 2 && !Count(output,"indicator_toggle.vmf"));
 		assert(output.find("doorexit1\x1binstance:counter;Add") != string::npos);
 		paired.items.back().visibility = ConnectionVisibility::Hidden;
-		assert(LayoutConnectionSigns(paired,catalog).empty());
+		assert(LayoutIndicators(paired,catalog,&signs).empty() && signs.empty());
 		assert(ExportVMF(paired,catalog,false,true,output));
 		assert(!Count(output,"signage/shape05") && !Count(output,"indicator_toggle.vmf"));
 		assert(output.find("doorexit1\x1binstance:counter;Add") != string::npos);
 	}
-	auto route = RouteConnection(chamber.grid,button,chamber.items[1]);
-	assert(!route.empty() && route.front().face == 2 && route.back().face == 4);
-	for ( size_t i = 1; i < route.size(); ++i )
-		assert(route[i-1].to == route[i].from);
 	{
+		// Isolate the exit behind a solid partition. The original user
+		// visibility stays unchanged when the route falls back to signs.
+		Chamber split = chamber;
+		for ( int y = 0; y < 6; ++y )
+			for ( int z = 0; z < 4; ++z )
+				split.grid.At({4,y,z}).solid = true;
+		string output;
+		assert(ExportVMF(split,catalog,false,true,output));
+		assert(Count(output,"signage/shape05") == 2 && !Count(output,"indicator_toggle.vmf"));
+		assert(output.find("doorexit1\x1binstance:counter;Add") != string::npos);
+		assert(LinkVisibility(split.items.back(),split.items[1]) == ConnectionVisibility::Antline);
+	}
+	{
+		const auto routes = LayoutIndicators(chamber,catalog);
+		assert(routes.size() == 1 && routes.count(0));
+		const auto &route = routes.at(0);
+		assert(!route.empty() && route.front().face == 2 && route.back().face == 4);
 		auto parsed = ParseOverlays(text);
 		int64_t pe, pb, ps, po;
 		assert(CountVMF(chamber,catalog,false,pe,pb,ps,po));
-		assert(int64_t(parsed.size()) == po);
+		assert(int64_t(parsed.size()) == po && po == 2 + int64_t(route.size()));
 		MapBudget b = chamber.MeasureBudget(catalog);
 		assert(b.fractions[3] == po/512.0f);
-		int straight64 = 0, straight48 = 0, corners = 0;
-		bool foundCorner = false, foundIn = false, foundOut = false;
+		// The exit signs are independent of the wire. Match each editor
+		// strip to exactly one overlay, including the floor-to-wall fold.
+		std::vector<bool> matched(route.size());
 		for ( const auto &ov : parsed )
 		{
 			if ( ov.Get("targetname") != "@button3_indicator" ) continue;
 			CheckAntLineOverlay(ov);
-			if ( ov.Get("material") == "signage/indicator_lights/indicator_lights_corner_floor" )
-			{
-				++corners;
-				if ( ov.Get("origin") == "832 448 0" )
-				{
-					assert(ov.Get("BasisNormal") == "0 0 1");
-					assert(ov.Get("BasisU") == "0 -1 0");
-					assert(ov.Get("BasisV") == "1 0 0");
-					foundCorner = true;
-				}
-			}
-			else
-			{
-				if ( ov.Get("StartV") == "4" ) ++straight64;
-				else if ( ov.Get("StartV") == "3" ) ++straight48;
-				if ( ov.Get("origin") == "792 448 0" )
-				{
-					assert(ov.Get("StartV") == "3" && ov.Get("BasisV") == "1 0 0" && ov.Get("BasisU") == "0 -1 0");
-					foundIn = true;
-				}
-				if ( ov.Get("origin") == "832 488 0" )
-				{
-					assert(ov.Get("StartV") == "3" && ov.Get("BasisV") == "0 1 0" && ov.Get("BasisU") == "1 0 0");
-					foundOut = true;
-				}
-			}
+			const bool corner = ov.Get("material") == "signage/indicator_lights/indicator_lights_corner_floor";
+			auto it = std::find_if(route.begin(),route.end(),[&](const IndicatorStrip &strip) {
+				return strip.center == ParseVec(ov.Get("origin")) && strip.axis == ParseVec(ov.Get("BasisV")) &&
+				       strip.corner == corner && std::to_string(strip.dots) == ov.Get("StartV") &&
+				       Grid::Normal((strip.face+3)%6) == ParseVec(ov.Get("BasisNormal"));
+			});
+			assert(it != route.end() && !matched[it-route.begin()]);
+			matched[it-route.begin()] = true;
 		}
-		assert(corners == 1 && straight48 == 2 && straight64 == 11);
-		assert(foundCorner && foundIn && foundOut);
-		assert(po == 2 + 14);
+		assert(std::find(matched.begin(),matched.end(),false) == matched.end());
 	}
 	CheckBrushes(text);
 	dev = text;
@@ -466,10 +482,7 @@ int main( int argc, char **argv )
 		assert(out.good());
 	}
 
-	// Antline corner coverage: straight-with-3D-fold (no coplanar corner),
-	// 3D outside fold around a pillar (no coplanar corner), wall and ceiling
-	// coplanar 90-degree corners, multiple links per sender (shared prefix,
-	// T-junction, shared corner, no duplicates, one toggle), and cutout skip.
+	// Check compressed antline strips, folds, rotated ports and shared toggles.
 	{
 		auto checkAntlineChamber = [&](const Chamber &c, const string &senderName,
 		                               int &straightCount, int &cornerCount) -> std::vector<ParsedOverlay> {
@@ -483,13 +496,13 @@ int main( int argc, char **argv )
 			MapBudget mb = c.MeasureBudget(catalog);
 			assert(mb.fractions[3] == co/512.0f);
 			straightCount = cornerCount = 0;
-			std::set<std::tuple<string,string,string>> unique;
+			std::set<std::tuple<string,string,string,string>> unique;
 			std::vector<ParsedOverlay> mine;
 			for ( const auto &ov : all )
 			{
 				if ( ov.Get("targetname") != senderName ) continue;
 				CheckAntLineOverlay(ov);
-				assert(unique.insert(std::make_tuple(ov.Get("targetname"),ov.Get("material"),ov.Get("origin"))).second);
+				assert(unique.insert(std::make_tuple(ov.Get("material"),ov.Get("origin"),ov.Get("BasisV"),ov.Get("StartV"))).second);
 				if ( ov.Get("material") == "signage/indicator_lights/indicator_lights_corner_floor" )
 					++cornerCount;
 				else
@@ -499,47 +512,76 @@ int main( int argc, char **argv )
 			return mine;
 		};
 
-		// 1. Straight floor-to-wall 3D inside fold: no coplanar corner.
+		// The pedestal's west port and the funnel's east port align at
+		// y = 456. BasisV points west but all four brush IDs increase.
 		Chamber c;
 		c.Initialize();
 		Item b;
 		b.type = "ITEM_BUTTON_PEDESTAL";
 		b.pos = {6,3,0};
 		c.items.push_back(b);
-		c.connections.push_back({3,1,"CONNECTION_STANDARD"});
-		int sc = 0, cc = 0;
-		auto ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
-		assert(cc == 0 && sc == 5);
-		for ( const auto &ov : ovs ) assert(ov.Get("StartV") == "4");
-
-		// 2. 3D outside fold over a solid step across the chamber: no coplanar corner.
-		c.Initialize();
-		for ( int y = 0; y < 6; ++y ) c.grid.At({4,y,0}).solid = true;
-		b.pos = {3,2,0};
-		c.items.push_back(b);
 		Item r;
-		r.type = "ITEM_LIGHT_BRIDGE";
-		r.pos = {5,2,0};
+		r.type = "ITEM_TBEAM";
+		r.pos = {1,3,0};
 		c.items.push_back(r);
 		c.connections.push_back({3,4,"CONNECTION_STANDARD"});
-		auto stepRoute = RouteConnection(c.grid,c.items[3],c.items[4]);
-		assert(!stepRoute.empty());
-		bool sawOutsideFace = false;
-		for ( const auto &seg : stepRoute )
-			if ( seg.face == 3 || seg.face == 0 ) sawOutsideFace = true;
-		assert(sawOutsideFace);
-		ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
-		assert(cc == 0 && sc == int(stepRoute.size()));
-		for ( const auto &ov : ovs ) assert(ov.Get("StartV") == "4");
+		int sc = 0, cc = 0;
+		auto ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
+		assert(cc == 1 && sc == 1);
+		for ( const auto &ov : ovs )
+		{
+			if ( ov.Get("StartV") == "1" )
+			{
+				assert(ov.Get("origin") == "760 456 0");
+				assert(ov.Get("sides") == "11184");
+			}
+			else
+			{
+				assert(ov.Get("origin") == "504 456 0");
+				assert(ov.Get("StartV") == "31" && ov.Get("BasisV") == "-1 0 0");
+				assert(ov.Get("sides") == "4623 6810 8997 11184");
+			}
+		}
 
-		// 3. Coplanar 90-degree corners on all non-floor orientations (walls 0,1,3,4 and ceiling 5).
-		struct FaceCase { Cell a, b, angles, cornerOrigin, normal, u, v; const char *link; };
+		// The same wire climbs both sides of a step. Each change of
+		// surface splits the run without adding a planar corner.
+		Chamber step = c;
+		for ( int y = 0; y < 6; ++y ) step.grid.At({4,y,0}).solid = true;
+		ovs = checkAntlineChamber(step,"@button3_indicator",sc,cc);
+		assert(cc == 1 && sc == 5);
+		int walls = 0;
+		for ( const auto &ov : ovs )
+		{
+			Cell normal = ParseVec(ov.Get("BasisNormal"));
+			if ( !normal.x ) continue;
+			assert(ov.Get("StartV") == "8");
+			walls |= normal.x > 0 ? 1 : 2;
+		}
+		assert(walls == 3);
+
+		// A panel in the path blocks the whole floor tile (4,3,0).
+		Item panel;
+		panel.type = "ITEM_PANEL_ANGLED";
+		panel.pos = {4,3,0};
+		c.items.push_back(panel);
+		ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
+		assert(cc > 1 && sc > 1);
+		for ( const auto &ov : ovs )
+		{
+			std::istringstream sides(ov.Get("sides"));
+			int id;
+			while ( sides >> id ) assert(id != 8997);
+		}
+
+		// A turn and the sender dot use the canonical in-plane axes on
+		// each wall and on the ceiling, including a polarity connection.
+		struct FaceCase { Cell a, b, angles, normal, u, v; const char *link; };
 		const FaceCase faceCases[] = {
-			{ {0,1,0}, {0,3,2}, {-90,180,0}, {0,448,64},    {1,0,0},  {0,0,-1}, {0,1,0},  "CONNECTION_STANDARD" },
-			{ {2,0,0}, {4,0,2}, {-90,-90,0}, {576,0,64},    {0,1,0},  {0,0,-1}, {-1,0,0}, "CONNECTION_STANDARD" },
-			{ {7,1,0}, {7,3,2}, {-90,0,0},   {1024,448,64}, {-1,0,0}, {0,0,-1}, {0,-1,0}, "CONNECTION_STANDARD" },
-			{ {1,5,0}, {3,5,2}, {-90,90,0},  {448,768,64},  {0,-1,0}, {0,0,-1}, {1,0,0},  "CONNECTION_STANDARD" },
-			{ {1,1,3}, {3,3,3}, {0,180,180}, {448,192,512}, {0,0,-1}, {0,1,0},  {1,0,0},  "CONNECTION_TBEAM_POLARITY" },
+			{ {0,1,0}, {0,3,2}, {-90,180,0}, {1,0,0},  {0,0,-1}, {0,1,0},  "CONNECTION_STANDARD" },
+			{ {2,0,0}, {4,0,2}, {-90,-90,0}, {0,1,0},  {0,0,-1}, {-1,0,0}, "CONNECTION_STANDARD" },
+			{ {7,1,0}, {7,3,2}, {-90,0,0},   {-1,0,0}, {0,0,-1}, {0,-1,0}, "CONNECTION_STANDARD" },
+			{ {1,5,0}, {3,5,2}, {-90,90,0},  {0,-1,0}, {0,0,-1}, {1,0,0},  "CONNECTION_STANDARD" },
+			{ {1,1,3}, {3,3,3}, {0,180,180}, {0,0,-1}, {0,1,0},  {1,0,0},  "CONNECTION_TBEAM_POLARITY" },
 		};
 		for ( const FaceCase &fc : faceCases )
 		{
@@ -555,80 +597,50 @@ int main( int argc, char **argv )
 			c.items.push_back(t);
 			c.connections.push_back({3,4,fc.link});
 			ovs = checkAntlineChamber(c,"@lasercatch3_indicator",sc,cc);
-			assert(cc == 1);
-			bool cornerOk = false;
+			// An embedded catcher removes the backing side for its
+			// first dot except where the hull restores the wall.
+			assert(cc == (fc.normal.y == 1 ? 2 : 1) && sc == 2);
 			for ( const auto &ov : ovs )
 			{
 				if ( ov.Get("material") == "signage/indicator_lights/indicator_lights_corner_floor" )
 				{
-					assert(ParseVec(ov.Get("origin")) == fc.cornerOrigin);
 					assert(ParseVec(ov.Get("BasisNormal")) == fc.normal);
 					assert(ParseVec(ov.Get("BasisU")) == fc.u);
 					assert(ParseVec(ov.Get("BasisV")) == fc.v);
-					cornerOk = true;
 				}
 			}
-			assert(cornerOk);
 		}
 
-		// 4. Multiple links per sender: shared prefix, T-junction at (4,3,0),
-		// second corner at (6,3,0), duplicate-free segments/corners, single toggle.
+		// Standard and polarity links can use different point pairs.
+		// All links from the same sender still share a single toggle.
 		c.Initialize();
 		b.pos = {2,3,0};
-		c.items.push_back(b); // 3
+		c.items.push_back(b);
 		Item r1, r2;
 		r1.type = "ITEM_LIGHT_BRIDGE";
 		r1.pos = {7,3,0};
-		c.items.push_back(r1); // 4
+		c.items.push_back(r1);
 		r2.type = "ITEM_TBEAM";
 		r2.pos = {4,5,0};
-		c.items.push_back(r2); // 5
-		c.connections.push_back({3,4,"CONNECTION_STANDARD"});      // straight to (7,3,0)
-		c.connections.push_back({3,5,"CONNECTION_STANDARD"});      // turns +Y at (4,3,0)
-		c.connections.push_back({3,5,"CONNECTION_TBEAM_POLARITY"}); // identical route to (4,5,0): must not duplicate
-		c.connections.push_back({3,1,"CONNECTION_STANDARD"});      // turns +Y at (6,3,0) -> exit
+		c.items.push_back(r2);
+		c.connections.push_back({3,4,"CONNECTION_STANDARD"});
+		c.connections.push_back({3,5,"CONNECTION_STANDARD"});
+		c.connections.push_back({3,5,"CONNECTION_TBEAM_POLARITY"});
+		c.connections.push_back({3,1,"CONNECTION_STANDARD"});
 		string multiOut;
 		assert(ExportVMF(c,catalog,false,false,multiOut));
 		assert(Count(multiOut,"indicator_toggle.vmf") == 1);
 		assert(Count(multiOut,"button3_toggle") == 3); // Activate + Deactivate wire + toggle targetname
 		ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
-		assert(cc == 2);
-		int tArms = 0;
-		for ( const auto &ov : ovs )
+		const auto routes = LayoutIndicators(c,catalog);
+		assert(routes.size() == c.connections.size());
+		size_t strips = 0;
+		for ( const auto &entry : routes )
 		{
-			if ( ov.Get("material") == "signage/indicator_lights/indicator_lights_floor" )
-			{
-				string o = ov.Get("origin");
-				// T-junction at (4,3,0) = (576,448,0): incoming (536,448,0), straight (616,448,0), turn (576,488,0)
-				if ( o == "536 448 0" || o == "616 448 0" || o == "576 488 0" )
-				{
-					assert(ov.Get("StartV") == "3");
-					++tArms;
-				}
-			}
+			assert(!entry.second.empty());
+			strips += entry.second.size();
 		}
-		assert(tArms == 3);
-
-		// 5. Cutout directly at a coplanar 90-degree corner cell (4,3,0): skip both corner and segments on cutout.
-		c.Initialize();
-		b.pos = {2,3,0};
-		c.items.push_back(b); // 3
-		Item rCut;
-		rCut.type = "ITEM_LIGHT_BRIDGE";
-		rCut.pos = {4,5,0};
-		c.items.push_back(rCut); // 4
-		Item panel;
-		panel.type = "ITEM_PANEL_ANGLED";
-		panel.pos = {4,3,0};
-		c.items.push_back(panel); // 5 (embedded cutout at (4,3,-1))
-		c.connections.push_back({3,4,"CONNECTION_STANDARD"});
-		ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
-		assert(cc == 0);
-		for ( const auto &ov : ovs )
-		{
-			Cell p = ParseVec(ov.Get("origin"));
-			assert(!(p.x >= 512 && p.x < 640 && p.y >= 384 && p.y < 512 && p.z == 0));
-		}
+		assert(ovs.size() == strips);
 	}
 	std::puts("VMF geometry, IDs, preview/export, coop, I/O, fields, droppers, catapults and antline corners passed");
 }

@@ -77,30 +77,139 @@ int main( int argc, char **argv )
 	}
 	CHECK( !stock.grid.Portal(Cell(7,5,1),3) && stock.grid.Portal(Cell(7,4,1),3) );
 
-	// Both routes take five face hops. Heading west first would force
-	// a second turn around the solid tile, so start north instead.
+	// Isolate the 8x8 port lattice from item footprints. The two ports
+	// are one dot outside their respective tiles on the same row.
 	{
-		Grid grid = stock.grid;
-		grid.At({2,2,0}).solid = true;
-		const Item sender = Make("ITEM_BUTTON_PEDESTAL",{4,1,0});
-		const Item receiver = Make("ITEM_LIGHT_BRIDGE",{2,4,0});
-		const auto route = RouteConnection(grid,sender,receiver);
-		CHECK( route.size() == 10 );
-		CHECK( route.front().to == Cell(9,4,0) && route[5].to == Cell(9,9,0) );
-		CHECK( route[6].to == Cell(8,9,0) && route.back().to == Cell(5,9,0) );
-		const auto strips = LayoutIndicators({route});
-		int corners = 0;
-		for ( const auto &strip : strips )
+		Chamber room;
+		room.grid = stock.grid;
+		room.items = { Make("FROM",{5,2,0}), Make("TO",{1,2,0}) };
+		room.connections = { {0,1,"CONNECTION_BOX_DROPPER"}, {0,1,"CONNECTION_STANDARD"} };
+		Catalog ports;
+		ports["FROM"].points = { {{1,0,0},{-1,4,0},{},0,0} };
+		ports["TO"].points = { {{-1,0,0},{8,4,0},{},1,0} };
+		auto routes = LayoutIndicators(room,ports);
+		CHECK( routes.size() == 1 && routes.count(1) && routes.at(1).size() == 2 );
+		CHECK( routes.at(1)[0].corner != routes.at(1)[1].corner );
+		for ( const auto &strip : routes.at(1) )
+		{
+			CHECK( strip.face == 2 && strip.cell == Cell(4,2,0) );
+			if ( strip.corner )
+				CHECK( strip.center == Cell(632,328,0) && strip.dots == 1 );
+			else
+				CHECK( strip.center == Cell(440,328,0) && strip.dots == 23 && strip.axis == Cell(-1,0,0) );
+		}
+
+		// A perpendicular wire can cross the occupied row at (456,328)
+		// without a detour. Its start dot and straight span stay distinct.
+		Chamber crossing = room;
+		crossing.items.push_back(Make("NORTH",{3,5,0}));
+		crossing.items.push_back(Make("SOUTH",{3,0,0}));
+		crossing.connections.push_back({2,3,"CONNECTION_TBEAM_POLARITY"});
+		ports["NORTH"].points = { {{0,1,0},{4,-1,0},{},0,0} };
+		ports["SOUTH"].points = { {{0,-1,0},{4,8,0},{},0,0} };
+		routes = LayoutIndicators(crossing,ports);
+		CHECK( routes.size() == 2 && routes.count(2) && routes.at(2).size() == 2 );
+		CHECK( routes.at(2)[0].corner != routes.at(2)[1].corner );
+		for ( const auto &strip : routes.at(2) )
+			if ( !strip.corner )
+				CHECK( strip.center == Cell(456,376,0) && strip.axis == Cell(0,-1,0) && strip.dots == 31 );
+
+		// With the middle tile flooded, the path must leave this row.
+		// Check every dot, including those inside a multi-tile strip.
+		Chamber blocked = room;
+		blocked.items.push_back(Make("ITEM_GOO",{3,2,0}));
+		routes = LayoutIndicators(blocked,ports);
+		CHECK( routes.count(1) && routes.at(1).size() > 2 );
+		for ( const auto &strip : routes.at(1) )
+			for ( int i = 0; i < strip.dots; ++i )
+			{
+				const int t = 8*(2*i+1-strip.dots);
+				const Cell p = strip.center + Cell(t*strip.axis.x,t*strip.axis.y,t*strip.axis.z);
+				CHECK( !p.Inside({384,256,0},{511,383,127}) );
+			}
+
+		// A higher-priority receiver port wins even if it forces a bend.
+		ports["TO"].points.push_back({{-1,0,0},{8,2,0},{},0,1});
+		routes = LayoutIndicators(room,ports);
+		CHECK( routes.count(1) && routes.at(1).size() > 2 );
+		bool reachesPort = false;
+		for ( const auto &strip : routes.at(1) )
+			if ( strip.axis == Cell(-1,0,0) && strip.center + Cell(-8*(strip.dots-1),0,0) == Cell(264,296,0) )
+				reachesPort = true;
+		CHECK( reachesPort );
+
+		// Taking the first sender port promotes group 0's lower row.
+		// It then beats the more distant group 1 port on cost.
+		Chamber paired = room;
+		paired.items.push_back(Make("SECOND",{1,2,0}));
+		paired.connections.push_back({0,2,"CONNECTION_STANDARD"});
+		Catalog grouped = ports;
+		grouped["TO"].points.resize(1);
+		grouped["SECOND"].points = { {{-1,0,0},{8,2,0},{},0,0} };
+		grouped["FROM"].points.push_back({{1,0,0},{-1,0,0},{},0,1});
+		grouped["FROM"].points.push_back({{1,0,0},{-1,2,0},{},1,0});
+		routes = LayoutIndicators(paired,grouped);
+		CHECK( routes.size() == 2 && routes.at(1).front().center == Cell(632,328,0) );
+		CHECK( routes.at(2).size() == 2 && routes.at(2).front().center == Cell(632,296,0) );
+		grouped["FROM"].points.back().group = 2;
+		routes = LayoutIndicators(paired,grouped);
+		CHECK( routes.at(2).front().center == Cell(632,264,0) );
+
+		// No connected surface between the two islands. An automatic
+		// sign pair must survive without an indicator toggle or a wire.
+		Chamber islands = room;
+		for ( int y = 0; y < 6; ++y )
+			for ( int z = 0; z < 4; ++z )
+				islands.grid.At({3,y,z}).solid = true;
+		ConnectionSigns signs;
+		CHECK( LayoutIndicators(islands,ports,&signs).empty() );
+		CHECK( signs.size() == 1 && signs.at(1).size() == 2 );
+		CHECK( signs.at(1)[0].center == Cell(648,264,0) && signs.at(1)[1].center == Cell(136,264,0) );
+		CHECK( !LayoutIndicators(room,ports,&signs).empty() && signs.empty() );
+
+		// Rotating the receiver onto the west wall folds the same row
+		// through the seam. A fold splits a strip without a corner dot.
+		room.items[1] = Make("TO",{0,2,2},{-90,180,0});
+		ports["TO"].points = { {{1,0,0},{-1,3,0},{},0,0} };
+		routes = LayoutIndicators(room,ports);
+		CHECK( routes.count(1) && routes.at(1).size() == 3 );
+		int floorDots = 0, wallDots = 0, corners = 0;
+		for ( const auto &strip : routes.at(1) )
+		{
 			if ( strip.corner ) ++corners;
-		CHECK( corners == 1 );
+			else if ( strip.face == 2 && strip.axis == Cell(-1,0,0) ) floorDots += strip.dots;
+			else if ( strip.face == 0 && strip.axis == Cell(0,0,1) ) wallDots += strip.dots;
+		}
+		CHECK( corners == 1 && floorDots == 39 && wallDots == 16 );
+		room.items[1].visibility = ConnectionVisibility::Signage;
+		CHECK( LayoutIndicators(room,ports).empty() );
+		room.items[1].visibility = ConnectionVisibility::Antline;
+		room.items[0].visibility = ConnectionVisibility::Hidden;
+		CHECK( LayoutIndicators(room,ports).empty() );
+		room.items[0].visibility = ConnectionVisibility::Antline;
+		room.items[1].properties["Enabled"] = "0";
+		CHECK( LayoutIndicators(room,ports).empty() );
+		room.items[1].properties.erase("Enabled");
+		ports["TO"].points.clear();
+		CHECK( LayoutIndicators(room,ports).empty() );
 	}
-	// In the playable preview the equal-cost wall alternative crosses
-	// the exit cutout. Keep the existing floor bend for this connection.
+
+	// Stock preview. A pedestal connects to the exit through real
+	// editoritems ports on the floor and the positive-Y wall.
 	{
-		const Item sender = Make("ITEM_BUTTON_PEDESTAL",{4,3,0});
-		const auto route = RouteConnection(stock.grid,sender,stock.items[1]);
-		CHECK( route.size() == 10 && route[3].to == Cell(13,7,0) );
-		CHECK( route[4].to == Cell(13,8,0) && route.back().face == 4 );
+		Chamber preview = stock;
+		CHECK( preview.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{4,3,0})) );
+		CHECK( preview.Connect(catalog,3,1,"CONNECTION_STANDARD") );
+		const auto routes = LayoutIndicators(preview,catalog);
+		CHECK( routes.count(0) );
+		bool floor = false, wall = false;
+		for ( const auto &strip : routes.at(0) )
+		{
+			CHECK( preview.grid.Exposed(strip.cell,strip.face) );
+			if ( strip.face == 2 && strip.center.z == 0 ) floor = true;
+			if ( strip.face == 4 && strip.center.y == 768 ) wall = true;
+		}
+		CHECK( floor && wall );
 	}
 
 	for ( Cell angles : { Cell(), Cell(0,180,180), Cell(-90,0,0), Cell(-90,90,0), Cell(-90,-90,0), Cell(-90,180,0) } )

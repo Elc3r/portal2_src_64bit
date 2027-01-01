@@ -36,6 +36,28 @@ int main( int argc, char **argv )
 	assert(rail.Read(room,3) && rail.Length() == 0);
 	std::vector<RailGrip> grips;
 	assert(RailGrips(room,3,grips) && grips.size() == 4);
+	// No static ports in editoritems. The positive-X end carries four
+	// rows and must move its attachment when the track grows.
+	{
+		Chamber preview = room;
+		Item source;
+		source.type = "ITEM_BUTTON_PEDESTAL";
+		source.pos = {7,2,0};
+		preview.items.push_back(source);
+		preview.connections.push_back({int(preview.items.size()-1),3,"CONNECTION_STANDARD"});
+		Catalog ports = catalog;
+		ports[source.type].points = { {{1,0,0},{-1,5,0},{},0,0} };
+		for ( int extension = 0; extension <= 2; ++extension )
+		{
+			if ( extension ) assert(DragRailGrip(preview,ports,3,0,1));
+			auto paths = LayoutIndicators(preview,ports);
+			const auto &path = paths.at(preview.connections.size()-1);
+			assert(path.size() == 2 && path.front().center == Cell(888,344,0));
+			const auto &run = path.back();
+			assert(run.axis == Cell(-1,0,0) && run.dots == 23-8*extension);
+			assert(run.center.x-8*(run.dots-1) == 520+128*extension);
+		}
+	}
 	const Cell directions[] = {{1,0,0},{0,1,0},{-1,0,0},{0,-1,0}};
 	for ( int i = 0; i < 4; ++i )
 	{

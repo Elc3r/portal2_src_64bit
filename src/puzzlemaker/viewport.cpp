@@ -273,7 +273,7 @@ struct Viewport::Scene
 	std::vector<Hit> hits;
 	bool routesCached = false;
 	ConnectionSigns signs;
-	std::map<size_t,std::vector<IndicatorStrip>> routes;
+	IndicatorRoutes routes;
 	Triangles fullDots, turnDots, outlines;
 
 	IMaterial *Material( const std::string &name, bool translucent = false )
@@ -865,33 +865,8 @@ struct Viewport::Scene
 
 	void CacheIndicators( const Chamber &chamber, const Catalog &catalog )
 	{
-		signs = LayoutConnectionSigns(chamber,catalog);
 		routesCached = true;
-		std::map<int,std::vector<size_t>> senders;
-		for ( size_t i = 0; i < chamber.connections.size(); ++i )
-		{
-			const Connection &link = chamber.connections[i];
-			if ( link.type != "CONNECTION_STANDARD" && link.type != "CONNECTION_TBEAM_POLARITY" ) continue;
-			if ( size_t(link.sender) >= chamber.items.size() || size_t(link.receiver) >= chamber.items.size() )
-				continue;
-			if ( !chamber.items[link.sender].Active() || !chamber.items[link.receiver].Active() ) continue;
-			if ( LinkVisibility(chamber.items[link.sender],chamber.items[link.receiver]) == ConnectionVisibility::Antline )
-				senders[link.sender].push_back(i);
-		}
-		for ( const auto &sender : senders )
-		{
-			std::vector<std::vector<LineSegment>> paths;
-			for ( size_t i : sender.second )
-			{
-				const Connection &link = chamber.connections[i];
-				paths.push_back(RouteConnection(chamber.grid,chamber.items[link.sender],chamber.items[link.receiver]));
-				// A fully shared path already draws through another link. Only
-				// genuinely unroutable links need the straight-line fallback.
-				if ( !paths.back().empty() ) routes.emplace(i,std::vector<IndicatorStrip>());
-			}
-			for ( const IndicatorStrip &strip : LayoutIndicators(paths) )
-				routes[sender.second[strip.route]].push_back(strip);
-		}
+		routes = LayoutIndicators(chamber,catalog,&signs);
 	}
 
 	// DrawAntLine (Mach-O 0x3ac50) draws the path texture first, then
@@ -905,8 +880,8 @@ struct Viewport::Scene
 		for ( int i = 0; i < strip.dots; ++i )
 		{
 			Vector pos = center + v*float(2*i+1-strip.dots);
-			Quad(strip.corner ? turnDots : fullDots,pos,u,v,normal,color);
-			Quad(outlines,pos,u,v,normal,color);
+			Quad(strip.corner ? turnDots : fullDots,pos,-u,-v,normal,color);
+			Quad(outlines,pos,-u,-v,normal,color);
 		}
 	}
 
@@ -941,7 +916,7 @@ struct Viewport::Scene
 				if ( !routesCached ) CacheIndicators(chamber,catalog);
 				const auto mode = LinkVisibility(chamber.items[link.sender],chamber.items[link.receiver]);
 				if ( mode == ConnectionVisibility::Hidden ) continue;
-				if ( mode == ConnectionVisibility::Signage )
+				if ( mode == ConnectionVisibility::Signage || signs.count(i) )
 				{
 					auto pair = signs.find(i);
 					if ( pair == signs.end() ) continue;
@@ -960,10 +935,8 @@ struct Viewport::Scene
 				color = int(i) == highlightedConnection ? Color(255,148,0,225) : Color(77,238,255,225);
 				auto found = routes.find(i);
 				if ( found != routes.end() )
-				{
 					for ( const IndicatorStrip &strip : found->second ) BuildIndicator(strip,color);
-					continue;
-				}
+				continue;
 			}
 			Vector from = Origin(chamber.items[link.sender]);
 			Vector to = Origin(chamber.items[link.receiver]);

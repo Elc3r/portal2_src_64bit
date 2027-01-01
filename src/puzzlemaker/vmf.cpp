@@ -201,7 +201,10 @@ private:
 	std::vector<Object> objects;
 	std::set<Point> cutouts;
 	std::set<int32_t> hullFaces;
-	std::map<int,std::vector<std::vector<LineSegment>>> indicators;
+	ConnectionSigns signs;
+	std::map<int,std::vector<IndicatorStrip>> indicators;
+	int32_t OverlayFace( Cell air, int face ) const;
+	string IndicatorSides( const IndicatorStrip &strip ) const;
 	bool Indicators();
 
 	void Begin( const char *name )
@@ -255,7 +258,7 @@ private:
 	void Replacements( const Object &obj );
 	bool Elevators( const Definition &def );
 	void ExitSigns( const Object &obj );
-	void Sign( const string &name, const string &material, int32_t id, Cell pos,
+	void Sign( const string &name, const string &material, const string &sideIDs, Cell pos,
 	           Cell normal, Cell u, Cell v, int width, int height,
 	           const char *endU = "1", const char *startV = "1" );
 	bool Signs( const Object &obj );
@@ -355,8 +358,10 @@ bool Exporter::Prepare()
 		}
 	}
 
-	for ( const Connection &link : chamber.connections )
+	const IndicatorRoutes paths = LayoutIndicators(chamber,catalog,&signs);
+	for ( size_t i = 0; i < chamber.connections.size(); ++i )
 	{
+		const Connection &link = chamber.connections[i];
 		if ( size_t(link.sender) >= objects.size() || size_t(link.receiver) >= objects.size() ||
 			link.sender == link.receiver )
 			return false;
@@ -396,11 +401,10 @@ bool Exporter::Prepare()
 		// overlays from one sender @<target><index>_indicator.
 		if ( link.type == "CONNECTION_STANDARD" || polarity )
 		{
-			if ( LinkVisibility(*from.item,*to.item) != ConnectionVisibility::Antline ) continue;
-			auto route = RouteConnection(grid,*from.item,*to.item);
-			if ( route.empty() ) continue;
-			auto &routes = indicators[link.sender];
-			if ( routes.empty() )
+			auto path = paths.find(i);
+			if ( path == paths.end() || path->second.empty() ) continue;
+			auto &strips = indicators[link.sender];
+			if ( strips.empty() )
 			{
 				auto toggle = catalog.find("ITEM_INDICATOR_TOGGLE");
 				if ( toggle == catalog.end() ) return false;
@@ -408,7 +412,7 @@ bool Exporter::Prepare()
 				if ( inputs == toggle->second.inputs.end() ) return false;
 				Wire(from,from.name+"_toggle",src->second,inputs->second);
 			}
-			routes.push_back(std::move(route));
+			strips.insert(strips.end(),path->second.rbegin(),path->second.rend());
 		}
 	}
 	return true;
@@ -619,21 +623,46 @@ bool Exporter::World()
 	return brushCount != 0 && !failed;
 }
 
+int32_t Exporter::OverlayFace( Cell air, int face ) const
+{
+	Cell wall = air + Grid::Normal(face);
+	const int32_t id = FaceID(face < 3 ? air : wall,face%3);
+	// A door cuts away the original brush, but its embedding hull
+	// restores the neighboring wall panels with their lattice IDs.
+	if ( cutouts.count({{wall.x,wall.y,wall.z}}) && !hullFaces.count(id) ) return 0;
+	return id;
+}
+
+string Exporter::IndicatorSides( const IndicatorStrip &strip ) const
+{
+	// UTIL_GetSolidVoxelsBehindSurfaceBounds (ELF 0x118790) enumerates
+	// voxels in ascending order even if BasisV points the other way.
+	const int axis = strip.axis.x ? 0 : strip.axis.y ? 1 : 2;
+	const int center = strip.center.Axis(axis), radius = 8*(strip.dots-1);
+	const Cell step = Magnitude(strip.axis);
+	string ids;
+	for ( int i = (center-radius)/Scale; i <= (center+radius)/Scale; ++i )
+	{
+		Cell air = strip.cell + Times(step,i-strip.cell.Axis(axis));
+		const int32_t id = OverlayFace(air,strip.face);
+		if ( !id ) continue;
+		if ( !ids.empty() ) ids += ' ';
+		ids += to_string(id);
+	}
+	return ids;
+}
+
 bool Exporter::Indicators()
 {
 	// ExportIndicatorSignageOverlay (Mach-O 0x3c580) exports 32-unit
 	// square overlays. Visibility never changes the logical Source I/O.
-	for ( const auto &pair : LayoutConnectionSigns(chamber,catalog) )
+	for ( const auto &pair : signs )
 		for ( const ConnectionSign &sign : pair.second )
 		{
-			Cell step = Grid::Normal(sign.face), wall = sign.cell+step;
-			Cell boundary = sign.face < 3 ? sign.cell : wall;
-			const int32_t id = FaceID(boundary,sign.face%3);
-			// A door cuts away the original brush, but its embedding hull
-			// restores the neighboring wall panels with their lattice IDs.
-			if ( cutouts.count({{wall.x,wall.y,wall.z}}) && !hullFaces.count(id) ) continue;
-			Cell n = Times(step,-1);
-			Sign("",sign.material,id,sign.center,n,
+			const int32_t id = OverlayFace(sign.cell,sign.face);
+			if ( !id ) continue;
+			Cell n = Times(Grid::Normal(sign.face),-1);
+			Sign("",sign.material,to_string(id),sign.center,n,
 			     sign.axis,Cross(n,sign.axis),32,32);
 		}
 	auto toggle = catalog.find("ITEM_INDICATOR_TOGGLE");
@@ -649,16 +678,15 @@ bool Exporter::Indicators()
 
 		// ExportIndicatorDotOverlay (ELF 0x878a0, Mach-O 0x3c0b0) and
 		// VMFOverlay (ELF 0xefc10, Mach-O 0xe0460) put V along the strip.
-		for ( const IndicatorStrip &strip : LayoutIndicators(entry.second) )
+		for ( const IndicatorStrip &strip : entry.second )
 		{
-			Cell step = Grid::Normal(strip.face), wall = strip.cell+step;
-			if ( cutouts.count({{wall.x,wall.y,wall.z}}) ) continue;
-			Cell boundary = strip.face < 3 ? strip.cell : wall;
-			Cell n = Times(step,-1);
+			const string ids = IndicatorSides(strip);
+			if ( ids.empty() ) continue;
+			Cell n = Times(Grid::Normal(strip.face),-1);
 			string repeats = to_string(strip.dots);
 			Sign(name,strip.corner ? "signage/indicator_lights/indicator_lights_corner_floor" :
 			                         "signage/indicator_lights/indicator_lights_floor",
-			     FaceID(boundary,strip.face%3),strip.center,n,Cross(strip.axis,n),strip.axis,
+			     ids,strip.center,n,Cross(strip.axis,n),strip.axis,
 			     16,strip.dots*16,strip.corner ? "1" : "0.25",repeats.c_str());
 		}
 	}
@@ -1072,7 +1100,7 @@ void Exporter::Catapult( const Object &obj )
 	trigger(false);
 }
 
-void Exporter::Sign( const string &name, const string &material, int32_t id, Cell pos,
+void Exporter::Sign( const string &name, const string &material, const string &sideIDs, Cell pos,
                      Cell normal, Cell u, Cell v, int width, int height,
                      const char *endU, const char *startV )
 {
@@ -1088,7 +1116,7 @@ void Exporter::Sign( const string &name, const string &material, int32_t id, Cel
 	Key("EndU",endU);
 	Key("StartV",startV);
 	Key("EndV","0");
-	Key("sides",to_string(id));
+	Key("sides",sideIDs);
 	Key("uv0",VectorText({-width/2,-height/2,0}));
 	Key("uv1",VectorText({-width/2,height/2,0}));
 	Key("uv2",VectorText({width/2,height/2,0}));
@@ -1114,7 +1142,7 @@ bool Exporter::Signs( const Object &obj )
 		if ( i == obj.faceIDs.size() ) return false;
 		Cell pos = obj.origin + basis.Apply(sign.center + Cell(-64,-64,-64));
 		Basis rotation(Cell(0,sign.rotation,0));
-		Sign("",sign.material,obj.faceIDs[i],pos,basis.z,basis.Apply(rotation.x),
+		Sign("",sign.material,to_string(obj.faceIDs[i]),pos,basis.z,basis.Apply(rotation.x),
 		     basis.Apply(rotation.y),sign.dimensions.x,sign.dimensions.y);
 	}
 	return true;
@@ -1137,7 +1165,7 @@ void Exporter::ExitSigns( const Object &obj )
 		Cell origin = obj.origin + Cell(0,0,144) + Times(basis.z,-64) + Times(u,sign ? -16 : -48);
 		Sign(sign ? "exitdoor_arrow" : "exitdoor_stickman",
 		     sign ? "signage/signage_overlay_arrow" : "signage/signage_exit",
-		     id,origin,basis.z,u,{0,0,1},32,32);
+		     to_string(id),origin,basis.z,u,{0,0,1},32,32);
 	}
 }
 
