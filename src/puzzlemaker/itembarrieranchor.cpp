@@ -122,7 +122,7 @@ std::vector<Cell> Barrier::Tiles( const Item &item ) const
 bool ResizeBarrier( Chamber &room, const Catalog &catalog, int index, const Barrier &span )
 {
 	Chamber next = room;
-	if ( !span.Write(next,index) || !next.Valid(catalog) ) return false;
+	if ( !span.Write(next,index) || !next.Valid(catalog,Chamber::Validation::Edit) ) return false;
 	room = std::move(next);
 	return true;
 }

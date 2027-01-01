@@ -12,6 +12,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument("--preview", action="store_true", help="Play the stock chamber and check its exit timer (requires FGDs, VMFs and libjpeg development files)")
+scenarios.add_argument("--goo-preview", action="store_true", help="Compile a stepped goo pool and drop the player into it")
 scenarios.add_argument("--field-preview", action="store_true", help="Wire a two-row fizzler and check the emitter relays in game")
 scenarios.add_argument("--grips", action="store_true", help="Drag platform, glass and field handles in the 3D view (requires libjpeg development files)")
 scenarios.add_argument("--catapult-preview", action="store_true", help="Compile a vertical faith plate and launch the player")
@@ -23,7 +24,7 @@ scenarios.add_argument("--cursor", action="store_true", help="Move a wall select
 scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save through the My Chambers interface")
 scenarios.add_argument("--ui", action="store_true", help="Check widescreen menus, co-op and history (requires libjpeg development files)")
 args = parser.parse_args()
-preview = args.preview or args.catapult_preview or args.field_preview
+preview = args.preview or args.catapult_preview or args.field_preview or args.goo_preview
 tests = Path(__file__).resolve().parent
 repo = tests.parents[2]
 game = repo / "game"
@@ -46,6 +47,38 @@ if args.grips:
     scenario = "peti_grips.txt"
 if args.catapult_preview:
     scenario = "peti_catapult_preview.txt"
+if args.goo_preview:
+    scenario = "peti_goo_preview.txt"
+    # Use the sparse v9 format to set up the same stepped basin as goo_test.
+    basin = game / "sdk_content/puzzles" / f"{prefix}_basin.p2c"
+    basin.parent.mkdir(parents=True, exist_ok=True)
+    with basin.open("x") as output:
+        output.write('''"portal2_puzzle"
+{
+    "AppID" "644"
+    "Version" "9"
+    "ChamberSize" "8 6 6"
+    "Voxels"
+    {
+''')
+        for x in range(8):
+            for y in range(6):
+                for z in range(2):
+                    if y in (2, 3, 4) and (x == 4 or (x == 3 and z == 1)):
+                        continue
+                    output.write(f'        "Voxel" {{ "Position" "{x} {y} {z}" "Solid" "1" }}\n')
+        output.write('''    }
+    "Items"
+    {
+        "Item" { "Index" "0" "Type" "ITEM_ENTRY_DOOR" "VoxelPos" "1 0 2" "Angles" "-90 -90 0" "Deletable" "0" }
+        "Item" { "Index" "1" "Type" "ITEM_EXIT_DOOR" "VoxelPos" "6 5 2" "Angles" "-90 90 0" "Deletable" "0" }
+        "Item" { "Index" "2" "Type" "ITEM_OBSERVATION_ROOM" "VoxelPos" "7 2 5" "Angles" "-90 0 0" "Deletable" "0" }
+        "Item" { "Index" "3" "Type" "ITEM_GOO" "VoxelPos" "3 2 1" "Angles" "0 0 0" }
+    }
+}
+''')
+    with basin.with_name(f"{prefix}_dry.p2c").open("x") as output:
+        output.writelines(line for line in basin.read_text().splitlines(True) if '"ITEM_GOO"' not in line)
 if args.field_preview:
     scenario = "peti_field_preview.txt"
 if args.catapult:
@@ -429,6 +462,43 @@ if preview:
         check(f"Valve Software - {stage}.exe" in console, f"Missing {stage} output")
     play = console.split(f"Host_NewGame on map puzzlemaker/0/{name}", 1)[1]
     positions = re.findall(r"^setpos ([-.\d]+) ([-.\d]+) ([-.\d]+);setang ", play, re.MULTILINE)
+    if args.goo_preview:
+        for state in ("dry", "basin", "preview"):
+            check(f"Loaded ../sdk_content/puzzles/{prefix}_{state}.p2c" in console, f"Failed to load {state}")
+        check(b"toxicslime_a2_bridge_intro" in bsp.lower(), "Missing liquid material")
+        check_frames("dry", "flooded", mode="--goo")
+        items = {item["Type"]: item["VoxelPos"] for item in saved_items("preview")[1]}
+        check(items.get("ITEM_CUBE") == "4 3 2" and items.get("ITEM_DROPPER_CUBE") == "4 3 5",
+              "Cube was not placed on the liquid surface")
+        # Model bounds in the BSP are relative to the first cell's center.
+        offset, length = struct.unpack_from("<ii", bsp, 8)
+        models, size = struct.unpack_from("<ii", bsp, 8 + 16 * 14)
+        spans = []
+        for entity in bsp[offset:offset+length].decode("latin1").split("}"):
+            hurt = '"classname" "trigger_hurt"' in entity
+            if not hurt:
+                if '"classname" "trigger_multiple"' not in entity or "\x1bSilentDissolve\x1b" not in entity:
+                    continue
+                for action in ("SilentDissolve\x1b\x1b0", "Kill\x1b\x1b0.1"):
+                    check(f'"OnStartTouch" "!activator\x1b{action}\x1b-1"' in entity,
+                          "Incorrect dissolve or kill output")
+            origin = re.search(r'"origin" "([^"]+)"', entity)[1]
+            index = int(re.search(r'"model" "\*(\d+)"', entity)[1])
+            check(0 < index < size // 48, "Missing goo trigger brush")
+            bounds = struct.unpack_from("<6f", bsp, models + index * 48)
+            check(bounds == (-64, -64, -64, 64, 320, 13 if hurt else -38), f"Invalid goo bounds {bounds}")
+            spans.append((origin, hurt))
+        check(sorted(spans) == [(f"{x} 320 192", hurt) for x in (448, 576) for hurt in (False, True)],
+              "Incorrect damage or dissolve trigger coverage")
+        check("trigger_hurt.AddOutput(targetname goo_hit)" in play, "Missing OnHurtPlayer event")
+        heights = [float(z) for x, y, z in positions if abs(float(x)-576) < 2 and abs(float(y)-320) < 2]
+        check(heights and heights[0] > 300 and heights[-1] < 32, "Player did not fall through the pool")
+        dissolved = re.search(r"input : (cubedropper\d+)-cube_dropper_box\.SilentDissolve\(\)", play)
+        check(dissolved, "Cube missed dissolve trigger")
+        check(f"input : {dissolved[1]}-cube_dropper_autorespawn_relay.Trigger()" in play[dissolved.end():],
+              "Dissolved cube did not retrigger the dispenser")
+        print("Goo preview, cube placement, trigger geometry, damage and dissolve passed")
+        sys.exit(0)
     if args.field_preview:
         # Inspect the final texinfo, including VBSP's conversion to brush
         # model coordinates. A full 1024 texels must cover each 64-unit

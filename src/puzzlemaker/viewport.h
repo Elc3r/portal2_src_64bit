@@ -32,7 +32,7 @@ public:
 	void Pan( int dx, int dy );
 	void ResetCamera();
 	void CameraAngles( float &yaw, float &pitch ) const;
-	bool Pick( int x, int y, Cell &cell, int &face, int &item );
+	bool Pick( int x, int y, Cell &cell, int &face, int &item, bool anchorOnGoo = false );
 	void Highlight( const std::vector<Cell> &selection, const SelectionCursor &cursor, int connection, int menuOwner );
 private:
 	struct Scene;

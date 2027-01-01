@@ -1,0 +1,50 @@
+Test_Wait 6
+developer 0
+gameui_hide
+puzzlemaker_show 1
+Test_Wait 1
+puzzlemaker_load_dev peti_reconstruct_dry
+Test_Wait 1
+jpeg peti_reconstruct_dry
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_basin
+Test_Wait 1
+jpeg peti_reconstruct_flooded
+Test_RunFrame
+Test_PuzzleMakerWheel 4 240 0
+Test_RunFrame
+Test_PuzzleMakerDrag 31 148 331 264
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_preview
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_preview
+Test_RunFrame
+puzzlemaker_compile_and_preview
+Test_WaitForCheckPoint FinishedMapLoad
+Test_Wait 4
+gameui_hide
+con_drawnotify 0
+developer 2
+host_framerate 10
+Test_StartLoop entrance
+Test_RunFrame
+Test_LoopCount entrance 25
+sv_cheats 1
+Test_RunFrame
+ent_fire trigger_hurt AddOutput "OnHurtPlayer !self:AddOutput:targetname goo_hit:0:1"
+ent_fire @relay_spawn_on_entrance Trigger
+Test_StartLoop dissolve
+Test_RunFrame
+Test_LoopCount dissolve 45
+setpos 576 320 320
+setang 65 90 0
+Test_StartLoop fall
+Test_RunFrame
+getpos
+Test_LoopCount fall 25
+developer 0
+con_drawnotify 1
+host_framerate 0
+sv_cheats 0
+Test_Wait 1
+quit

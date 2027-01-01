@@ -114,10 +114,12 @@ int main( int argc, char **argv )
 			if ( !strip.corner )
 				CHECK( strip.center == Cell(456,376,0) && strip.axis == Cell(0,-1,0) && strip.dots == 31 );
 
-		// With the middle tile flooded, the path must leave this row.
+		// A single obstructed tile forces a detour. A goo source would
+		// flood the entire open floor, including both endpoints.
+		ports["BLOCK"].occupied.push_back({{},0,4,{}});
 		// Check every dot, including those inside a multi-tile strip.
 		Chamber blocked = room;
-		blocked.items.push_back(Make("ITEM_GOO",{3,2,0}));
+		blocked.items.push_back(Make("BLOCK",{3,2,0}));
 		routes = LayoutIndicators(blocked,ports);
 		CHECK( routes.count(1) && routes.at(1).size() > 2 );
 		for ( const auto &strip : routes.at(1) )
@@ -189,7 +191,7 @@ int main( int argc, char **argv )
 		CHECK( panels.at(1).center == Cell(240,336,0) && panels.at(1).face == 2 );
 		CHECK( signs.at(1)[1].center == Cell(256,336,12) && signs.at(1)[1].face == 3 );
 		step.grid.At({2,2,0}).solid = false;
-		step.items.push_back(Make("ITEM_GOO",{2,2,0}));
+		step.items.push_back(Make("BLOCK",{2,2,0}));
 		CHECK( edgeLayout().empty() && panels.at(1).center == Cell(240,336,0) );
 		CHECK( signs.at(1).size() == 1 && signs.at(1)[0].center == Cell(624,336,0) );
 
@@ -725,6 +727,11 @@ int main( int argc, char **argv )
 			Chamber fresh;
 			fresh.Initialize();
 			Item item = Make(def.type.c_str(), {3,3,0});
+			if ( item.type == "ITEM_GOO" )
+			{
+				std::vector<Cell> basin = {{3,3,0},{4,3,0}};
+				CHECK( fresh.EditFaces(catalog,basin,2,true) );
+			}
 			if ( !def.subTypeProperty.empty() )
 				item.properties[def.subTypeProperty] = std::to_string(i);
 			if ( def.invalidSurface.find("FLOOR") != std::string::npos )

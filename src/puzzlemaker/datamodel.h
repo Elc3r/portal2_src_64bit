@@ -222,7 +222,9 @@ struct Chamber
 	bool EditVolumePortalability( Cell lo, Cell hi, PortalEdit edit );
 	bool Cooperative() const;
 	std::vector<uint32_t> ItemIssues( const Catalog &catalog ) const;
-	bool Valid( const Catalog &catalog ) const;
+	// Submerged items are editable but prevent a playable export.
+	enum class Validation { Edit, Export };
+	bool Valid( const Catalog &catalog, Validation mode = Validation::Export ) const;
 	MapBudget MeasureBudget( const Catalog &catalog ) const;
 	float Budget( const Catalog &catalog ) const { return MeasureBudget(catalog).progress; }
 	bool OverLimits( const Catalog &catalog ) const;

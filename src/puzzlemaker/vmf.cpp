@@ -1,3 +1,4 @@
+#include "itemgoo.h"
 #include "itembarrieranchor.h"
 #include "itembarrierhazard.h"
 #include "itemrailplatform.h"
@@ -49,7 +50,7 @@ int32_t FaceID( Cell boundary, int axis )
 
 struct Side
 {
-	enum Alignment { World, HullFront, HullBack, HullEdge, Fizzler, LaserField };
+	enum Alignment { World, HullFront, HullBack, HullEdge, GooSurface, Fizzler, LaserField };
 	Side( int32_t id = 0, const string &material = "", Alignment alignment = World, int spanAxis = -1 )
 		: id(id), material(material), alignment(alignment), spanAxis(spanAxis) {}
 	int32_t id;
@@ -161,7 +162,7 @@ public:
 	Exporter( const Chamber &chamber, const Catalog &catalog, bool coop, bool startInElevator )
 		: grid(chamber.grid), coop(coop),
 		  playerStart(startInElevator ? "$no_player_start 1" : "$no_player_start 0"),
-		  catalog(catalog), chamber(chamber) {}
+		  catalog(catalog), chamber(chamber), goo(chamber) {}
 
 	int64_t entities = 0, brushes = 0, sides = 0, overlays = 0;
 	bool counting = false;
@@ -188,6 +189,7 @@ public:
 		End();
 		if ( !World() )
 			return false;
+		GooTriggers();
 
 		for ( const Object &obj : objects )
 			if ( obj.def && !ExportItem(obj) )
@@ -217,7 +219,7 @@ private:
 	int32_t brushCount = 0;
 	std::vector<Object> objects;
 	std::set<Point> cutouts;
-	std::set<Point> goo;
+	GooVolume goo;
 	std::set<int32_t> smallGrid;
 	std::map<int32_t,std::vector<int32_t>> hullFaces;
 	ConnectionSigns signs;
@@ -278,7 +280,7 @@ private:
 	void HullSolid( Cell center, Cell size, int face, Cell air, Cell anchor, const char *material );
 	void Brush( Cell low, Cell high, const Sides &sides, int bevelFace = -1, bool quarterUnits = false, int inset = 2 );
 	Sides Uniform( const string &material );
-	void Goo( Cell p );
+	void GooTriggers();
 	bool Hazard( const Object &obj, const HazardLine &line );
 	void BarrierBrushKeys( Cell origin );
 	bool BarrierTiles( const Object &obj );
@@ -393,8 +395,6 @@ bool Exporter::Prepare()
 			smallGrid.insert(SurfaceID(line.Position(item,line.first),FaceForNormal(basis.z)));
 			smallGrid.insert(SurfaceID(line.Position(item,line.last),FaceForNormal(Times(basis.z,-1))));
 		}
-		if ( type == "ITEM_GOO" )
-			goo.insert({{item.pos.x,item.pos.y,item.pos.z}});
 		for ( Cell local : def.embedded )
 		{
 			Cell q = item.pos + basis.Apply(local + Cell(0,0,-1));
@@ -573,6 +573,14 @@ void Exporter::Brush( Cell low, Cell high, const Sides &sides, int bevelFace, bo
 			Key("vaxis",axis == 2 ? "[0 -1 0 0] 0.25" : "[0 0 -1 0] 0.25");
 			Key("rotation","0");
 		}
+		else if ( sides[i].alignment == Side::GooSurface )
+		{
+			// Alignment 8 (ELF 0xbb288) resets both scales after
+			// justifying the full, grid-aligned 128-unit surface.
+			Key("uaxis","[1 0 0 0] 1");
+			Key("vaxis","[0 -1 0 0] 1");
+			Key("rotation","0");
+		}
 		else if ( sides[i].alignment == Side::HullEdge )
 		{
 			// Alignment 2 rotates the beam across the slope. For a
@@ -692,7 +700,7 @@ void Exporter::EmbeddingHull( const Object &obj )
 			Cell normal = Grid::Normal((i+3)%6);
 			Cell next = p + normal;
 			if ( volume.count({{next.x,next.y,next.z}}) ) continue;
-			const bool liquid = goo.count({{next.x,next.y,next.z}}) != 0;
+			const bool liquid = goo.Contains(next);
 			const bool small = liquid || (grid.Contains(next) && smallGrid.count(SurfaceID(next,i)));
 			const bool white = !liquid && Portalable(next,Grid::Normal(i));
 			Cell center = Times(p,Scale) + Cell(64,64,64) + Times(normal,64);
@@ -704,7 +712,7 @@ void Exporter::EmbeddingHull( const Object &obj )
 	const int side = FaceForNormal(basis.z);
 	const Cell ahead = item.pos + basis.z;
 	const bool small = grid.Contains(ahead) &&
-		(goo.count({{ahead.x,ahead.y,ahead.z}}) || smallGrid.count(SurfaceID(ahead,side)));
+		(goo.Contains(ahead) || smallGrid.count(SurfaceID(ahead,side)));
 	for ( const EmbedFace &face : def.faces )
 	{
 		const Cell center = Times(item.pos,Scale) + Cell(64,64,64)
@@ -750,7 +758,7 @@ bool Exporter::World()
 					Cell boundary = i < 3 ? air : p;
 					const int32_t id = FaceID(boundary,i%3);
 					const bool white = grid.At(boundary).portal[i%3];
-					const char *material = goo.count({{air.x,air.y,air.z}}) ? "metal/black_wall_metal_002b"
+					const char *material = goo.Contains(air) ? "metal/black_wall_metal_002b"
 						: Tile(i,white,smallGrid.count(id) ? "4x4" : "");
 					sides[i] = {id,material};
 					visible = true;
@@ -759,17 +767,22 @@ bool Exporter::World()
 					Brush(Times(p,Scale),Times(p+Cell(1,1,1),Scale),sides);
 				if ( failed ) return false;
 			}
-	for ( Object &obj : objects )
+	for ( const Object &obj : objects )
 	{
-		if ( !obj.def || obj.hasDropper ) continue;
-		const Item &item = *obj.item;
-		EmbeddingHull(obj);
-		if ( item.type == "ITEM_GOO" )
+		if ( obj.def && !obj.hasDropper ) EmbeddingHull(obj);
+		if ( failed ) return false;
+	}
+	// VMFWorld / CreateGooSolid (ELF 0x704d0 / 0x61d30). Each
+	// exposed column reaches the solid below its own surface cell.
+	if ( !goo.surfaces.empty() )
+	{
+		Sides liquid = Uniform(NoDraw);
+		liquid[2] = {0,goo.Cheap() ? "nature/toxicslime_puzzlemaker_cheap" :
+		                            "NATURE/TOXICSLIME_A2_BRIDGE_INTRO",Side::GooSurface};
+		for ( Cell top : goo.surfaces )
 		{
-			Sides liquid = Uniform(NoDraw);
-			liquid[2].material = "nature/toxicslime_puzzlemaker_cheap";
-			Cell p = Times(item.pos,Scale);
-			Brush(p,p+Cell(128,128,96),liquid);
+			Brush(Times(goo.Bottom(top),Scale),Times(top,Scale)+Cell(128,128,96),liquid);
+			if ( failed ) return false;
 		}
 	}
 	End();
@@ -871,29 +884,47 @@ bool Exporter::Indicators()
 	return true;
 }
 
-void Exporter::Goo( Cell p )
+// ExportItemsToVMF (0x95280) joins contiguous Y runs at each
+// surface height. CreateGooTrigger (0x61ac0) truncates the offsets
+// 0.4*128 and 0.8*128 before subtracting them from the voxel top.
+void Exporter::GooTriggers()
 {
-	Cell floor = Times(p,Scale);
-	Entity("trigger_hurt");
-	Key("damage","1000");
-	Key("damagecap","1000");
-	Key("damagemodel","0");
-	Key("damagetype","262144");
-	Key("nodmgforce","0");
-	Key("spawnflags","4097");
-	Key("StartDisabled","0");
-	Brush(floor,floor+Cell(128,128,96),Uniform("TOOLS/TOOLSTRIGGER"));
-	End();
-	Entity("trigger_multiple");
-	Key("spawnflags","4104");
-	Key("StartDisabled","0");
-	Key("wait","0.1");
-	Begin("connections");
-	Key("OnStartTouch","!activator\x1bSilentDissolve\x1b\x1b" "0\x1b-1");
-	Key("OnStartTouch","!activator\x1bKill\x1b\x1b" "0.1\x1b-1");
-	End();
-	Brush(floor,floor+Cell(128,128,96),Uniform("TOOLS/TOOLSTRIGGER"));
-	End();
+	if ( goo.surfaces.empty() ) return;
+	const Sides trigger = Uniform("TOOLS/TOOLSTRIGGER");
+	const Cell size = grid.Size();
+	for ( int z = 0; z < size.z; ++z )
+		for ( int x = 0; x < size.x; ++x )
+			for ( int y = 0; y < size.y; ++y )
+			{
+				if ( !goo.Surface({x,y,z}) ) continue;
+				const Cell low = Times({x,y,z},Scale);
+				while ( goo.Surface({x,y+1,z}) ) ++y;
+				const Cell end = Times({x,y,z},Scale);
+				const string origin = VectorText(low+Cell(64,64,64));
+				Entity("trigger_hurt");
+				Key("origin",origin);
+				Key("damage","1000");
+				Key("damagecap","1000");
+				Key("damagemodel","0");
+				Key("damagetype","262144");
+				Key("nodmgforce","0");
+				Key("spawnflags","4097");
+				Key("StartDisabled","0");
+				Brush(low,end+Cell(128,128,77),trigger);
+				End();
+				Entity("trigger_multiple");
+				Key("origin",origin);
+				Key("spawnflags","4104");
+				Key("StartDisabled","0");
+				Key("wait","0.1");
+				Begin("connections");
+				Key("OnStartTouch","!activator\x1bSilentDissolve\x1b\x1b" "0\x1b-1");
+				Key("OnStartTouch","!activator\x1bKill\x1b\x1b" "0.1\x1b-1");
+				End();
+				Brush(low,end+Cell(128,128,26),trigger);
+				End();
+				if ( failed ) return;
+			}
 }
 
 bool Exporter::InstanceAt( const Definition &def, size_t index, Cell origin, Cell angles, const string &name )
@@ -1324,11 +1355,7 @@ bool Exporter::ExportItem( const Object &obj )
 	const Definition &def = *obj.def;
 	const string &type = def.type;
 	if ( type == "ITEM_BARRIER" ) return BarrierTiles(obj);
-	if ( type == "ITEM_GOO" )
-	{
-		Goo(item.pos);
-		return true;
-	}
+	if ( type == "ITEM_GOO" ) return true;
 	if ( type.find("_EXTENT") != string::npos || type == "ITEM_CATAPULT_TARGET" || obj.hasDropper )
 		return true;
 	if ( !obj.def->overlays.empty() && !Signs(obj) )

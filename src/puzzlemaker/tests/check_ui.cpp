@@ -89,6 +89,21 @@ static int HeartPixels( const ContextFrame &frame, int x0, int y0 )
 
 int main( int argc, char **argv )
 {
+	if ( argc == 4 && !std::strcmp(argv[1],"--goo") )
+	{
+		ContextFrame dry(argv[2]), flooded(argv[3]);
+		int tinted = 0;
+		for ( int y = 180; y < 390; ++y )
+			for ( int x = 225; x < 425; ++x )
+			{
+				const auto *before = &dry.data[3*(y*dry.width+x)];
+				const auto *after = &flooded.data[3*(y*dry.width+x)];
+				if ( after[2]-after[0] > before[2]-before[0]+10 && after[1] > after[0]+5 )
+					++tinted;
+			}
+		std::printf("Goo tint changed %d pixels inside the chamber\n",tinted);
+		return tinted > 500 ? 0 : 1;
+	}
 	if ( argc == 5 && !std::strcmp(argv[1],"--exit-panel") )
 	{
 		// A bare antline only colors a narrow stripe in this region.

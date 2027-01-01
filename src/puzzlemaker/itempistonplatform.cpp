@@ -158,7 +158,7 @@ bool DragPistonGrip( Chamber &chamber, const Catalog &catalog, int index, bool e
 
 	Chamber next = chamber;
 	SetLevels(next.items[index].properties,base,stroke);
-	if ( !SetPistonExtents(next,index) || !next.Valid(catalog) ) return false;
+	if ( !SetPistonExtents(next,index) || !next.Valid(catalog,Chamber::Validation::Edit) ) return false;
 	chamber = std::move(next);
 	return true;
 }

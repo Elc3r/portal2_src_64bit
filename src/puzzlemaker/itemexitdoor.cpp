@@ -104,7 +104,7 @@ bool SwitchDoors( Chamber &room, const Catalog &catalog, bool coop )
 		}
 		++switched;
 	}
-	if ( switched != 2 || !next.Valid(catalog) ) return false;
+	if ( switched != 2 || !next.Valid(catalog,Chamber::Validation::Edit) ) return false;
 	room = std::move(next);
 	return true;
 }

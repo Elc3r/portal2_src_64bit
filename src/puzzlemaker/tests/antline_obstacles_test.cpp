@@ -38,7 +38,6 @@ int main( int argc, char **argv )
 	// volume must leave the adjacent floor and ceiling clear.
 	add("ITEM_PANEL_ANGLED",{7,2,0},{-90,0,0});
 	add("ITEM_PANEL_ANGLED",{4,5,3},{-90,90,0});
-	add("ITEM_GOO",{2,5,0},{});
 	add("ITEM_DROPPER_CUBE",{0,4,3},{});
 	add("ITEM_CUBE",{5,2,0},{});
 	add("ITEM_BUTTON_FLOOR",{5,3,0},{}).properties["Enabled"] = "0";
@@ -51,7 +50,7 @@ int main( int argc, char **argv )
 	add("TEST",{3,3,3},{});
 
 	std::vector<bool> colliding;
-	const auto masks = AntLineObstructions(room,catalog,colliding);
+	auto masks = AntLineObstructions(room,catalog,colliding);
 	CHECK( colliding.empty() );
 	const Cell size = room.grid.Size();
 	CHECK( masks.size() == 6 * size_t(size.x) * size.y * size.z );
@@ -65,10 +64,16 @@ int main( int argc, char **argv )
 	CHECK( matches({3,0,0},1,0x000000003c3c3c3cULL) );
 	CHECK( matches({7,2,0},3,UINT64_MAX) && matches({7,2,0},2,0) );
 	CHECK( matches({4,5,3},4,UINT64_MAX) && matches({4,5,3},5,0) );
-	CHECK( matches({2,5,0},2,UINT64_MAX) && matches({2,5,0},4,UINT64_MAX) );
 	CHECK( matches({0,4,3},0,UINT64_MAX) && matches({0,4,3},5,UINT64_MAX) );
 	CHECK( matches({5,2,0},2,0) && matches({5,3,0},2,0) );
 	CHECK( matches({3,3,3},5,0xc0c0000000000000ULL) );
+	// One source floods every reachable floor cell up to its own
+	// height, including the opposite wall but not the cell above.
+	add("ITEM_GOO",{2,5,0},{});
+	masks = AntLineObstructions(room,catalog,colliding);
+	CHECK( matches({2,5,0},2,UINT64_MAX) && matches({2,5,0},4,UINT64_MAX) );
+	CHECK( matches({5,2,0},2,UINT64_MAX) && matches({3,0,0},1,UINT64_MAX) );
+	CHECK( matches({3,0,1},1,0) );
 	// Two identical items overlap, while the link to the third remains
 	// eligible. Collision suppression applies in either link direction.
 	room.items.clear();

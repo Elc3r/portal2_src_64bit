@@ -1,3 +1,4 @@
+#include "itemgoo.h"
 #include "itemexitdoor.h"
 #include "itemcatapult.h"
 #include "itembarrieranchor.h"
@@ -238,7 +239,8 @@ const std::vector<OccupiedVoxel> *LocalOccupancy( const Chamber &chamber, int in
 	return &def.occupied;
 }
 
-bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector<uint32_t> *issues = nullptr )
+bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector<uint32_t> *issues = nullptr,
+                     Chamber::Validation mode = Chamber::Validation::Edit )
 {
 	bool valid = true;
 	auto mark = [&]( size_t index, ItemIssue issue ) {
@@ -246,7 +248,7 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector
 		valid = false;
 	};
 	std::map<int,std::vector<Footprint>> occupied;
-	std::set<int> goo;
+	const GooVolume goo(chamber);
 	std::map<std::tuple<int,int,int,int>,size_t> panes;
 	std::set<int> supports;
 	for ( size_t i = 0; i < chamber.items.size(); ++i )
@@ -270,9 +272,6 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector
 			if ( normal.z ) supports.insert(Index(normal.z > 0 ? p : p+Cell(0,0,1)));
 		}
 	}
-	for ( const Item &item : chamber.items )
-		if ( item.type == "ITEM_GOO" && chamber.grid.Contains(item.pos) )
-			goo.insert(Index(item.pos));
 
 	for ( size_t i = 0; i < chamber.items.size(); ++i )
 	{
@@ -293,15 +292,30 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector
 		const Cell back = basis.Apply( Cell(0,0,-1) );
 		if ( chamber.grid.Solid(item.pos) )
 			mark(i,InvalidPosition);
-		const bool checkGoo = item.type != "ITEM_GOO" && item.type != "ITEM_CATAPULT_TARGET" && !def.anchorOnGoo;
-		if ( checkGoo && goo.count(Index(item.pos)) )
-			mark(i,Submerged);
+		// Validate (ELF 0x7da30). Raised wall handles clear the surface
+		// when their local height exceeds a quarter voxel.
+		const bool raised = (def.movementHandle == "HANDLE_6_POSITIONS" ||
+		                     def.movementHandle == "HANDLE_8_POSITIONS") &&
+		                    item.local[2] > 0.25f && !goo.Contains(item.pos+Cell(0,0,1));
+		const bool checkGoo = (issues || mode == Chamber::Validation::Export) &&
+			item.type != "ITEM_GOO" && item.type != "ITEM_CATAPULT_TARGET" && !def.anchorOnGoo && !raised;
+		// Angled panel hinges (0xbe280) and downward-facing panes
+		// (0xc5c70) can touch the surface but not the liquid below it.
+		const bool platform = item.type == "ITEM_PISTON_PLATFORM" || item.type == "ITEM_RAIL_PLATFORM";
+		const bool downwardPane = item.type == "ITEM_BARRIER" && basis.x.z == -1;
+		const bool hinge = IsAngledPanel(item);
+		auto wet = [&](Cell p) {
+			return goo.Contains(p) && !((hinge || downwardPane) && goo.Surface(p));
+		};
+		if ( checkGoo && !platform && wet(item.pos) ) mark(i,Submerged);
 		const char *surface = back.z == 0 ? "WALL" : back.z > 0 ? "CEILING" : "FLOOR";
 		if ( def.invalidSurface.find(surface) != std::string::npos )
 			mark(i,InvalidPosition);
 		if ( def.occupies && !chamber.grid.Solid(item.pos + back) )
 		{
-			if ( !def.anchorOnBarriers || back.z != -1 || !supports.count(Index(item.pos)) )
+			const bool onBarrier = def.anchorOnBarriers && supports.count(Index(item.pos));
+			const bool onGoo = def.anchorOnGoo && goo.Surface(item.pos + back);
+			if ( back.z != -1 || (!onBarrier && !onGoo) )
 				mark(i,InvalidPosition);
 		}
 		if ( !def.subTypeProperty.empty() )
@@ -320,6 +334,10 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector
 		if ( !volume ) { mark(i,InvalidPosition); continue; }
 		const int panel = IsAngledPanel(item) ? AngledPanelModel(item) : 0;
 		if ( panel < 0 ) { mark(i,InvalidPosition); continue; }
+		// Piston (0xe50f0) and rail (0xea000) platforms are submerged
+		// only if every cell one step beyond the footprint is wet.
+		const Cell probe = item.type == "ITEM_PISTON_PLATFORM" ? basis.z : Cell(0,0,1);
+		bool allWet = checkGoo && platform;
 		for ( const OccupiedVoxel &local : *volume )
 		{
 			OccupiedVoxel v = local;
@@ -327,12 +345,13 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector
 			v.pos = item.pos + basis.Apply(local.pos);
 			if ( item.type == "ITEM_RAIL_PLATFORM" && !chamber.grid.Solid(v.pos + back) )
 				mark(i,InvalidPosition);
+			if ( allWet && !goo.Contains(v.pos + probe) ) allWet = false;
 			if ( chamber.grid.Solid(v.pos) )
 			{
 				mark(i,InvalidPosition);
 				continue;
 			}
-			if ( checkGoo && !IsAngledPanel(item) && item.type != "ITEM_LIGHT_BRIDGE" && goo.count(Index(v.pos)) )
+			if ( checkGoo && !platform && !hinge && item.type != "ITEM_LIGHT_BRIDGE" && wet(v.pos) )
 				mark(i,Submerged);
 			for ( Surface &s : v.surfaces )
 				s = Transform(s,basis);
@@ -345,6 +364,7 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector
 				}
 			previous.push_back( { int(i), std::move(v) } );
 		}
+		if ( allWet ) mark(i,Submerged);
 		// Classes that generate collision volumes procedurally can have
 		// multiple handles but never two identical anchor placements.
 		if ( def.occupied.empty() || item.type == "ITEM_GOO" )
@@ -518,15 +538,16 @@ std::vector<uint64_t> AntLineObstructions( const Chamber &chamber, const Catalog
 	std::map<int,std::vector<Footprint>> occupied;
 	std::set<std::pair<int,int>> collisions;
 	auto faces = [&](Cell p) { return &masks[6 * (p.x + size.x * (p.y + size.y * p.z))]; };
+	const GooVolume goo(chamber);
+	if ( !goo.surfaces.empty() )
+		for ( int z = 0; z < size.z; ++z )
+			for ( int y = 0; y < size.y; ++y )
+				for ( int x = 0; x < size.x; ++x )
+					if ( goo.Contains({x,y,z}) ) std::fill_n(faces({x,y,z}),6,UINT64_MAX);
 	for ( size_t index = 0; index < chamber.items.size(); ++index )
 	{
 		const Item &item = chamber.items[index];
-		if ( !chamber.grid.Contains(item.pos) ) continue;
-		if ( item.type == "ITEM_GOO" )
-		{
-			std::fill_n(faces(item.pos),6,UINT64_MAX);
-			continue;
-		}
+		if ( !chamber.grid.Contains(item.pos) || item.type == "ITEM_GOO" ) continue;
 		const auto found = catalog.find(item.type);
 		if ( found == catalog.end() || found->second.pseudoHandle || !item.Active() ) continue;
 		std::vector<OccupiedVoxel> generated;
@@ -698,8 +719,8 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 	std::map<int,TransformSnapshot> original;
 	for ( const Connection &link : connections )
 	{
-		// Dragging the ceiling dispenser also moves its partner to the
-		// first floor below the new cell (CItemCubeDropper::OnMoved).
+		// The cube dropper passes true to PieceAcrossFrom (ELF 0xd6535,
+		// 0x6e606). Paint passes false and reaches the floor under goo.
 		if ( link.receiver == moving && InRange(*this,link.sender) &&
 		     (link.type == CubeDropper || (link.type == PaintDropper && Basis(item.angles).z.z == -1)) )
 		{
@@ -707,7 +728,15 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 			if ( link.type == CubeDropper || Basis(parent.angles).z.z == 1 )
 			{
 				original.emplace(link.sender,TransformSnapshot{parent.pos,parent.angles});
-				parent.pos = FindSupport(grid,item.pos,-1);
+				if ( link.type == CubeDropper )
+				{
+					const GooVolume goo(*this);
+					parent.pos = item.pos;
+					const Cell down(0,0,-1);
+					while ( !grid.Solid(parent.pos + down) && !goo.Contains(parent.pos + down) )
+						--parent.pos.z;
+				}
+				else parent.pos = FindSupport(grid,item.pos,-1);
 			}
 		}
 		if ( link.sender != moving || !InRange(*this,link.receiver) || moving == link.receiver )
@@ -817,7 +846,7 @@ bool Chamber::SetVolume( const Catalog &catalog, Cell lo, Cell hi, bool solid )
 				}
 			}
 	RefreshCatapultTargets(next);
-	if ( !changed || !next.Valid(catalog) )
+	if ( !changed || !next.Valid(catalog,Chamber::Validation::Edit) )
 		return false;
 	*this = std::move(next);
 	return true;
@@ -891,7 +920,7 @@ bool Chamber::SetProperty( const Catalog &catalog, int index, const std::string 
 	}
 	if ( items[index].type == "ITEM_PISTON_PLATFORM" && !SetPistonExtents(next,index) ) return false;
 	if ( IsAngledPanel(next.items[index]) && !UpdateAngledPanel(next.items[index].properties) ) return false;
-	if ( !next.Valid(catalog) ) return false;
+	if ( !next.Valid(catalog,Chamber::Validation::Edit) ) return false;
 	*this = std::move(next);
 	return true;
 }
@@ -1031,7 +1060,7 @@ bool Chamber::EditFaces( const Catalog &catalog, std::vector<Cell> &selection, i
 			dropper.pos = FindSupport(next.grid,parent.pos,1);
 	}
 	RefreshCatapultTargets(next);
-	if ( !next.Valid(catalog) ) return false;
+	if ( !next.Valid(catalog,Chamber::Validation::Edit) ) return false;
 	*this = std::move(next);
 	for ( Cell &p : selection ) p = p+shift+delta;
 	return true;
@@ -1084,9 +1113,9 @@ std::vector<uint32_t> Chamber::ItemIssues( const Catalog &catalog ) const
 	return issues;
 }
 
-bool Chamber::Valid( const Catalog &catalog ) const
+bool Chamber::Valid( const Catalog &catalog, Validation mode ) const
 {
-	if ( !CheckPlacement(*this,catalog) || !CheckCatapults(*this) )
+	if ( !CheckPlacement(*this,catalog,nullptr,mode) || !CheckCatapults(*this) )
 		return false;
 	int entrances = 0, exits = 0, observations = 0;
 	for ( const Item &item : items )

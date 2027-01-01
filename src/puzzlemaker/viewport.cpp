@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include "itembarrieranchor.h"
 #include "itembarrierhazard.h"
+#include "itemgoo.h"
 #include "itemrailplatform.h"
 #include "itempistonplatform.h"
 #include "itemangledpanel.h"
@@ -271,6 +272,7 @@ struct Viewport::Scene
 	}
 
 	std::vector<Hit> hits;
+	std::vector<Hit> gooHits;
 	bool routesCached = false;
 	ConnectionSigns signs;
 	IndicatorPanels panels;
@@ -438,8 +440,25 @@ struct Viewport::Scene
 		}
 	}
 
-	void BuildWalls( const Grid &grid )
+	void BuildWalls( const Chamber &room )
 	{
+		const Grid &grid = room.grid;
+		const GooVolume goo(room);
+		// The horizontal plane is only pickable while positioning
+		// CanAnchorOnGoo items (Mach-O 0x2842e). It selects the cell
+		// above the water, even when the real floor is far below.
+		gooHits.clear();
+		for ( Cell p : goo.surfaces )
+		{
+			Cell above = p + Cell(0,0,1);
+			if ( grid.Solid(above) ) continue;
+			// InitQuad uses the grid boundary (ELF 0x754c1), a
+			// quarter cell higher than the visible liquid.
+			const Vector base = Point(above);
+			const Vector u(1,0,0), v(0,1,0);
+			gooHits.push_back({above,2,-1,base,base+u,base+u+v});
+			gooHits.push_back({above,2,-1,base,base+u+v,base+v});
+		}
 		Triangles &walls = batches[Material("grid0.png")];
 		Triangles &black = batches[Material("grid0b.png")];
 		Triangles &floor = batches[Material("grid3.png")];
@@ -451,6 +470,8 @@ struct Viewport::Scene
 					Cell p(x,y,z);
 					if ( grid.Solid(p) )
 						continue;
+					const bool wet = goo.Contains(p);
+					const bool top = wet && goo.Surface(p);
 					for ( int face = 0; face < 6; ++face )
 					{
 						Cell step = Grid::Normal(face);
@@ -474,6 +495,21 @@ struct Viewport::Scene
 						Triangles &lightTiles = face == 2 ? floor : walls;
 						Triangles &darkTiles = face == 2 ? darkFloor : black;
 						Quad(white || marked ? lightTiles : darkTiles,center,u,v,normal,tile);
+						// RenderGooSurfaces (ELF 0x74a60, Mach-O 0x27f70)
+						// tints exposed walls and floors in the translucent pass.
+						// The surface row leaves the top quarter of a wall dry.
+						if ( wet && !(top && face == 5) )
+						{
+							Vector c = center + normal*0.001f;
+							Vector a = u, b = v;
+							if ( top && face%3 != 2 )
+							{
+								c.z -= 0.125f;
+								a.z *= 0.75f;
+								b.z *= 0.75f;
+							}
+							Quad(panes,c,a,b,normal,Color(129,158,167,150));
+						}
 						if ( marked )
 							Quad(glow,center,u,v,normal,Color(56,162,255));
 					}
@@ -488,7 +524,8 @@ struct Viewport::Scene
 		const Mesh &mesh = ModelMesh(model.mesh);
 		if ( mesh.vertices.empty() )
 			return;
-		Triangles &batch = (alpha == 255 ? batches : translucentModels)[Material(model.texture,alpha != 255)];
+		const bool translucent = alpha != 255 || (modelIndex == 1 && item.type == "ITEM_GOO");
+		Triangles &batch = (translucent ? translucentModels : batches)[Material(model.texture,translucent)];
 		matrix3x4_t transform;
 		AngleMatrix( QAngle(item.angles.x,item.angles.y,item.angles.z), Origin(item), transform );
 		Vector down;
@@ -662,6 +699,17 @@ struct Viewport::Scene
 	{
 		const Item &item = chamber.items[index];
 		if ( !item.Active() || def.pseudoHandle ) return;
+		if ( item.type == "ITEM_GOO" )
+		{
+			// RenderOpaque / RenderTranslucent (ELF 0xdb1e0, 0xdb280)
+			// keep the marker upright even when its anchor is a wall.
+			// The water mesh carries its own per-texel alpha.
+			Item marker = item;
+			marker.angles = {};
+			BuildModel(marker,def,index,selected,0);
+			BuildModel(marker,def,index,selected,1);
+			return;
+		}
 		if ( item.type == "ITEM_BARRIER_HAZARD" ) return BuildHazard(chamber,def,index,selected);
 		if ( item.type == "ITEM_BARRIER" ) BuildBarrier(chamber,index,selected);
 		if ( item.type == "ITEM_PISTON_PLATFORM" )
@@ -1210,7 +1258,7 @@ void Viewport::Highlight( const std::vector<Cell> &selection, const SelectionCur
 		scene->highlight[p.Axis((face+1)%3)][p.Axis((face+2)%3)] = true;
 }
 
-bool Viewport::Pick( int x, int y, Cell &cell, int &face, int &item )
+bool Viewport::Pick( int x, int y, Cell &cell, int &face, int &item, bool anchorOnGoo )
 {
 	if ( !scene || scene->hits.empty() )
 		return false;
@@ -1220,6 +1268,10 @@ bool Viewport::Pick( int x, int y, Cell &cell, int &face, int &item )
 	for ( const Hit &hit : scene->hits )
 		if ( hit.Intersect(scene->camera.eye,direction,nearest) )
 			best = &hit;
+	if ( anchorOnGoo )
+		for ( const Hit &hit : scene->gooHits )
+			if ( hit.Intersect(scene->camera.eye,direction,nearest) )
+				best = &hit;
 	if ( !best )
 		return false;
 	cell = best->cell;
@@ -1285,7 +1337,7 @@ void Viewport::Render( const Chamber &room, const Catalog &catalog, int selected
 	scene->gripHits.clear();
 	scene->shadow.clear();
 	scene->BuildFootprint(chamber.grid);
-	scene->BuildWalls(chamber.grid);
+	scene->BuildWalls(chamber);
 	scene->BuildCursor();
 	Cell lo, hi;
 	const bool volume = scene->cursor.VolumeBounds(lo,hi);

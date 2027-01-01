@@ -852,7 +852,7 @@ void CPuzzleMaker::Submit( int x, int y )
 	int hit;
 	Cell pos;
 	int side;
-	if ( TileAt(x,y) >= 0 || !viewport.Pick(x,y,pos,side,hit) || side < 0 ) return;
+	if ( TileAt(x,y) >= 0 ) return;
 	if ( tile < 0 && !dragging && !copying ) return;
 	const Cell angles[] = { {-90,180,0},{-90,-90,0},{0,0,0},{-90,0,0},{-90,90,0},{0,180,180} };
 	Chamber next = chamber;
@@ -871,6 +871,9 @@ void CPuzzleMaker::Submit( int x, int y )
 		if ( !copying ) moving = selected;
 	}
 	else return;
+	const auto def = catalog.find(item.type);
+	if ( def == catalog.end() || !viewport.Pick(x,y,pos,side,hit,def->second.anchorOnGoo) || side < 0 )
+		return;
 	item.pos = pos;
 	item.angles = angles[side];
 	if ( !(copying ? next.Copy(catalog,selected,pos,&item.angles) : next.Place(catalog,item,moving)) )

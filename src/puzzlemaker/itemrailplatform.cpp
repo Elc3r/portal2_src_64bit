@@ -133,7 +133,7 @@ bool Rail::Write( Chamber &room, int index ) const
 bool ResizeRail( Chamber &room, const Catalog &catalog, int index, const Rail &rail )
 {
 	Chamber next = room;
-	if ( !rail.Write(next,index) || !next.Valid(catalog) ) return false;
+	if ( !rail.Write(next,index) || !next.Valid(catalog,Chamber::Validation::Edit) ) return false;
 	room = std::move(next);
 	return true;
 }
