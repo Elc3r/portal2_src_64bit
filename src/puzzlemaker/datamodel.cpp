@@ -191,6 +191,70 @@ static Cell PlaneX( int face )
 	return axes[face];
 }
 
+ConnectionSigns LayoutConnectionSigns( const Chamber &chamber, const Catalog &catalog )
+{
+	// CAntLineTextureManager (Mach-O 0x7894, 0x88d3, 0x96d0).
+	static const struct Shape { const char *texture, *material; } shapes[] = {
+		{ "signage_shape_box.png", "signage/shape05" },
+		{ "signage_shape_cross.png", "signage/shape04" },
+		{ "signage_shape_dot.png", "signage/shape01" },
+		{ "signage_shape_moon.png", "signage/shape02" },
+		{ "signage_shape_slash.png", "signage/signage_shape_slash" },
+		{ "signage_shape_triangle.png", "signage/shape03" },
+		{ "signage_shape_sine.png", "signage/signage_shape_sine" },
+		{ "signage_shape_star.png", "signage/signage_shape_star" },
+		{ "signage_shape_circle.png", "signage/signage_shape_circle" },
+		{ "signage_shape_wavy.png", "signage/signage_shape_wavy" }
+	};
+	ConnectionSigns result;
+	size_t next = 0;
+	std::set<std::array<int,4>> used;
+	for ( size_t i = 0; i < chamber.connections.size(); ++i )
+	{
+		const Connection &link = chamber.connections[i];
+		if ( link.type != "CONNECTION_STANDARD" && link.type != "CONNECTION_TBEAM_POLARITY" ) continue;
+		if ( size_t(link.sender) >= chamber.items.size() || size_t(link.receiver) >= chamber.items.size() ) continue;
+		const Item &a = chamber.items[link.sender], &b = chamber.items[link.receiver];
+		if ( !a.Active() || !b.Active() || LinkVisibility(a,b) != ConnectionVisibility::Signage ) continue;
+		const Shape &shape = shapes[next++ % (sizeof(shapes)/sizeof(shapes[0]))];
+		for ( const Item *item : { &a, &b } )
+		{
+			auto def = catalog.find(item->type);
+			if ( def == catalog.end() ) continue;
+			Basis basis(item->angles);
+			int face = 0;
+			while ( face < 6 && !(Grid::Normal(face) == basis.Apply({0,0,-1})) ) ++face;
+			if ( face == 6 ) continue;
+			// RecomputeConnectionPoints (0x32727) uses eighths centered
+			// on 3.5. Try lower-priority points if the sign would float.
+			const Cell p = item->pos;
+			const Cell origin(p.x*128+64,p.y*128+64,p.z*128+64);
+			ConnectionSign sign = {};
+			int priority = 0;
+			for ( const ConnectionPoint &point : def->second.points )
+			{
+				if ( sign.texture && point.priority >= priority ) continue;
+				const Cell offset = point.signageOffset;
+				const Cell center = origin + basis.Apply({offset.x*16-56,offset.y*16-56,-64});
+				Cell cell = p;
+				if ( center.x < 0 || center.y < 0 || center.z < 0 ) continue;
+				if ( face%3 != 0 ) cell.x = center.x/128;
+				if ( face%3 != 1 ) cell.y = center.y/128;
+				if ( face%3 != 2 ) cell.z = center.z/128;
+				if ( !chamber.grid.Exposed(cell,face) || used.count({{center.x,center.y,center.z,face}}) ) continue;
+				priority = point.priority;
+				sign = {cell,center,PlaneX(face),face,shape.texture,shape.material};
+			}
+			if ( sign.texture )
+			{
+				used.insert({{sign.center.x,sign.center.y,sign.center.z,face}});
+				result[i].push_back(sign);
+			}
+		}
+	}
+	return result;
+}
+
 std::vector<IndicatorStrip> LayoutIndicators( const std::vector<std::vector<LineSegment>> &routes )
 {
 	auto scale = [](Cell p, int n) { return Cell(p.x*n,p.y*n,p.z*n); };

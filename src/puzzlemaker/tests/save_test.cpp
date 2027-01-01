@@ -116,6 +116,8 @@ int main()
 	assert(original.grid.Portal({1,0,0},0));
 	original.items[1].properties["DoorInstanceID"] = "15";
 	original.items[0].local[1] = 0.125f;
+	original.items[0].visibility = ConnectionVisibility::Signage;
+	original.items[1].visibility = ConnectionVisibility::Hidden;
 	original.connections.push_back({0,1,"CONNECTION_STANDARD"});
 	PuzzleFilesInfo_t info = {}, result = {};
 	info.m_strPuzzleTitle = "Komora č. 7";
@@ -138,6 +140,10 @@ int main()
 	assert(!V_strcmp(result.m_strPuzzleTitle.Get(),info.m_strPuzzleTitle.Get()));
 	assert(!V_strcmp(result.m_strDescription.Get(),info.m_strDescription.Get()));
 	assert(loaded.items.size() == 3 && loaded.items[1].properties.at("DoorInstanceID") == "15");
+	assert(loaded.items[0].visibility == ConnectionVisibility::Signage);
+	assert(loaded.items[1].visibility == ConnectionVisibility::Hidden);
+	assert(loaded.items[2].visibility == ConnectionVisibility::Antline);
+	assert(!loaded.items[1].properties.count("ConnectionVisiblity"));
 	assert(loaded.items[0].local[1] == 0.125f && loaded.connections[0].receiver == 1);
 	for ( int z = 0; z <= 4; ++z )
 		for ( int y = 0; y <= 6; ++y )

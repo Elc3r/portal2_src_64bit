@@ -238,6 +238,23 @@ int main( int argc, char **argv )
 	assert(text.find("indicator_toggle.vmf") != string::npos);
 	assert(text.find("signage/indicator_lights/indicator_lights_floor") != string::npos);
 	assert(text.find("signage/indicator_lights/indicator_lights_corner_floor") != string::npos);
+	{
+		Chamber paired = chamber;
+		paired.items[1].visibility = ConnectionVisibility::Signage;
+		auto signs = LayoutConnectionSigns(paired,catalog);
+		assert(signs.size() == 1 && signs.begin()->second.size() == 2);
+		for ( const ConnectionSign &sign : signs.begin()->second )
+			assert(paired.grid.Exposed(sign.cell,sign.face));
+		string output;
+		assert(ExportVMF(paired,catalog,false,true,output));
+		assert(Count(output,"signage/shape05") == 2 && !Count(output,"indicator_toggle.vmf"));
+		assert(output.find("doorexit1\x1binstance:counter;Add") != string::npos);
+		paired.items.back().visibility = ConnectionVisibility::Hidden;
+		assert(LayoutConnectionSigns(paired,catalog).empty());
+		assert(ExportVMF(paired,catalog,false,true,output));
+		assert(!Count(output,"signage/shape05") && !Count(output,"indicator_toggle.vmf"));
+		assert(output.find("doorexit1\x1binstance:counter;Add") != string::npos);
+	}
 	auto route = RouteConnection(chamber.grid,button,chamber.items[1]);
 	assert(!route.empty() && route.front().face == 2 && route.back().face == 4);
 	for ( size_t i = 1; i < route.size(); ++i )

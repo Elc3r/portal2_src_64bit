@@ -220,6 +220,7 @@ struct Viewport::Scene
 	Triangles glow, panes, rim, guides, shadow;
 	std::vector<Hit> hits;
 	bool routesCached = false;
+	ConnectionSigns signs;
 	std::map<size_t,std::vector<IndicatorStrip>> routes;
 	Triangles fullDots, turnDots, outlines;
 
@@ -253,7 +254,7 @@ struct Viewport::Scene
 		}
 		KeyValues *params = new KeyValues("UnlitGeneric");
 		params->SetString( "$basetexture", IsErrorTexture(entry.texture) ? "white" : id.c_str() );
-		if ( glass || name.find("antline_circle_") == 0 )
+		if ( glass || name.find("antline_circle_") == 0 || name.find("signage_shape_") == 0 )
 		{
 			params->SetInt("$translucent",1);
 			params->SetInt("$vertexalpha",1);
@@ -606,8 +607,9 @@ struct Viewport::Scene
 		}
 	}
 
-	void CacheIndicators( const Chamber &chamber )
+	void CacheIndicators( const Chamber &chamber, const Catalog &catalog )
 	{
+		signs = LayoutConnectionSigns(chamber,catalog);
 		routesCached = true;
 		std::map<int,std::vector<size_t>> senders;
 		for ( size_t i = 0; i < chamber.connections.size(); ++i )
@@ -617,7 +619,8 @@ struct Viewport::Scene
 			if ( size_t(link.sender) >= chamber.items.size() || size_t(link.receiver) >= chamber.items.size() )
 				continue;
 			if ( !chamber.items[link.sender].Active() || !chamber.items[link.receiver].Active() ) continue;
-			senders[link.sender].push_back(i);
+			if ( LinkVisibility(chamber.items[link.sender],chamber.items[link.receiver]) == ConnectionVisibility::Antline )
+				senders[link.sender].push_back(i);
 		}
 		for ( const auto &sender : senders )
 		{
@@ -651,7 +654,7 @@ struct Viewport::Scene
 		}
 	}
 
-	void BuildLinks( const Chamber &chamber, int selected )
+	void BuildLinks( const Chamber &chamber, const Catalog &catalog, int selected )
 	{
 		Triangles &lines = batches[Material("")];
 		for ( size_t i = 0; i < chamber.connections.size(); ++i )
@@ -673,7 +676,23 @@ struct Viewport::Scene
 			}
 			if ( link.type == "CONNECTION_STANDARD" || link.type == "CONNECTION_TBEAM_POLARITY" )
 			{
-				if ( !routesCached ) CacheIndicators(chamber);
+				if ( !routesCached ) CacheIndicators(chamber,catalog);
+				const auto mode = LinkVisibility(chamber.items[link.sender],chamber.items[link.receiver]);
+				if ( mode == ConnectionVisibility::Hidden ) continue;
+				if ( mode == ConnectionVisibility::Signage )
+				{
+					auto pair = signs.find(i);
+					if ( pair == signs.end() ) continue;
+					for ( const ConnectionSign &sign : pair->second )
+					{
+						Vector normal = -Point(Grid::Normal(sign.face));
+						Vector center = Point(sign.center)/128.0f + normal*0.01f;
+						if ( DotProduct(camera.eye-center,normal) <= 0 ) continue;
+						Vector u = Point(sign.axis)*0.125f;
+						Quad(batches[Material(sign.texture)],center,u,CrossProduct(normal,u),normal,color);
+					}
+					continue;
+				}
 				auto found = routes.find(i);
 				if ( found != routes.end() )
 				{
@@ -901,7 +920,7 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 		const bool highlight = int(i) == selected || (volume && item.AnchorIn(found->second,lo,hi));
 		scene->BuildItem(chamber,found->second,int(i),highlight);
 	}
-	scene->BuildLinks(chamber,selected);
+	scene->BuildLinks(chamber,catalog,selected);
 
 	CMatRenderContextPtr ctx(scene->materials);
 	RenderScope scope(ctx);

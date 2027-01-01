@@ -29,7 +29,7 @@ Test_PuzzleMakerDrag 320 286 320 286 right
 Test_RunFrame
 jpeg peti_reconstruct_button
 Test_RunFrame
-Test_PuzzleMakerDrag 387 338 387 338
+Test_PuzzleMakerDrag 387 357 387 357
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_timer
 Test_RunFrame
@@ -46,6 +46,32 @@ Test_RunFrame
 jpeg peti_reconstruct_wired
 Test_RunFrame
 Test_PuzzleMakerDrag 390 314 390 314
+Test_RunFrame
+jpeg peti_reconstruct_visibility
+Test_RunFrame
+Test_PuzzleMakerDrag 390 332 390 332
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_signage
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_signage
+Test_RunFrame
+jpeg peti_reconstruct_signs
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_signage
+Test_RunFrame
+Test_PuzzleMakerDrag 320 286 320 286 right
+Test_RunFrame
+Test_PuzzleMakerDrag 390 314 390 314
+Test_RunFrame
+Test_PuzzleMakerDrag 390 351 390 351
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_hidden
+Test_RunFrame
+puzzlemaker_export peti_reconstruct_hidden
+Test_RunFrame
+Test_PuzzleMakerDrag 320 286 320 286 right
+Test_RunFrame
+Test_PuzzleMakerDrag 390 333 390 333
 Test_RunFrame
 jpeg peti_reconstruct_links
 Test_RunFrame

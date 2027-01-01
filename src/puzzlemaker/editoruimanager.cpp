@@ -288,21 +288,26 @@ void CPuzzleMaker::OpenContext()
 			add(ContextAction::Connect,{"ContextMenu_connect_to","Connect to..."},L"K").disabled =
 				(!def.inputs.count("CONNECTION_STANDARD") || inputs >= limit) &&
 				(!def.outputs.count("CONNECTION_STANDARD") || outputs >= limit);
+			add(ContextAction::Visibility,{"ContextMenu_connection_visibility","Connection visibility"},L">");
 			if ( inputs || outputs ) add(ContextAction::Links,{"ContextMenu_remove_connections","Remove connections"},L">");
 		}
-		ExtentOptions extents = {};
 		const auto fields = Options(def);
+		bool firstProperty = true;
 		for ( size_t i = 0; i < fields.size(); ++i )
 		{
 			const Option &option = *fields[i];
-			if ( !option.key && !extents.Read(chamber,selected) ) continue;
-			int value = option.key ? Value(item,def,option) : extents.Field(option);
+			// These controls belong to the separate handle/advanced panel.
+			if ( !option.key || !V_strcmp(option.key,"ITEM_PROPERTY_TIMER_SOUND") ||
+			     !V_strcmp(option.key,"ITEM_PROPERTY_DROPPER_FALL_STRAIGHT_DOWN") ||
+			     !V_strncmp(option.key,"ITEM_PROPERTY_PISTON_LIFT_",26) ) continue;
+			int value = Value(item,def,option);
 			bool check = option.first == 0 && option.last == 1;
 			context.emplace_back(ContextAction::Property,OptionLabel(localize,option),
 			                     check ? L"" : OptionValue(localize,option,value));
 			ContextRow &row = context.back();
 			row.index = int(i);
-			row.separator = !i && context.size() > 2;
+			row.separator = firstProperty && context.size() > 2;
+			firstProperty = false;
 			if ( check ) row.checked = value;
 		}
 		ContextRow &remove = add(ContextAction::Delete,{"ContextMenu_delete_item","Delete item"},L"Del");
@@ -387,6 +392,32 @@ void CPuzzleMaker::ContextCommand( const ContextRow &row, bool decrement )
 	case ContextAction::Property: ChangeOption(row.index,decrement ? -1 : 1); break;
 	case ContextAction::Delete: OnKeyCodeTyped(KEY_DELETE); break;
 	case ContextAction::Connect: Action(3); break;
+	case ContextAction::Visibility:
+		if ( size_t(selected) < chamber.items.size() )
+		{
+			// Original localization tokens also contain a spelling error.
+			static const Caption modes[] = {
+				{"ContextMenu_connection_visibilty_antline","Antline"},
+				{"ContextMenu_connection_visibilty_signage","Signage"},
+				{"ContextMenu_connection_visibilty_none","None"}
+			};
+			context.emplace_back(ContextAction::Title,row.name,L"");
+			for ( int i = 0; i < ARRAYSIZE(modes); ++i )
+			{
+				context.emplace_back(ContextAction::SetVisibility,CaptionText(localize,modes[i]),L"");
+				context.back().index = i;
+				context.back().checked = int(chamber.items[selected].visibility) == i;
+			}
+		}
+		break;
+	case ContextAction::SetVisibility:
+		if ( size_t(selected) < chamber.items.size() && int(chamber.items[selected].visibility) != row.index )
+		{
+			history.Record(chamber);
+			chamber.items[selected].visibility = ConnectionVisibility(row.index);
+			Changed();
+		}
+		break;
 	case ContextAction::Links: ContextConnections(); break;
 	case ContextAction::RemoveLink:
 		if ( size_t(row.index) < chamber.connections.size() )

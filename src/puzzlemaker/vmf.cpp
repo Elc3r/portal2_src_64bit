@@ -168,6 +168,7 @@ private:
 	int32_t brushCount = 0;
 	std::vector<Object> objects;
 	std::set<Point> cutouts;
+	std::set<int32_t> hullFaces;
 	std::map<int,std::vector<std::vector<LineSegment>>> indicators;
 	bool Indicators();
 
@@ -361,6 +362,7 @@ bool Exporter::Prepare()
 		// overlays from one sender @<target><index>_indicator.
 		if ( link.type == "CONNECTION_STANDARD" || polarity )
 		{
+			if ( LinkVisibility(*from.item,*to.item) != ConnectionVisibility::Antline ) continue;
 			auto route = RouteConnection(grid,*from.item,*to.item);
 			if ( route.empty() ) continue;
 			auto &routes = indicators[link.sender];
@@ -478,6 +480,7 @@ void Exporter::EmbeddingHull( const Object &obj )
 			{
 				Cell boundary = i < 3 ? next : p;
 				walls[i] = { FaceID(boundary,i%3), Tile(i,grid.At(boundary).portal[i%3]) };
+				hullFaces.insert(walls[i].id);
 			}
 			else walls[i].material = NoDraw;
 			Brush(low,high,walls,i,false,4);
@@ -561,6 +564,21 @@ bool Exporter::World()
 
 bool Exporter::Indicators()
 {
+	// ExportIndicatorSignageOverlay (Mach-O 0x3c580) exports 32-unit
+	// square overlays. Visibility never changes the logical Source I/O.
+	for ( const auto &pair : LayoutConnectionSigns(chamber,catalog) )
+		for ( const ConnectionSign &sign : pair.second )
+		{
+			Cell step = Grid::Normal(sign.face), wall = sign.cell+step;
+			Cell boundary = sign.face < 3 ? sign.cell : wall;
+			const int32_t id = FaceID(boundary,sign.face%3);
+			// A door cuts away the original brush, but its embedding hull
+			// restores the neighboring wall panels with their lattice IDs.
+			if ( cutouts.count({{wall.x,wall.y,wall.z}}) && !hullFaces.count(id) ) continue;
+			Cell n = Times(step,-1);
+			Sign("",sign.material,id,sign.center,n,
+			     sign.axis,Cross(n,sign.axis),32,32);
+		}
 	auto toggle = catalog.find("ITEM_INDICATOR_TOGGLE");
 	for ( const auto &entry : indicators )
 	{

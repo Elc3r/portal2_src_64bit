@@ -255,6 +255,8 @@ void WritePuzzle( KeyValues &root, const Chamber &c, const PuzzleFilesInfo_t &in
 		char vec[64];
 		V_snprintf(vec,sizeof(vec),"%.9g %.9g %.9g",item.local[0],item.local[1],item.local[2]);
 		k->SetString("LocalPos",vec);
+		// SaveExtraData (Mach-O 0x332ad). The spelling is part of the P2C format.
+		k->SetInt("ConnectionVisiblity",int32_t(item.visibility));
 		for ( const auto &field : item.properties )
 			k->SetString(field.first.c_str(),field.second.c_str());
 	}
@@ -288,6 +290,9 @@ bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &d
 		     !ParseCell(k->GetString("Angles"),item.angles) )
 			return false;
 		item.deletable = k->GetBool("Deletable",true);
+		int32_t visibility = k->GetInt("ConnectionVisiblity",0);
+		if ( visibility < 0 || visibility > 2 ) return false;
+		item.visibility = ConnectionVisibility(visibility);
 		if ( sscanf(k->GetString("LocalPos","0 0 0"),"%f %f %f",&item.local[0],&item.local[1],&item.local[2]) != 3 )
 			return false;
 		for ( float f : item.local )
@@ -295,7 +300,7 @@ bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &d
 		for ( KeyValues *v = k->GetFirstValue(); v; v = v->GetNextValue() )
 		{
 			bool reserved = false;
-			for ( const char *key : { "Index", "Type", "VoxelPos", "LocalPos", "Angles", "Deletable" } )
+			for ( const char *key : { "Index", "Type", "VoxelPos", "LocalPos", "Angles", "Deletable", "ConnectionVisiblity" } )
 				reserved |= !V_stricmp(key,v->GetName());
 			if ( !reserved )
 				item.properties[v->GetName()] = v->GetString();

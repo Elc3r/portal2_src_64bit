@@ -128,7 +128,7 @@ private:
 	void Changed();
 	bool ClickOption();
 	bool ChangeOption( size_t index, int delta );
-	enum class ContextAction { Title, Undo, Redo, All, Portal, Solid, Void, Connect, Links, RemoveLink, Property, Delete };
+	enum class ContextAction { Title, Undo, Redo, All, Portal, Solid, Void, Connect, Visibility, SetVisibility, Links, RemoveLink, Property, Delete };
 	struct ContextRow
 	{
 		ContextAction action;

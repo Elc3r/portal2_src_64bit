@@ -144,8 +144,11 @@ struct Definition
 using Catalog = std::map<std::string,Definition>;
 bool ParseCatalog( KeyValues &root, Catalog &catalog );
 
+enum class ConnectionVisibility : int32_t { Antline, Signage, Hidden };
+
 struct Item
 {
+	ConnectionVisibility visibility = ConnectionVisibility::Antline;
 	std::string type;
 	Cell pos, angles;
 	float local[3] = {};
@@ -161,6 +164,12 @@ struct Connection
 	int32_t sender, receiver;
 	std::string type;
 };
+// The more restrictive endpoint controls the entire wire (Mach-O 0x3b680).
+inline ConnectionVisibility LinkVisibility( const Item &a, const Item &b )
+{
+	return a.visibility > b.visibility ? a.visibility : b.visibility;
+}
+
 struct LineSegment
 {
 	Cell cell;
@@ -214,6 +223,15 @@ struct Chamber
 	float Budget( const Catalog &catalog ) const { return MeasureBudget(catalog).progress; }
 	bool OverLimits( const Catalog &catalog ) const;
 };
+
+struct ConnectionSign
+{
+	Cell cell, center, axis; // Center in Hammer units, axis in the mounting plane.
+	int face;
+	const char *texture, *material;
+};
+using ConnectionSigns = std::map<std::size_t,std::vector<ConnectionSign>>;
+ConnectionSigns LayoutConnectionSigns( const Chamber &chamber, const Catalog &catalog );
 
 class History
 {
