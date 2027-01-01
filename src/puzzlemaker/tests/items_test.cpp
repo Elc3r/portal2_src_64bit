@@ -378,6 +378,61 @@ int main( int argc, char **argv )
 	}
 	withCoop.items[3].properties["Enabled"] = "1";
 	CHECK( !withCoop.Valid(catalog) );
+	// First / last input callbacks are distinct from a property edit.
+	// Removing a wire by deleting its sender also remaps the recipient.
+	for ( const char *type : { "ITEM_LASER_EMITTER_CENTER", "ITEM_LASER_EMITTER_OFFSET", "ITEM_LIGHT_BRIDGE",
+	                          "ITEM_PANEL_STAIRS", "ITEM_PAINT_SPLAT", "ITEM_TBEAM", "ITEM_BARRIER_HAZARD" } )
+	{
+		Chamber wired = c;
+		CHECK( wired.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{2,3,0})) );
+		CHECK( wired.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{6,3,0})) );
+		CHECK( wired.Place(catalog,Make(type,{4,2,0})) );
+		const bool paint = wired.items[5].type == "ITEM_PAINT_SPLAT";
+		const bool field = wired.items[5].type == "ITEM_BARRIER_HAZARD";
+		const int target = paint ? 6 : 5;
+		const char *key = wired.items[5].type == "ITEM_PANEL_STAIRS" ?
+		                  "ITEM_PROPERTY_START_DEPLOYED" : "ITEM_PROPERTY_START_ENABLED";
+		if ( field )
+		{
+			// A laser field retains an explicitly disabled starting state
+			// when attached, then enables itself on the last disconnect.
+			Chamber laser = wired;
+			CHECK( laser.SetProperty(catalog,target,"ITEM_PROPERTY_BARRIER_HAZARD_TYPE","1") );
+			CHECK( laser.SetProperty(catalog,target,key,"0") );
+			CHECK( laser.Connect(catalog,3,target,"CONNECTION_STANDARD") );
+			CHECK( laser.items[target].properties.at(key) == "0" );
+			CHECK( laser.Disconnect(3,target,"CONNECTION_STANDARD") );
+			CHECK( laser.items[target].properties.at(key) == "1" );
+		}
+		if ( wired.items[5].type == "ITEM_TBEAM" )
+		{
+			CHECK( wired.Connect(catalog,3,target,"CONNECTION_TBEAM_POLARITY") );
+			CHECK( wired.items[target].properties.at(key) == "1" );
+			CHECK( wired.Disconnect(3,target,"CONNECTION_TBEAM_POLARITY") );
+		}
+		CHECK( wired.Connect(catalog,3,target,"CONNECTION_STANDARD") );
+		CHECK( wired.items[target].properties.at(key) == (field ? "1" : "0") );
+		if ( paint ) CHECK( wired.items[5].properties.at(key) == "0" );
+		CHECK( wired.SetProperty(catalog,target,key,"1") );
+		CHECK( wired.Connect(catalog,4,target,"CONNECTION_STANDARD") );
+		CHECK( wired.items[target].properties.at(key) == "1" );
+		CHECK( wired.SetProperty(catalog,target,key,"0") );
+		CHECK( wired.Disconnect(3,target,"CONNECTION_STANDARD") );
+		CHECK( wired.items[target].properties.at(key) == "0" );
+		// Imported counts may be missing. The live wire controls the transition.
+		wired.items[target].properties.erase("ITEM_PROPERTY_CONNECTION_COUNT");
+		if ( wired.items[5].type == "ITEM_TBEAM" )
+		{
+			CHECK( wired.Connect(catalog,3,target,"CONNECTION_TBEAM_POLARITY") );
+			CHECK( wired.items[target].properties.at(key) == "0" );
+		}
+		Chamber removed = wired;
+		CHECK( removed.Remove(4) && removed.items[target-1].properties.at(key) == "1" );
+		CHECK( wired.Disconnect(4,target,"CONNECTION_STANDARD") );
+		CHECK( wired.items[target].properties.at(key) == "1" );
+		if ( paint ) CHECK( wired.items[5].properties.at(key) == "1" );
+		CHECK( wired.Valid(catalog) );
+	}
 	CHECK( !c.Remove(0) && !c.Copy(catalog,1,Cell(4,5,0)) );
 	CHECK( !c.Place(catalog, Make("ITEM_CUBE",{3,0,1},{-90,-90,0})) );
 	CHECK( !c.Place(catalog, Make("ITEM_BUTTON_PEDESTAL",{2,2,2})) );

@@ -99,7 +99,36 @@ bool CanLink( const Chamber &chamber, const Catalog &catalog, const Connection &
 	       sender->second.outputs.count(Standard) && receiver->second.inputs.count(link.type);
 }
 
-void CountInputs( Chamber &chamber )
+// The first standard input turns a device off at spawn. The last removal
+// restores it. Fields only override RemoveInput (ELF 0xcd550).
+void SetInputDefault( Chamber &chamber, int index, bool connected )
+{
+	Item &item = chamber.items[index];
+	const char *value = connected ? "0" : "1";
+	// Stairs use StartDeployed (0xebdd0 / 0xebe70).
+	if ( item.type == "ITEM_PANEL_STAIRS" )
+	{
+		item.properties["ITEM_PROPERTY_START_DEPLOYED"] = value;
+		return;
+	}
+	// Laser, bridge and funnel (0xdbe20, 0xdd480, 0xed370).
+	const char *enabled = "ITEM_PROPERTY_START_ENABLED";
+	if ( item.type == "ITEM_LASER_EMITTER_CENTER" || item.type == "ITEM_LASER_EMITTER_OFFSET" ||
+	     item.type == "ITEM_LIGHT_BRIDGE" || item.type == "ITEM_TBEAM" ||
+	     (item.type == "ITEM_BARRIER_HAZARD" && !connected) )
+		item.properties[enabled] = value;
+	// Paint dropper (0xde400 / 0xde540). OnPropertyChanged mirrors
+	// property 0xb on the splat (ELF 0xde820, Mach-O 0xc1810).
+	if ( item.type == "ITEM_DROPPER_PAINT" )
+	{
+		item.properties[enabled] = value;
+		for ( const Connection &link : chamber.connections )
+			if ( link.type == PaintDropper && link.receiver == index && InRange(chamber,link.sender) )
+				chamber.items[link.sender].properties[enabled] = value;
+	}
+}
+
+void CountInputs( Chamber &chamber, int added = -1, const std::set<int> &removed = {} )
 {
 	std::vector<int> standard(chamber.items.size()), polarity(chamber.items.size());
 	for ( const Connection &link : chamber.connections )
@@ -112,6 +141,10 @@ void CountInputs( Chamber &chamber )
 	for ( size_t i = 0; i < chamber.items.size(); ++i )
 	{
 		Item &item = chamber.items[i];
+		// Track the live wire edit independently of cached P2C counts.
+		// Polarity changes and unrelated edits preserve manual overrides.
+		if ( int(i) == added && standard[i] == 1 ) SetInputDefault(chamber,int(i),true);
+		if ( standard[i] == 0 && removed.count(int(i)) ) SetInputDefault(chamber,int(i),false);
 		if ( IsAngledPanel(item) ) PanelInputsChanged(item,standard[i]);
 		// First input closes the exit, removing the last opens it.
 		// ELF 0xd81f0, 0xd8290, 0xd8330 and 0xd83d0.
@@ -450,9 +483,12 @@ void RemoveItems( Chamber &chamber, std::set<int> removed )
 			chamber.items[next] = std::move(chamber.items[i]);
 		remap[i] = next++;
 	}
+	std::set<int> disconnected;
 	auto discard = [&](const Connection &link) {
-		return !InRange(chamber,link.sender) || !InRange(chamber,link.receiver) ||
-		       remap[link.sender] < 0 || remap[link.receiver] < 0;
+		if ( !InRange(chamber,link.receiver) || remap[link.receiver] < 0 ) return true;
+		if ( InRange(chamber,link.sender) && remap[link.sender] >= 0 ) return false;
+		if ( link.type == Standard ) disconnected.insert(remap[link.receiver]);
+		return true;
 	};
 	chamber.connections.erase(
 		std::remove_if(chamber.connections.begin(),chamber.connections.end(),discard),
@@ -463,7 +499,7 @@ void RemoveItems( Chamber &chamber, std::set<int> removed )
 		link.receiver = remap[link.receiver];
 	}
 	chamber.items.resize(next);
-	CountInputs(chamber);
+	CountInputs(chamber,-1,disconnected);
 }
 }
 
@@ -715,7 +751,7 @@ bool Chamber::Connect( const Catalog &catalog, int sender, int receiver, const s
 		if ( existing.sender == sender && existing.receiver == receiver && existing.type == type )
 			return false;
 	connections.push_back(link);
-	CountInputs(*this);
+	CountInputs(*this,link.type == Standard ? receiver : -1);
 	return true;
 }
 
@@ -725,8 +761,10 @@ bool Chamber::Disconnect( int sender, int receiver, const std::string &type )
 	for ( auto it = connections.begin(); it != connections.end(); ++it )
 		if ( it->sender == sender && it->receiver == receiver && it->type == type )
 		{
+			const bool standard = it->type == Standard;
 			connections.erase(it);
-			CountInputs(*this);
+			if ( standard ) CountInputs(*this,-1,{receiver});
+			else CountInputs(*this);
 			return true;
 		}
 	return false;

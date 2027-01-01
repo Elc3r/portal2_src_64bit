@@ -487,3 +487,9 @@ The Steam-enabled Linux x86-64 build passed in extent-material-steam.log. Runtim
 - --context in offscreen_vtjh48nu passed menu and flyout interaction, volume editing, timer limits, link creation and removal, hover, visibility, undo and VMF export.
 
 Piston property labels still fall back to English in the Czech UI. The grip screenshots verify movement, without establishing exact retail shading, animation, hit tolerances or controller behavior. Physical input, GPU, Steam services, macOS and Windows runtime checks remain open.
+
+## Device state on connection changes
+
+The first standard input switches off laser emitters, bridges, funnels and paint dispensers, or retracts stairs. Removing the last one restores the device. Fields only change on last removal. Paint dispensers propagate the start state to the splat. Manual overrides survive unrelated and polarity edits, and deleting a sender counts as disconnecting its wires even when item IDs shift. Tests also cover missing serialized input counts.
+
+The Linux add/remove pairs are 0xdbe20/0xdbec0, 0xdd480/0xdd520, 0xed370/0xed420, 0xde400/0xde540 and 0xebdd0/0xebe70. Their Mach-O counterparts are 0xbd910/0xbda20, 0xbeee0/0xbeff0, 0xd9d50/0xd9e80, 0xc1560/0xc1710 and 0xd7db0/0xd7ec0. Field RemoveInput is 0xcd550/0x9c860 and paint OnPropertyChanged is 0xde820/0xc1810. The REA unwind evidence in ~/puzzlemaker_bins/rea-fields.json includes ev_325ce16337bf825fabdee0397600e2fe63c7972f5ac7baff0a65a9891d9f00bd and ev_b3638063a59771fef37c07d87e93c08fe1e50b79463ccb2341e585246013d8fd. Static disassembly supplied behavior. Linux x86-64 build and all eleven standalone suites passed in field-pass-steam.log and field-palette.log.
