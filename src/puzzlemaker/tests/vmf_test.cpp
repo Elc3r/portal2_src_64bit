@@ -360,6 +360,8 @@ int main( int argc, char **argv )
 	assert(Count(text,"signage/signage_overlay_catapult") == 2);
 	assert(CountVMF(chamber,catalog,false,entities,brushes,sides,overlays) && overlays == 5);
 	assert(Count(text,"\"launchTarget\" \"catapult10-target\"") == 1);
+	assert(Count(text,"\"physicsSpeed\" \"113.137\"") == 1);
+	assert(Count(text,"\"playerSpeed\" \"111.736\"") == 1);
 	CheckBrushes(text);
 	// A wall nozzle sits 48 units into the chamber. The floor target
 	// is 400 units away horizontally and 320 units below it.

@@ -1,6 +1,7 @@
 #include "itembarrieranchor.h"
 #include "itembarrierhazard.h"
 #include "itemrailplatform.h"
+#include "itemcatapult.h"
 #include "itempistonplatform.h"
 #include "itemangledpanel.h"
 #include "vmf.h"
@@ -939,7 +940,13 @@ void Exporter::Catapult( const Object &obj )
 	Cell target = obj.target->origin;
 	Cell pos = obj.origin + Times(basis.z,-56);
 	Cell extent = Magnitude(basis.Apply(Cell(48,48,8)));
-	string speed = Field(obj.values,"ITEM_PROPERTY_CATAPULT_SPEED","500");
+	// The two trigger speeds are evaluated independently (ELF 0xd0fb8,
+	// 0xd100d, 0xd1a90 and 0xd1ade), including for reloaded chambers.
+	auto speed = [&]( LaunchBody body ) {
+		char value[48];
+		V_snprintf(value,sizeof(value),"%g",CatapultSpeed(*obj.item,*obj.target->item,obj.item->catapultHeight,body));
+		return string(value);
+	};
 	bool straight = pos.x == target.x && pos.y == target.y;
 	Entity("info_target",obj.name+"-target");
 	Key("origin",VectorText(target));
@@ -950,8 +957,8 @@ void Exporter::Catapult( const Object &obj )
 	Key("spawnflags","4105");
 	Key("StartDisabled","0");
 	Key("Visible","0");
-	Key("physicsSpeed",speed);
-	Key("playerSpeed",speed);
+	Key("physicsSpeed",speed(LaunchBody::Physics));
+	Key("playerSpeed",speed(LaunchBody::Player));
 	Key("AirCtrlSupressionTime","0");
 	Begin("connections");
 	Key("OnCatapulted",obj.name+"\x1binstance:animate_" + (straight ? "straightup" : "angled") +

@@ -2,6 +2,7 @@
 #include "../itemexitdoor.h"
 #include "../vmf.h"
 #include <cstdio>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -244,6 +245,29 @@ int main( int argc, char **argv )
 		CHECK( (conflicts[3] & InvalidPosition) && (conflicts[4] & InvalidPosition) );
 		check.items[4] = Make("ITEM_GOO",{4,3,0});
 		CHECK( check.ItemIssues(catalog)[3] & Submerged );
+	}
+	{
+		Chamber check = c;
+		const char *vertical = "ITEM_PROPERTY_VERTICAL_ALIGNMENT";
+		const char *speed = "ITEM_PROPERTY_CATAPULT_SPEED";
+		CHECK( check.Place(catalog,Make("ITEM_CATAPULT",{4,3,0})) );
+		CHECK( check.items[3].catapultHeight == 3.0f );
+		CHECK( check.Place(catalog,Make("ITEM_CATAPULT_TARGET",{2,3,0}),4) );
+		CHECK( check.items[3].properties.at(vertical) == "0" );
+		CHECK( check.items[3].properties.at(speed) == "113.137" );
+		CHECK( check.Place(catalog,Make("ITEM_CATAPULT_TARGET",{4,3,0}),4) );
+		CHECK( check.items[3].properties.at(vertical) == "1" && check.items[4].properties.at(vertical) == "1" );
+		CHECK( check.items[4].pos == Cell(4,3,3) && Basis(check.items[4].angles).z.z == -1 );
+		CHECK( std::fabs(std::stof(check.items[3].properties.at(speed))-678.8225f) < 0.001f );
+		Item moved = check.items[3];
+		moved.pos = Cell(3,3,0);
+		CHECK( check.Place(catalog,moved,3) && check.items[4].pos == Cell(3,3,3) );
+		CHECK( check.SetVolume(catalog,{3,3,2},{3,3,2},true) && check.items[4].pos == Cell(3,3,1) );
+		CHECK( check.SetVolume(catalog,{3,3,2},{3,3,2},false) && check.items[4].pos == Cell(3,3,3) );
+		CHECK( check.Place(catalog,Make("ITEM_CATAPULT_TARGET",{1,3,0}),4) );
+		CHECK( check.items[4].properties.at(vertical) == "0" );
+		CHECK( check.SetProperty(catalog,4,vertical,"1") && check.items[4].pos == Cell(3,3,3) );
+		CHECK( check.Valid(catalog) );
 	}
 	{
 		Chamber check = c;

@@ -1,4 +1,5 @@
 #include "itemexitdoor.h"
+#include "itemcatapult.h"
 #include "itembarrieranchor.h"
 #include "itembarrierhazard.h"
 #include "itemrailplatform.h"
@@ -349,7 +350,7 @@ bool CheckCatapults( const Chamber &room, std::vector<uint32_t> *issues = nullpt
 		// CItemCatapult::Validate / CItemCatapultTarget::Validate (ELF 0xd3140 / 0xd3cc0).
 		if ( n.z < 0 )
 		{
-			if ( t.z > 0 && plate.pos.x == target.pos.x && plate.pos.y == target.pos.y && plate.pos.z >= target.pos.z )
+			if ( OppositeTarget(plate,target) )
 				continue;
 		}
 		else if ( n.z || !(n == t) ) continue;
@@ -403,7 +404,13 @@ bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
 		               cube ? CubeDropper : PaintDropper, p, Cell(0,180,180) );
 	}
 	if ( item.type == "ITEM_CATAPULT" )
-		return append( "ITEM_CATAPULT_TARGET", Target, FindSupport(chamber.grid,item.pos,-1), Cell() );
+	{
+		if ( !append("ITEM_CATAPULT_TARGET",Target,item.pos,Cell()) ) return false;
+		const int up = Basis(item.angles).z.z;
+		SetVerticalLaunch(chamber.grid,chamber.items[parent],chamber.items.back(),
+		                  up < 0 || (up > 0 && VerticalLaunch(item)));
+		return true;
+	}
 
 	// ELF 0xbe3d0, 0xc7db0, 0xe43f0, 0xe7470. The anchor holds
 	// three drag extents for glass, two for fields/lifts, four for rails.
@@ -531,6 +538,24 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 	}
 	if ( !InRange(*this,moving) || items[moving].type != item.type || !grid.Contains(items[moving].pos) )
 		return false;
+	if ( item.type == "ITEM_CATAPULT" || item.type == "ITEM_CATAPULT_TARGET" )
+	{
+		for ( const Connection &link : connections )
+		{
+			if ( link.type != Target || (link.sender != moving && link.receiver != moving) ) continue;
+			if ( !InRange(*this,link.sender) || !InRange(*this,link.receiver) ) return false;
+			Chamber next = *this;
+			next.items[moving] = item;
+			Item &plate = next.items[link.sender], &target = next.items[link.receiver];
+			if ( moving == link.sender && VerticalLaunch(plate) )
+				MoveCatapultTarget(grid,plate,target);
+			FinishCatapultMove(grid,plate,target);
+			if ( !CheckPlacement(next,catalog) ) return false;
+			*this = std::move(next);
+			return true;
+		}
+		return false;
+	}
 	if ( item.type == "ITEM_RAIL_PLATFORM" || item.type == "ITEM_PISTON_PLATFORM" || IsBarrier(item) )
 	{
 		Chamber next = *this;
@@ -674,6 +699,7 @@ bool Chamber::SetVolume( const Catalog &catalog, Cell lo, Cell hi, bool solid )
 					changed = true;
 				}
 			}
+	RefreshCatapultTargets(next);
 	if ( !changed || !next.Valid(catalog) )
 		return false;
 	*this = std::move(next);
@@ -719,6 +745,16 @@ bool Chamber::SetProperty( const Catalog &catalog, int index, const std::string 
 	if ( IsExitDoor(next.items[index]) ) SetExitOpen(next,index,ExitOpen(next.items[index]));
 	for ( const Connection &link : connections )
 	{
+		if ( link.type == Target && key == "ITEM_PROPERTY_VERTICAL_ALIGNMENT" &&
+		     (index == link.sender || index == link.receiver) )
+		{
+			if ( !InRange(next,link.sender) || !InRange(next,link.receiver) || (value != "0" && value != "1") )
+				return false;
+			Item &plate = next.items[link.sender];
+			if ( value == "1" && !Basis(plate.angles).z.z ) return false;
+			SetVerticalLaunch(grid,plate,next.items[link.receiver],value == "1");
+			continue;
+		}
 		if ( link.type != CubeDropper && link.type != PaintDropper ) continue;
 		int other = index == link.sender ? link.receiver : index == link.receiver ? link.sender : -1;
 		if ( !InRange(next,other) ) continue;
@@ -867,6 +903,7 @@ bool Chamber::EditFaces( const Catalog &catalog, std::vector<Cell> &selection, i
 		     dropper.pos.x == parent.pos.x && dropper.pos.y == parent.pos.y )
 			dropper.pos = FindSupport(next.grid,parent.pos,1);
 	}
+	RefreshCatapultTargets(next);
 	if ( !next.Valid(catalog) ) return false;
 	*this = std::move(next);
 	for ( Cell &p : selection ) p = p+shift+delta;

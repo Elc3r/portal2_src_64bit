@@ -105,7 +105,7 @@ private:
 	SelectionCursor cursor;
 	std::vector<Cell> selection;
 	bool selecting = false;
-	bool rotating = false, dragging = false, copying = false;
+	bool rotating = false, dragging = false, copying = false, aiming = false;
 	int connectFrom = -1;
 	MapBudget budget;
 	int pressX = 0, pressY = 0;

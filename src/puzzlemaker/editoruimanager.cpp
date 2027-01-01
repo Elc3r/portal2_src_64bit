@@ -663,7 +663,9 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 		const auto &def = catalog.at(item.type);
 		const SubType *sub = item.Variant(def);
 		hint = Translate(localize,sub ? "#"+sub->name : "",def.type);
-		if ( def.copyable ) hint += L"   |   "+CaptionText(localize,{"Hint_Edit_12","Ctrl-drag to duplicate"});
+		if ( item.type == "ITEM_CATAPULT_TARGET" )
+			hint = CaptionText(localize,{"Hint_Edit_41","Drag the target back onto its faith plate for a vertical launch."});
+		else if ( def.copyable ) hint += L"   |   "+CaptionText(localize,{"Hint_Edit_12","Ctrl-drag to duplicate"});
 		else if ( !def.inputs.empty() ) hint += L"   |   "+CaptionText(localize,{"Hint_Edit_35","K to connect"});
 	}
 	if ( !selection.empty() )
@@ -691,7 +693,7 @@ void CPuzzleMaker::ClearSelection()
 	connectFrom = selected = tile = face = -1;
 	selection.clear();
 	cursor.Clear();
-	selecting = dragging = rotating = copying = false;
+	selecting = dragging = rotating = copying = aiming = false;
 }
 
 void CPuzzleMaker::SelectAll()
@@ -747,6 +749,7 @@ void CPuzzleMaker::RefreshIssues( bool reset )
 
 void CPuzzleMaker::Changed( bool connectionsOnly )
 {
+	aiming = false;
 	confirmQuitUntil = 0;
 	dirty = previewDirty = true;
 	info.m_bIsCoop = chamber.Cooperative();
@@ -883,11 +886,22 @@ void CPuzzleMaker::Submit( int x, int y )
 		auto s = sounds.find("SOUND_CREATED");
 		if ( s != sounds.end() ) Play(s->second.c_str());
 	}
+	const bool newPlate = tile >= 0 && item.type == "ITEM_CATAPULT" && side != 5;
 	tile = face = -1;
 	selection.clear();
 	cursor.Clear();
 	copying = false;
 	Changed();
+	// CreateCatapultTarget (Mach-O 0xa95e7) selects the new target
+	// for the next placement, even when the plate obscures its mesh.
+	if ( newPlate )
+		for ( const Connection &link : chamber.connections )
+			if ( link.sender == selected && link.type == "CONNECTION_CATAPULT_TARGET" )
+			{
+				selected = link.receiver;
+				aiming = true;
+				break;
+			}
 }
 
 void CPuzzleMaker::OnCursorMoved( int x, int y )
@@ -937,7 +951,7 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	{
 		if ( !context.empty() ) { CloseContext(); return; }
 		if ( OverChrome() ) { menu = -1; return; }
-		if ( dragging || copying || connectFrom >= 0 || tile >= 0 ) { ClearSelection(); return; }
+		if ( dragging || copying || aiming || connectFrom >= 0 || tile >= 0 ) { ClearSelection(); return; }
 		pressX = mouseX;
 		pressY = mouseY;
 		rightClick = code == MOUSE_RIGHT;
@@ -951,7 +965,7 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	if ( ClickOption() ) return;
 	int slot = TileAt(mouseX,mouseY);
 	if ( slot >= 0 ) { ClearSelection(); tile = slot; dragging = true; return; }
-	if ( tile >= 0 || copying ) { dragging = true; return; }
+	if ( tile >= 0 || copying || aiming ) { dragging = true; return; }
 	int hit;
 	selection.clear();
 	selecting = false;
@@ -1000,7 +1014,7 @@ void CPuzzleMaker::OnMouseReleased( ButtonCode_t code )
 	if ( code == MOUSE_LEFT ) selecting = false;
 	if ( code == MOUSE_LEFT && dragging )
 	{
-		if ( tile >= 0 || copying || abs(mouseX-pressX)+abs(mouseY-pressY) > 4 ) Submit(mouseX,mouseY);
+		if ( tile >= 0 || copying || aiming || abs(mouseX-pressX)+abs(mouseY-pressY) > 4 ) Submit(mouseX,mouseY);
 		dragging = false;
 		HoverChrome(mouseX,mouseY);
 	}

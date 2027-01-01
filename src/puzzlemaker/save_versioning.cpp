@@ -257,6 +257,7 @@ void WritePuzzle( KeyValues &root, const Chamber &c, const PuzzleFilesInfo_t &in
 		k->SetString("LocalPos",vec);
 		// SaveExtraData (Mach-O 0x332ad). The spelling is part of the P2C format.
 		k->SetInt("ConnectionVisiblity",int32_t(item.visibility));
+		if ( item.type == "ITEM_CATAPULT" ) k->SetFloat("CatapultHeight",item.catapultHeight);
 		for ( const auto &field : item.properties )
 			k->SetString(field.first.c_str(),field.second.c_str());
 	}
@@ -293,13 +294,19 @@ bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &d
 		int32_t visibility = k->GetInt("ConnectionVisiblity",0);
 		if ( visibility < 0 || visibility > 2 ) return false;
 		item.visibility = ConnectionVisibility(visibility);
+		// SaveExtraData / LoadExtraData (ELF 0xd3530 / 0xd3570).
+		if ( item.type == "ITEM_CATAPULT" )
+		{
+			item.catapultHeight = k->GetFloat("CatapultHeight",3.0f);
+			if ( !std::isfinite(item.catapultHeight) ) return false;
+		}
 		if ( sscanf(k->GetString("LocalPos","0 0 0"),"%f %f %f",&item.local[0],&item.local[1],&item.local[2]) != 3 )
 			return false;
 		for ( float f : item.local )
 			if ( !std::isfinite(f) ) return false;
 		for ( KeyValues *v = k->GetFirstValue(); v; v = v->GetNextValue() )
 		{
-			bool reserved = false;
+			bool reserved = item.type == "ITEM_CATAPULT" && !V_stricmp(v->GetName(),"CatapultHeight");
 			for ( const char *key : { "Index", "Type", "VoxelPos", "LocalPos", "Angles", "Deletable", "ConnectionVisiblity" } )
 				reserved |= !V_stricmp(key,v->GetName());
 			if ( !reserved )

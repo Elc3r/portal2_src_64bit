@@ -1,4 +1,6 @@
 #include "itemexitdoor.h"
+#include "itemcatapult.h"
+#include <cstdlib>
 #include "itembarrieranchor.h"
 #include "itembarrierhazard.h"
 #include "itemrailplatform.h"
@@ -589,6 +591,53 @@ struct Viewport::Scene
 		BuildModel(item,def,index,selected,model < 0 ? 0 : model);
 	}
 
+	template <typename Curve>
+	void DottedArc( Triangles &lines, Color color, Curve at )
+	{
+		for ( int i = 0; i < 21; i += 2 )
+		{
+			Vector a = at(i/21.0f), b = at((i+1)/21.0f);
+			Vector width = CrossProduct(b-a,camera.forward);
+			VectorNormalize(width);
+			Quad(lines,(a+b)*0.5f,(b-a)*0.5f,width*0.029f,-camera.forward,color);
+		}
+	}
+
+	// RenderArc (ELF 0xd0340) samples the same 21 intervals as paint.
+	// Use distance/speed for flight time and an upward velocity offset
+	// that brings the arc back to the target at the end of the flight.
+	void CatapultArc( const Item &plate, const Item &target, bool selected )
+	{
+		const Cell n = Basis(plate.angles).z, t = Basis(target.angles).z;
+		if ( n == t && plate.pos == target.pos ) return;
+		Vector start = Point(plate.pos)+Vector(0.5f,0.5f,0.5f)-Point(n)*0.5f;
+		Vector end = Point(target.pos)+Vector(0.5f,0.5f,0.5f)-Point(t)*0.5f;
+		Vector delta = end-start;
+		Color color(255,255,255,selected ? 255 : 75);
+		if ( OppositeTarget(plate,target) || n.z < 0 )
+		{
+			// GetCatapultHandlePosition (Mach-O 0xaa1e5) uses the apex
+			// as the end of the guide for a vertical launch.
+			if ( OppositeTarget(plate,target) )
+			{
+				delta = Point(n)*plate.catapultHeight;
+				color = Color(85,91,99,255);
+			}
+			else color = Color(255,70,55,255);
+			DottedArc(guides,color,[&]( float u ) { return start+delta*u; });
+			return;
+		}
+		auto prop = plate.properties.find("ITEM_PROPERTY_CATAPULT_SPEED");
+		float speed = prop == plate.properties.end() ? 500.0f : std::strtof(prop->second.c_str(),nullptr);
+		if ( !std::isfinite(speed) || speed <= 0 ) return;
+		float time = MAX(1.0f,delta.Length())*128.0f/speed;
+		float lift = 300.0f/128.0f*time*time;
+		if ( !std::isfinite(lift) || lift > 4*Grid::MaxSize ) return;
+		DottedArc(guides,color,[&]( float u ) {
+			return start + delta*u + Vector(0,0,lift*u*(1-u));
+		});
+	}
+
 	void PaintArc( Triangles &lines, const Item &dropper, const Item &splat, Color color )
 	{
 		// ELF 0xdf810 draws alternating segments of a 21-step arc. The
@@ -601,13 +650,7 @@ struct Viewport::Scene
 		auto at = [&]( float t ) {
 			return start + normal*(travel*t) + Vector(0,0,(target.z-start.z)*t*t);
 		};
-		for ( int i = 0; i < 21; i += 2 )
-		{
-			Vector a = at(i/21.0f), b = at((i+1)/21.0f);
-			Vector width = CrossProduct(b-a,camera.forward);
-			VectorNormalize(width);
-			Quad(lines,(a+b)*0.5f,(b-a)*0.5f,width*0.029f,-camera.forward,color);
-		}
+		DottedArc(lines,color,at);
 	}
 
 	void CacheIndicators( const Chamber &chamber, const Catalog &catalog )
@@ -669,6 +712,11 @@ struct Viewport::Scene
 			if ( !chamber.items[link.sender].Active() || !chamber.items[link.receiver].Active() )
 				continue;
 			bool active = link.sender == selected || link.receiver == selected;
+			if ( link.type == "CONNECTION_CATAPULT_TARGET" )
+			{
+				CatapultArc(chamber.items[link.sender],chamber.items[link.receiver],active);
+				continue;
+			}
 			if ( !active && link.type != "CONNECTION_STANDARD" && link.type != "CONNECTION_TBEAM_POLARITY" )
 				continue;
 			Color color = active ? Color(255,176,35,255) : Color(65,194,249,255);

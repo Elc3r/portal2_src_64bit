@@ -152,6 +152,7 @@ struct Item
 	std::string type;
 	Cell pos, angles;
 	float local[3] = {};
+	float catapultHeight = 3.0f;
 	bool deletable = true;
 	Fields properties;
 	bool Active() const;

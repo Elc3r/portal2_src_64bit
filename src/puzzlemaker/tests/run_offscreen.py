@@ -12,6 +12,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
+scenarios.add_argument("--catapult", action="store_true", help="Place a faith plate and move its target")
 scenarios.add_argument("--errors", action="store_true", help="Repair a floating button and check icon animation and VMF export")
 scenarios.add_argument("--context", action="store_true", help="Check context menus, properties, connections and volume edits (requires libjpeg development files)")
 scenarios.add_argument("--keys", action="store_true", help="Check keyboard action cancellation, switching views and undo")
@@ -38,6 +39,8 @@ scenario = "peti_preview.txt" if preview else "peti_reconstruct.txt"
 width, height = (960, 540) if args.ui else (640, 480)
 if args.ui:
     scenario = "peti_ui.txt"
+if args.catapult:
+    scenario = "peti_catapult.txt"
 if args.errors:
     scenario = "peti_errors.txt"
     floating = game / "sdk_content/puzzles" / f"{prefix}_floating.p2c"
@@ -105,6 +108,31 @@ def check_frames(*states):
 
 
 console = (run / "console.log").read_text(errors="replace")
+if args.catapult:
+    def plate_pair(name):
+        data = (run / f"{prefix}_{name}.p2c").read_text()
+        items = [dict(re.findall(r'"([^"]+)"\s+"([^"]*)"', item))
+                 for item in re.findall(r'"Item"\s*\{([^}]+)\}', data)]
+        pair = {item["Type"]: item for item in items if item["Type"].startswith("ITEM_CATAPULT")}
+        check(len(pair) == 2 and "CONNECTION_CATAPULT_TARGET" in data, "Plate or target missing")
+        plate = pair["ITEM_CATAPULT"]
+        check(plate["VoxelPos"] == "4 3 0" and float(plate["CatapultHeight"]) == 3, "Plate moved while aiming")
+        return plate, pair["ITEM_CATAPULT_TARGET"]
+
+    for name, pos, vertical in (("initial", "4 3 0", "0"), ("aimed", "1 5 0", "0"), ("vertical_data", "4 3 3", "1")):
+        plate, target = plate_pair(name)
+        check(target["VoxelPos"] == pos, f"Wrong target after {name}")
+        check(plate["ITEM_PROPERTY_VERTICAL_ALIGNMENT"] == target["ITEM_PROPERTY_VERTICAL_ALIGNMENT"] == vertical,
+              f"Alignment mismatch after {name}")
+    for name, motion, physics, player in (("aimed", "angled", 203.961, 200.36),
+                                          ("straight", "straightup", 678.8225, 480.0)):
+        vmf = (run / f"{prefix}_{name}.vmf").read_text()
+        check(f"instance:animate_{motion}_relay" in vmf, f"Wrong launch relay in {name}")
+        for key, expected in (("physicsSpeed", physics), ("playerSpeed", player)):
+            match = re.search(rf'"{key}"\s+"([^"]+)"', vmf)
+            check(match and abs(float(match[1])-expected) < 0.001, f"Wrong {key} in {name}")
+    print("Faith plate placement, target drag, vertical snap, P2C reload and separate trigger speeds passed")
+    sys.exit(0)
 if args.errors:
     check("[PuzzleMaker] Cannot load ErrorState" not in console, "Missing error icon")
     check("Export failed" in console and not (run / f"{prefix}_blocked.vmf").exists(), "Exported invalid chamber")

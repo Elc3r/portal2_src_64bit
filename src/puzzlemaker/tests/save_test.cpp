@@ -153,6 +153,22 @@ int main()
 				assert(a.solid == b.solid);
 				for ( int i = 0; i < 3; ++i ) assert(a.portal[i] == b.portal[i]);
 			}
+	{
+		Chamber plates, copy;
+		plates.Initialize();
+		plates.items[0].type = "ITEM_CATAPULT";
+		plates.items[0].catapultHeight = 2.375f;
+		KeyValues::AutoDelete data("portal2_puzzle");
+		WritePuzzle(*data,plates,info,false);
+		KeyValues *first = data->FindKey("Items/Item");
+		assert(first && first->GetFloat("CatapultHeight") == 2.375f);
+		assert(ReadPuzzle(*data,copy,result,dirty) && copy.items[0].catapultHeight == 2.375f);
+		assert(!copy.items[0].properties.count("CatapultHeight"));
+		KeyValues *height = first->FindKey("CatapultHeight");
+		first->RemoveSubKey(height);
+		height->deleteThis();
+		assert(ReadPuzzle(*data,copy,result,dirty) && copy.items[0].catapultHeight == 3.0f);
+	}
 	parsed->SetString("Voxels/Solid/Z0/Y0","f1");
 	assert(!ReadPuzzle(*parsed,loaded,result,dirty));
 	assert(loaded.grid.Size() == Cell(25,6,4));
