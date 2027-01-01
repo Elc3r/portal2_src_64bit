@@ -58,6 +58,33 @@ float CatapultSpeed( const Item &plate, const Item &target, float height, Launch
 	return std::sqrt(dx*dx+dy*dy+dz*dz)*128.0f/(up+down);
 }
 
+// ComputeCatapultApexHeightFromHandle (ELF 0xd0690, Mach-O 0xaab40).
+// The grip is at half flight time, which differs from the apex whenever
+// the two surfaces have different heights. Z is relative to the launch.
+bool AdjustCatapultHeight( Item &plate, const Item &target, float midpointZ )
+{
+	if ( !std::isfinite(midpointZ) ) return false;
+	const Cell start = FaceCenter(plate), end = FaceCenter(target);
+	if ( start == end ) return false;
+	float height;
+	if ( VerticalLaunch(plate) )
+		height = midpointZ*Basis(plate.angles).z.z;
+	else
+	{
+		// Fit z(u) = a*u²+b*u at u = 0, 0.5 and 1. Restrict its
+		// maximum to the part of the curve between the two items.
+		const float dz = (end.z-start.z)*0.5f;
+		const float a = 2*dz - 4*midpointZ, b = 4*midpointZ - dz;
+		height = std::max(0.0f,dz);
+		if ( a < 0 && b > 0 && b < -2*a )
+			height = -b*b/(4*a);
+	}
+	if ( !std::isfinite(height) ) return false;
+	plate.catapultHeight = height;
+	AdjustSpeed(plate,target);
+	return true;
+}
+
 bool VerticalLaunch( const Item &plate )
 {
 	auto property = plate.properties.find(Vertical);

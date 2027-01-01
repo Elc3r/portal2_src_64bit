@@ -107,6 +107,18 @@ def check_frames(*states):
     subprocess.run([checker, *shots], check=True)
 
 
+def compile_chamber(state):
+    if not (game / "bin/portal2.fgd").is_file() or not (game / "sdk_content/maps/instances/p2editor").is_dir():
+        return None
+    base = run / f"{prefix}_{state}"
+    env = dict(os.environ, TMPDIR=str(run), LD_LIBRARY_PATH=str(game / "bin") + ":" + os.getenv("LD_LIBRARY_PATH", ""))
+    with base.with_suffix(".log").open("w") as out:
+        subprocess.run([game / "bin/vbsp_linux", "-entity_limit", "1750", "-game", mod, base.with_suffix(".vmf")],
+                       cwd=game, check=True, stdout=out, stderr=subprocess.STDOUT, env=env, timeout=90)
+    check(base.with_suffix(".prt").is_file() and not base.with_suffix(".lin").exists(), "Chamber leak")
+    return base.with_suffix(".bsp").read_bytes()
+
+
 console = (run / "console.log").read_text(errors="replace")
 if args.catapult:
     def plate_pair(name):
@@ -116,7 +128,7 @@ if args.catapult:
         pair = {item["Type"]: item for item in items if item["Type"].startswith("ITEM_CATAPULT")}
         check(len(pair) == 2 and "CONNECTION_CATAPULT_TARGET" in data, "Plate or target missing")
         plate = pair["ITEM_CATAPULT"]
-        check(plate["VoxelPos"] == "4 3 0" and float(plate["CatapultHeight"]) == 3, "Plate moved while aiming")
+        check(plate["VoxelPos"] == "4 3 0", "Plate moved while aiming")
         return plate, pair["ITEM_CATAPULT_TARGET"]
 
     for name, pos, vertical in (("initial", "4 3 0", "0"), ("aimed", "1 5 0", "0"), ("vertical_data", "4 3 3", "1")):
@@ -124,14 +136,24 @@ if args.catapult:
         check(target["VoxelPos"] == pos, f"Wrong target after {name}")
         check(plate["ITEM_PROPERTY_VERTICAL_ALIGNMENT"] == target["ITEM_PROPERTY_VERTICAL_ALIGNMENT"] == vertical,
               f"Alignment mismatch after {name}")
+    check_frames("plate", "trajectory", "lowered", "vertical")
+    original, destination = plate_pair("aimed")
+    lowered, after_drag = plate_pair("adjusted")
+    check(destination == after_drag and float(original["CatapultHeight"]) == 3, "Height drag moved an endpoint")
+    check(1.65 < float(lowered["CatapultHeight"]) < 1.75, "Grip missed the new height")
+    check(270 < float(lowered["ITEM_PROPERTY_CATAPULT_SPEED"]) < 272, "Launch speed did not follow height")
+    check(plate_pair("reverted") == (original, destination), "Undo did not restore both height and speed")
     for name, motion, physics, player in (("aimed", "angled", 203.961, 200.36),
                                           ("straight", "straightup", 678.8225, 480.0)):
         vmf = (run / f"{prefix}_{name}.vmf").read_text()
         check(f"instance:animate_{motion}_relay" in vmf, f"Wrong launch relay in {name}")
+        bsp = compile_chamber(name)
         for key, expected in (("physicsSpeed", physics), ("playerSpeed", player)):
             match = re.search(rf'"{key}"\s+"([^"]+)"', vmf)
             check(match and abs(float(match[1])-expected) < 0.001, f"Wrong {key} in {name}")
-    print("Faith plate placement, target drag, vertical snap, P2C reload and separate trigger speeds passed")
+            if bsp is not None:
+                check(f'"{key}" "{match[1]}"'.encode() in bsp, f"Lost {key} in compiled chamber {name}")
+    print("Faith plate targeting, height drag, undo, vertical snap, P2C reload and separate trigger speeds passed")
     sys.exit(0)
 if args.errors:
     check("[PuzzleMaker] Cannot load ErrorState" not in console, "Missing error icon")
@@ -212,14 +234,8 @@ if args.context:
         check(vmf.count("signage/shape05") == (2 if visibility == 1 else 0), f"Wrong sign count in {state}")
         # EmbeddingHull replaces the wall brush around the exit. Check
         # that VBSP resolves a real side for each sign in the compiled map.
-        if (game / "bin/portal2.fgd").is_file() and (game / "sdk_content/maps/instances/p2editor").is_dir():
-            base = run / f"{prefix}_{state}"
-            env = dict(os.environ, TMPDIR=str(run), LD_LIBRARY_PATH=str(game / "bin") + ":" + os.getenv("LD_LIBRARY_PATH", ""))
-            with base.with_suffix(".log").open("w") as out:
-                subprocess.run([game / "bin/vbsp_linux", "-entity_limit", "1750", "-game", mod, base.with_suffix(".vmf")],
-                               cwd=game, check=True, stdout=out, stderr=subprocess.STDOUT, env=env, timeout=90)
-            bsp = base.with_suffix(".bsp").read_bytes()
-            check(base.with_suffix(".prt").is_file() and not base.with_suffix(".lin").exists(), "Chamber leak")
+        bsp = compile_chamber(state)
+        if bsp is not None:
             check(b"doorexit1-counter" in bsp, "Missing compiled exit logic")
             offset, length = struct.unpack_from("<ii", bsp, 8 + 16 * 45)  # LUMP_OVERLAYS, doverlay_t
             check(length == 352 * (4 if visibility == 1 else 2), f"Incorrect BSP overlays for {state}")

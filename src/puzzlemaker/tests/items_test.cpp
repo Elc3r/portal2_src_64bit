@@ -1,5 +1,6 @@
 #include "../datamodel.h"
 #include "../itemexitdoor.h"
+#include "../itemcatapult.h"
 #include "../vmf.h"
 #include <cstdio>
 #include <cmath>
@@ -268,6 +269,23 @@ int main( int argc, char **argv )
 		CHECK( check.items[4].properties.at(vertical) == "0" );
 		CHECK( check.SetProperty(catalog,4,vertical,"1") && check.items[4].pos == Cell(3,3,3) );
 		CHECK( check.Valid(catalog) );
+	}
+	{
+		Item plate = Make("ITEM_CATAPULT",{4,3,0});
+		Item target = Make("ITEM_CATAPULT_TARGET",{2,3,0});
+		CHECK( AdjustCatapultHeight(plate,target,2) && plate.catapultHeight == 2 );
+		CHECK( AdjustCatapultHeight(plate,target,-1) && plate.catapultHeight == 0.5f );
+		// With the endpoint two cells higher the handle is at half
+		// flight time. The apex lies beyond it at 2.25 cells.
+		target.pos.z = 2;
+		CHECK( AdjustCatapultHeight(plate,target,2) && plate.catapultHeight == 2.25f );
+		CHECK( AdjustCatapultHeight(plate,target,0) && plate.catapultHeight == 2 );
+		CHECK( !AdjustCatapultHeight(plate,target,NAN) && plate.catapultHeight == 2 );
+		target.pos = plate.pos;
+		CHECK( !AdjustCatapultHeight(plate,target,2) );
+		SetVerticalLaunch(c.grid,plate,target,true);
+		CHECK( AdjustCatapultHeight(plate,target,1.5f) && plate.catapultHeight == 1.5f );
+		CHECK( std::fabs(CatapultSpeed(plate,target,plate.catapultHeight,LaunchBody::Physics)-480.0f) < 0.01f );
 	}
 	{
 		Chamber check = c;

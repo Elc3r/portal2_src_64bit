@@ -88,6 +88,27 @@ static int HeartPixels( const ContextFrame &frame, int x0, int y0 )
 
 int main( int argc, char **argv )
 {
+	if ( argc == 5 )
+	{
+		auto yellow = []( const ContextFrame &frame, int cx, int cy ) {
+			int count = 0;
+			for ( int y = cy-9; y <= cy+9; ++y )
+				for ( int x = cx-9; x <= cx+9; ++x )
+				{
+					const auto *rgb = &frame.data[(frame.width*y+x)*3];
+					if ( rgb[0] > 120 && rgb[1] > 100 && rgb[0]-rgb[2] > 55 && rgb[1]-rgb[2] > 40 )
+						++count;
+				}
+			return count;
+		};
+		ContextFrame placed(argv[1]), aimed(argv[2]), lowered(argv[3]), vertical(argv[4]);
+		const int initial = yellow(placed,268,195), before = yellow(aimed,268,195);
+		const int after = yellow(lowered,269,236), straight = yellow(vertical,330,200);
+		std::printf("Height grip pixels at placement %d, aimed %d, lowered %d, vertical %d\n",
+		            initial,before,after,straight);
+		return initial == 0 && before >= 15 && after >= 15 && straight >= 15 &&
+		       yellow(lowered,268,195) == 0 && yellow(aimed,269,236) == 0 ? 0 : 1;
+	}
 	if ( argc == 4 )
 	{
 		// The alert is a small self-illuminated white sign above the button.

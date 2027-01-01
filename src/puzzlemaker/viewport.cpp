@@ -223,6 +223,29 @@ struct Viewport::Scene
 	std::map<std::string,SurfaceMaterial> materialsByName;
 	std::map<IMaterial *,Triangles> batches;
 	Triangles glow, panes, rim, guides, shadow;
+	struct CatapultGrip
+	{
+		int sender = -1, receiver = -1;
+		Vector position;
+	} grip, pressed;
+	Item previewPlate;
+	float pressHeight = 0;
+	Triangles gripMesh;
+
+	// DragCatapultHandle (ELF 0x125c30). The plane contains world Z
+	// and faces the eye at the initial grip position.
+	bool GripHeight( int x, int y, float &height ) const
+	{
+		Vector normal = camera.eye-pressed.position;
+		normal.z = 0;
+		Vector ray = camera.Ray(x,y);
+		float denom = DotProduct(normal,ray);
+		if ( denom >= -1e-5f ) return false;
+		float t = -normal.LengthSqr()/denom;
+		height = camera.eye.z + t*ray.z;
+		return std::isfinite(height);
+	}
+
 	std::vector<Hit> hits;
 	bool routesCached = false;
 	ConnectionSigns signs;
@@ -603,10 +626,31 @@ struct Viewport::Scene
 		}
 	}
 
+	// DrawHandles (Mach-O 0x11a3e4). Hide the height control when
+	// looking nearly parallel to the drag axis.
+	void BuildCatapultGrip( const Connection &link, const Vector &position )
+	{
+		if ( fabsf(camera.forward.z) >= 0.97f ) return;
+		const Mesh &mesh = ModelMesh("handle_grip_sphere.3ds");
+		if ( mesh.vertices.empty() ) return;
+		grip.sender = link.sender;
+		grip.receiver = link.receiver;
+		grip.position = position;
+		for ( const Vertex &v : mesh.vertices )
+		{
+			Vector normal(v.normal[0],v.normal[1],v.normal[2]);
+			Vector local(v.position[0],v.position[1],v.position[2]);
+			float light = MAX(0.0f,DotProduct(normal,Vector(-0.4f,-0.5f,0.76f)));
+			int shade = 160+int(94*light);
+			gripMesh.push_back({position+local,normal,v.uv[0],1-v.uv[1],
+			                    Color(shade,shade*228/255,shade*68/255)});
+		}
+	}
+
 	// RenderArc (ELF 0xd0340) samples the same 21 intervals as paint.
 	// Use distance/speed for flight time and an upward velocity offset
 	// that brings the arc back to the target at the end of the flight.
-	void CatapultArc( const Item &plate, const Item &target, bool selected )
+	void CatapultArc( const Connection &link, const Item &plate, const Item &target, bool selected )
 	{
 		const Cell n = Basis(plate.angles).z, t = Basis(target.angles).z;
 		if ( n == t && plate.pos == target.pos ) return;
@@ -614,14 +658,16 @@ struct Viewport::Scene
 		Vector end = Point(target.pos)+Vector(0.5f,0.5f,0.5f)-Point(t)*0.5f;
 		Vector delta = end-start;
 		Color color(255,255,255,selected ? 255 : 75);
-		if ( OppositeTarget(plate,target) || n.z < 0 )
+		const bool opposite = OppositeTarget(plate,target);
+		if ( opposite || n.z < 0 )
 		{
 			// GetCatapultHandlePosition (Mach-O 0xaa1e5) uses the apex
 			// as the end of the guide for a vertical launch.
-			if ( OppositeTarget(plate,target) )
+			if ( opposite )
 			{
 				delta = Point(n)*plate.catapultHeight;
 				color = Color(85,91,99,255);
+				if ( selected ) BuildCatapultGrip(link,start+delta);
 			}
 			else color = Color(255,70,55,255);
 			DottedArc(guides,color,[&]( float u ) { return start+delta*u; });
@@ -633,9 +679,11 @@ struct Viewport::Scene
 		float time = MAX(1.0f,delta.Length())*128.0f/speed;
 		float lift = 300.0f/128.0f*time*time;
 		if ( !std::isfinite(lift) || lift > 4*Grid::MaxSize ) return;
-		DottedArc(guides,color,[&]( float u ) {
+		auto point = [&]( float u ) {
 			return start + delta*u + Vector(0,0,lift*u*(1-u));
-		});
+		};
+		DottedArc(guides,color,point);
+		if ( selected ) BuildCatapultGrip(link,point(0.5f));
 	}
 
 	void PaintArc( Triangles &lines, const Item &dropper, const Item &splat, Color color )
@@ -714,7 +762,8 @@ struct Viewport::Scene
 			bool active = link.sender == selected || link.receiver == selected;
 			if ( link.type == "CONNECTION_CATAPULT_TARGET" )
 			{
-				CatapultArc(chamber.items[link.sender],chamber.items[link.receiver],active);
+				const Item &plate = pressed.sender == link.sender ? previewPlate : chamber.items[link.sender];
+				CatapultArc(link,plate,chamber.items[link.receiver],active);
 				continue;
 			}
 			if ( !active && link.type != "CONNECTION_STANDARD" && link.type != "CONNECTION_TBEAM_POLARITY" )
@@ -846,9 +895,74 @@ void Viewport::Shutdown()
 void Viewport::InvalidateRoutes( bool connectionsOnly )
 {
 	if ( !scene ) return;
+	CancelCatapultDrag();
+	scene->grip.sender = -1;
 	if ( !connectionsOnly ) scene->hearts.Reset();
 	scene->routes.clear();
 	scene->routesCached = false;
+}
+
+bool Viewport::OverCatapultGrip( int x, int y ) const
+{
+	if ( !scene || scene->grip.sender < 0 ) return false;
+	const Vector ray = scene->camera.Ray(x,y);
+	const Vector delta = scene->grip.position-scene->camera.eye;
+	float t = DotProduct(delta,ray)/ray.LengthSqr();
+	return t > 0 && (delta-ray*t).LengthSqr() <= 0.18f*0.18f;
+}
+
+bool Viewport::BeginCatapultDrag( const Chamber &room, int selected, int x, int y )
+{
+	if ( !OverCatapultGrip(x,y) ) return false;
+	const auto &grip = scene->grip;
+	if ( (selected != grip.sender && selected != grip.receiver) ||
+	     size_t(grip.sender) >= room.items.size() || size_t(grip.receiver) >= room.items.size() ) return false;
+	scene->pressed = grip;
+	if ( !scene->GripHeight(x,y,scene->pressHeight) )
+	{
+		CancelCatapultDrag();
+		return false;
+	}
+	scene->previewPlate = room.items[grip.sender];
+	return true;
+}
+
+bool Viewport::DragCatapult( const Chamber &room, int x, int y )
+{
+	if ( !scene || scene->pressed.sender < 0 ) return false;
+	float z;
+	if ( scene->GripHeight(x,y,z) && size_t(scene->pressed.receiver) < room.items.size() )
+	{
+		// Returning the mouse to its original position must not replace
+		// a loaded chamber's precise height with a rounded speed inverse.
+		if ( z == scene->pressHeight )
+		{
+			scene->previewPlate = room.items[scene->pressed.sender];
+			return true;
+		}
+		Item &plate = scene->previewPlate;
+		float start = plate.pos.z+0.5f-0.5f*Basis(plate.angles).z.z;
+		AdjustCatapultHeight(plate,room.items[scene->pressed.receiver],
+		                     scene->pressed.position.z - start + (z-scene->pressHeight));
+	}
+	return true;
+}
+
+bool Viewport::FinishCatapultDrag( Chamber &room, History &history )
+{
+	if ( !scene || scene->pressed.sender < 0 ) return false;
+	const int index = scene->pressed.sender;
+	CancelCatapultDrag();
+	if ( size_t(index) >= room.items.size() ||
+	     fabsf(room.items[index].catapultHeight-scene->previewPlate.catapultHeight) < 0.0001f ) return false;
+	history.Record(room);
+	room.items[index] = std::move(scene->previewPlate);
+	return true;
+}
+
+void Viewport::CancelCatapultDrag()
+{
+	if ( scene ) scene->pressed.sender = -1;
 }
 
 void Viewport::Orbit( int dx, int dy )
@@ -980,6 +1094,8 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	scene->outlines.clear();
 	scene->rim.clear();
 	scene->guides.clear();
+	scene->gripMesh.clear();
+	scene->grip.sender = -1;
 	scene->shadow.clear();
 	scene->BuildFootprint(chamber.grid);
 	scene->BuildWalls(chamber.grid);
@@ -1030,6 +1146,7 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	if ( !scene->outlines.empty() ) Draw(ctx,scene->Material("antline_circle_hollow.png"),scene->outlines);
 	if ( !scene->panes.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->panes);
 	if ( !scene->guides.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->guides);
+	if ( !scene->gripMesh.empty() ) Draw(ctx,scene->Material(""),scene->gripMesh);
 	scene->errors.Update(chamber);
 	scene->errors.Draw(ctx,chamber,scene->camera.forward,scene->camera.up);
 	scene->hearts.UpdateConnections(chamber,scene->menuOwner,scene->highlightedConnection);
