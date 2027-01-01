@@ -1,5 +1,7 @@
 #include "datamodel.h"
 #include <array>
+#include <functional>
+#include <queue>
 #include <set>
 #include <utility>
 #include <algorithm>
@@ -163,20 +165,31 @@ std::vector<LineSegment> RouteConnection( const Grid &grid, const Item &sender, 
 		Cell p = face.cell;
 		return 6*(p.x+size.x*(p.y+size.y*p.z))+face.side;
 	};
-	struct Node { Face face; Cell edge; int parent; };
-	std::vector<Node> queue = { { first,{},-1 } };
-	std::vector<bool> visited(6*size.x*size.y*size.z);
-	visited[key(first)] = true;
-	for ( size_t i = 0; i < queue.size(); ++i )
+	// FloodMap (ELF 0x89df0..0x89e38, Mach-O 0x3a0ef..0x3a148)
+	// charges one per step and nine extra for a turn. Our face centers
+	// are eight GetAntLineNode steps apart (Mach-O 0x2059f..0x205af).
+	struct Node { Face face; Cell edge; int parent, firstDir, cost; };
+	std::vector<Node> nodes = { { first,{},-1,-1,0 } };
+	// Until item-specific connector points are available, preserve the
+	// previous first-step preference for equal-cost paths at the destination.
+	using Entry = std::pair<int,int>; // Cost, then stable discovery order.
+	std::priority_queue<Entry,std::vector<Entry>,std::greater<Entry>> queue;
+	std::vector<int> best(6*size.x*size.y*size.z,-1);
+	best[key(first)] = 0;
+	queue.emplace(0,0);
+	while ( !queue.empty() )
 	{
-		const Face cur = queue[i].face;
+		const int cost = queue.top().first, i = queue.top().second;
+		queue.pop();
+		const Face cur = nodes[i].face;
+		if ( i != best[key(cur)] ) continue;
 		if ( key(cur) == key(last) )
 		{
 			std::vector<LineSegment> result;
-			for ( int j = int(i); queue[j].parent >= 0; j = queue[j].parent )
+			for ( int j = i; j > 0; j = nodes[j].parent )
 			{
-				const Node &n = queue[j];
-				const Face &prev = queue[n.parent].face;
+				const Node &n = nodes[j];
+				const Face &prev = nodes[n.parent].face;
 				result.push_back({ n.face.cell,n.face.side,n.edge,n.face.Center() });
 				result.push_back({ prev.cell,prev.side,prev.Center(),n.edge });
 			}
@@ -187,14 +200,29 @@ std::vector<LineSegment> RouteConnection( const Grid &grid, const Item &sender, 
 		{
 			if ( dir%3 == cur.side%3 ) continue;
 			Cell step = Grid::Normal(dir);
+			// Compare against the incoming edge on this face so folding
+			// from a floor onto a wall preserves the straight heading.
+			const Cell edge = cur.Center()+step;
+			if ( i && edge == nodes[i].edge ) continue;
+			const bool turn = i && !(nodes[i].edge+step == cur.Center());
+			const int nextCost = cost+8+(turn ? 9 : 0);
 			Cell p = cur.cell+step;
 			Cell corner = p+Grid::Normal(cur.side);
 			Face next = {p,cur.side};
 			if ( grid.Solid(p) ) next = {cur.cell,dir};
 			else if ( !grid.Solid(corner) ) next = {corner,(dir+3)%6};
-			if ( visited[key(next)] ) continue;
-			visited[key(next)] = true;
-			queue.push_back({next,cur.Center()+step,int(i)});
+			const int firstDir = i ? nodes[i].firstDir : dir;
+			const int endpoint = key(next);
+			int &previous = best[endpoint];
+			if ( previous >= 0 )
+			{
+				const Node &prior = nodes[previous];
+				if ( prior.cost < nextCost ) continue;
+				if ( prior.cost == nextCost && (endpoint != key(last) || prior.firstDir <= firstDir) ) continue;
+			}
+			previous = int(nodes.size());
+			queue.emplace(nextCost,previous);
+			nodes.push_back({next,edge,i,firstDir,nextCost});
 		}
 	}
 	return {};

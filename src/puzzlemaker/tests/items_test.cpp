@@ -77,6 +77,32 @@ int main( int argc, char **argv )
 	}
 	CHECK( !stock.grid.Portal(Cell(7,5,1),3) && stock.grid.Portal(Cell(7,4,1),3) );
 
+	// Both routes take five face hops. Heading west first would force
+	// a second turn around the solid tile, so start north instead.
+	{
+		Grid grid = stock.grid;
+		grid.At({2,2,0}).solid = true;
+		const Item sender = Make("ITEM_BUTTON_PEDESTAL",{4,1,0});
+		const Item receiver = Make("ITEM_LIGHT_BRIDGE",{2,4,0});
+		const auto route = RouteConnection(grid,sender,receiver);
+		CHECK( route.size() == 10 );
+		CHECK( route.front().to == Cell(9,4,0) && route[5].to == Cell(9,9,0) );
+		CHECK( route[6].to == Cell(8,9,0) && route.back().to == Cell(5,9,0) );
+		const auto strips = LayoutIndicators({route});
+		int corners = 0;
+		for ( const auto &strip : strips )
+			if ( strip.corner ) ++corners;
+		CHECK( corners == 1 );
+	}
+	// In the playable preview the equal-cost wall alternative crosses
+	// the exit cutout. Keep the existing floor bend for this connection.
+	{
+		const Item sender = Make("ITEM_BUTTON_PEDESTAL",{4,3,0});
+		const auto route = RouteConnection(stock.grid,sender,stock.items[1]);
+		CHECK( route.size() == 10 && route[3].to == Cell(13,7,0) );
+		CHECK( route[4].to == Cell(13,8,0) && route.back().face == 4 );
+	}
+
 	for ( Cell angles : { Cell(), Cell(0,180,180), Cell(-90,0,0), Cell(-90,90,0), Cell(-90,-90,0), Cell(-90,180,0) } )
 	{
 		Item item = Make("ITEM_LIGHT_PANEL",{},angles);
