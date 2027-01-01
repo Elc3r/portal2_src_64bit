@@ -273,7 +273,9 @@ struct Viewport::Scene
 	std::vector<Hit> hits;
 	bool routesCached = false;
 	ConnectionSigns signs;
+	IndicatorPanels panels;
 	IndicatorRoutes routes;
+	std::map<IMaterial *,Triangles> signage;
 	Triangles fullDots, turnDots, outlines;
 
 	IMaterial *Material( const std::string &name, bool translucent = false )
@@ -865,8 +867,20 @@ struct Viewport::Scene
 
 	void CacheIndicators( const Chamber &chamber, const Catalog &catalog )
 	{
+		routes = LayoutIndicators(chamber,catalog,&signs,&panels);
 		routesCached = true;
-		routes = LayoutIndicators(chamber,catalog,&signs);
+	}
+
+	// SignagePanel_t::Init and DrawSignage (ELF 0x8a040 and 0x87000).
+	// The original glTexCoord2f wrapper (Mach-O 0xffda0) inverts V,
+	// putting texture (0,0) at center - u + v just like Quad.
+	void BuildSignage( Cell pos, Cell axis, int face, const char *texture )
+	{
+		const Vector normal = -Point(Grid::Normal(face));
+		const Vector center = Point(pos)/128.0f + normal*0.02f;
+		if ( DotProduct(camera.eye-center,normal) <= 0 ) return;
+		const Vector u = Point(axis)*0.1125f;
+		Quad(signage[Material(texture)],center,u,CrossProduct(normal,u),normal,Color(255,255,255,255));
 	}
 
 	// DrawAntLine (Mach-O 0x3ac50) draws the path texture first, then
@@ -914,28 +928,33 @@ struct Viewport::Scene
 			if ( link.type == "CONNECTION_STANDARD" || link.type == "CONNECTION_TBEAM_POLARITY" )
 			{
 				if ( !routesCached ) CacheIndicators(chamber,catalog);
-				const auto mode = LinkVisibility(chamber.items[link.sender],chamber.items[link.receiver]);
-				if ( mode == ConnectionVisibility::Hidden ) continue;
-				if ( mode == ConnectionVisibility::Signage || signs.count(i) )
+				// Panels can accompany either a dotted path or a pair of shapes.
+				auto panel = panels.find(i);
+				if ( panel != panels.end() && panel->second.type != IndicatorPanelType::None )
 				{
-					auto pair = signs.find(i);
-					if ( pair == signs.end() ) continue;
-					for ( const ConnectionSign &sign : pair->second )
-					{
-						Vector normal = -Point(Grid::Normal(sign.face));
-						Vector center = Point(sign.center)/128.0f + normal*0.01f;
-						if ( DotProduct(camera.eye-center,normal) <= 0 ) continue;
-						Vector u = Point(sign.axis)*0.125f;
-						Quad(batches[Material(sign.texture)],center,u,CrossProduct(normal,u),normal,Color(255,255,255,255));
-					}
-					continue;
+					const IndicatorPanel &p = panel->second;
+					BuildSignage(p.center,p.axis,p.face,p.type == IndicatorPanelType::Timer ?
+					             "signage_indicator_timer.png" : "signage_indicator_unchecked.png");
 				}
+				auto pair = signs.find(i);
+				if ( pair != signs.end() )
+					for ( const ConnectionSign &sign : pair->second )
+						BuildSignage(sign.center,sign.axis,sign.face,sign.texture);
 				// ELF 0x873d3 reads the per-link highlight flag, independently
 				// of endpoint selection. The two RGBA constants are at 0x379cb.
 				color = int(i) == highlightedConnection ? Color(255,148,0,225) : Color(77,238,255,225);
 				auto found = routes.find(i);
 				if ( found != routes.end() )
 					for ( const IndicatorStrip &strip : found->second ) BuildIndicator(strip,color);
+				else if ( active && pair == signs.end() && panel == panels.end() )
+				{
+					// Render (ELF 0x8747a) shows a temporary 3-pixel
+					// guide when a hidden connection's endpoint is selected.
+					auto mount = [](const Item &item) {
+						return Origin(item)-Point(Basis(item.angles).z)*0.5f;
+					};
+					FieldLine(mount(chamber.items[link.sender]),mount(chamber.items[link.receiver]),3,color);
+				}
 				continue;
 			}
 			Vector from = Origin(chamber.items[link.sender]);
@@ -1035,6 +1054,8 @@ void Viewport::InvalidateRoutes( bool connectionsOnly )
 	scene->gripHits.clear();
 	if ( !connectionsOnly ) scene->hearts.Reset();
 	scene->routes.clear();
+	scene->signs.clear();
+	scene->panels.clear();
 	scene->routesCached = false;
 }
 
@@ -1093,6 +1114,8 @@ bool Viewport::DragGrip( const Chamber &room, const Catalog &catalog, int x, int
 		const int step = int(roundf(clamp(delta,-float(Grid::MaxSize),float(Grid::MaxSize))));
 		if ( step == scene->snapped ) return true;
 		scene->snapped = step;
+		// Moving an extent can relocate rail ports or change blocked dots.
+		scene->routesCached = false;
 		scene->preview = room;
 		if ( grip.kind == Scene::Grip::Piston )
 			scene->changed = DragPistonGrip(scene->preview,catalog,grip.owner,grip.id != 0,step);
@@ -1120,6 +1143,7 @@ bool Viewport::FinishGripDrag( Chamber &room, History &history )
 void Viewport::CancelGripDrag()
 {
 	if ( !scene ) return;
+	if ( scene->changed ) scene->routesCached = false;
 	scene->pressed.owner = -1;
 	scene->changed = false;
 }
@@ -1253,6 +1277,7 @@ void Viewport::Render( const Chamber &room, const Catalog &catalog, int selected
 	scene->fullDots.clear();
 	scene->turnDots.clear();
 	scene->outlines.clear();
+	for ( auto &batch : scene->signage ) batch.second.clear();
 	scene->rim.clear();
 	scene->guides.clear();
 	for ( auto &batch : scene->gripMeshes ) batch.second.clear();
@@ -1307,6 +1332,7 @@ void Viewport::Render( const Chamber &room, const Catalog &catalog, int selected
 	if ( !scene->fullDots.empty() ) Draw(ctx,scene->Material("antline_circle_full.png"),scene->fullDots);
 	if ( !scene->turnDots.empty() ) Draw(ctx,scene->Material("antline_circle_aperture.png"),scene->turnDots);
 	if ( !scene->outlines.empty() ) Draw(ctx,scene->Material("antline_circle_hollow.png"),scene->outlines);
+	for ( const auto &batch : scene->signage ) Draw(ctx,batch.first,batch.second);
 	if ( !scene->panes.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->panes);
 	for ( const auto &batch : scene->translucentModels ) Draw(ctx,batch.first,batch.second);
 	if ( !scene->guides.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->guides);

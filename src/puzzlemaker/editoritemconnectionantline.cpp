@@ -1,5 +1,4 @@
 #include "itemrailplatform.h"
-#include <set>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -100,22 +99,45 @@ std::vector<Mount> Mounts( const Chamber &room, int index, const Definition &def
 
 bool ByPriority( const Port &a, const Port &b ) { return a.priority < b.priority; }
 
+// P and S are opposite dot centers of the receiver's 32-unit square.
+// Both are transformed around the same edge before taking the midpoint.
+struct Attachment
+{
+	Point p;
+	Cell sign, outward;
+	int priority, group;
+	Cell Center() const
+	{
+		const Cell sum = p.pos+sign;
+		return Cell(sum.x/2,sum.y/2,sum.z/2);
+	}
+};
+
 struct Terminals
 {
 	std::vector<Port> ports;
-	std::vector<Mount> mounts;
+	std::vector<Attachment> mounts;
+	std::vector<int> signOrder;
+
+	void Order()
+	{
+		std::stable_sort(ports.begin(),ports.end(),ByPriority);
+		std::stable_sort(signOrder.begin(),signOrder.end(),[&](int a, int b) {
+			return mounts[a].priority < mounts[b].priority;
+		});
+	}
 
 	// ConnectItemToConnectionPoint (ELF 0x7f380) promotes unused
 	// siblings one priority level, after the existing points there.
 	void Claim( int index )
 	{
 		const int group = mounts[index].group;
-		mounts[index].priority = -1;
-		for ( Mount &m : mounts )
+		signOrder.erase(std::remove(signOrder.begin(),signOrder.end(),index),signOrder.end());
+		for ( Attachment &m : mounts )
 			if ( m.group == group && m.priority > 0 ) --m.priority;
 		ports.erase(std::remove_if(ports.begin(),ports.end(),[&](const Port &p) { return p.index == index; }),ports.end());
 		for ( Port &port : ports ) port.priority = mounts[port.index].priority;
-		std::stable_sort(ports.begin(),ports.end(),ByPriority);
+		Order();
 	}
 };
 
@@ -135,7 +157,8 @@ public:
 		grid(chamber.grid), size(grid.Size()), blocked(AntLineObstructions(chamber,catalog,colliding)),
 		pages(blocked.size(),nullptr) {}
 
-	std::vector<Port> Ports( const Item &item, const std::vector<Mount> &mounts );
+	Terminals Ports( const Item &item, const std::vector<Mount> &mounts ) const;
+	bool ShiftShape( Attachment &a ) const;
 	bool Connect( const std::vector<Port> &from, const std::vector<Port> &to,
 	              std::vector<IndicatorStrip> &strips, int &sender, int &receiver );
 
@@ -233,14 +256,14 @@ Point Router::Step( Point p, int &heading ) const
 // RecomputeConnectionPoints (ELF 0x81790, Mach-O 0x32580). Interior
 // ports extend to the first dot across the edge. Exterior ports extend
 // three additional dots on the surface that carries their attachment.
-std::vector<Port> Router::Ports( const Item &item, const std::vector<Mount> &mounts )
+Terminals Router::Ports( const Item &item, const std::vector<Mount> &mounts ) const
 {
-	std::vector<Port> ports;
-	if ( !grid.Contains(item.pos) ) return ports;
+	Terminals result;
+	if ( !grid.Contains(item.pos) ) return result;
+	auto &ports = result.ports;
 	const Basis b(item.angles);
-	for ( size_t i = 0; i < mounts.size(); ++i )
+	for ( const Mount &cp : mounts )
 	{
-		const Mount &cp = mounts[i];
 		const Cell origin = Mul(cp.cell,128)+Cell(64,64,64)+Mul(b.z,-64);
 		const Cell dir = cp.dir;
 		int heading = Direction(Mul(dir,-1));
@@ -248,6 +271,7 @@ std::vector<Port> Router::Ports( const Item &item, const std::vector<Mount> &mou
 		const Cell delta = cp.delta;
 		const int distance = 64-Dot(delta,dir);
 		Point p = {cp.cell,origin+delta,Direction(Mul(b.z,-1))};
+		Cell sign = origin+cp.sign;
 		int steps = (136-distance)/16;
 		if ( distance > 128 )
 		{
@@ -257,6 +281,7 @@ std::vector<Port> Router::Ports( const Item &item, const std::vector<Mount> &mou
 			{
 				p.cell = p.cell+dir;
 				p.pos = p.pos+Mul(dir+b.z,extra);
+				sign = sign+Mul(dir+b.z,extra+16);
 				p.face = Direction(Mul(dir,-1));
 				heading = Direction(b.z);
 			}
@@ -264,6 +289,7 @@ std::vector<Port> Router::Ports( const Item &item, const std::vector<Mount> &mou
 			{
 				p.cell = p.cell+Mul(b.z,-1);
 				p.pos = p.pos+Mul(dir+Mul(b.z,-1),extra);
+				sign = sign+Mul(dir+Mul(b.z,-1),extra+16);
 				p.face = Direction(dir);
 				heading = Direction(Mul(b.z,-1));
 			}
@@ -273,9 +299,15 @@ std::vector<Port> Router::Ports( const Item &item, const std::vector<Mount> &mou
 		if ( Index(p) < 0 )
 		{
 			p.pos = p.pos+Mul(Grid::Normal(heading),16);
+			sign = sign+Mul(Grid::Normal(heading),16);
 			--steps;
 		}
-		Port port = {int(i),cp.priority,{},{}};
+		// Signage only requires a valid P. Keep it even when the path
+		// to Q is obstructed and this lead cannot seed the flood.
+		if ( Index(p) < 0 ) continue;
+		Port port = {int(result.mounts.size()),cp.priority,{},{}};
+		result.signOrder.push_back(port.index);
+		result.mounts.push_back({p,sign,Grid::Normal(heading),cp.priority,cp.group});
 		for ( int j = 0; j <= steps; ++j )
 		{
 			const int id = Index(p);
@@ -286,8 +318,47 @@ std::vector<Port> Router::Ports( const Item &item, const std::vector<Mount> &mou
 		}
 		if ( int(port.lead.size()) == steps+1 ) ports.push_back(port);
 	}
-	std::stable_sort(ports.begin(),ports.end(),ByPriority);
-	return ports;
+	result.Order();
+	return result;
+}
+
+// SignagePanel_t::Init (ELF 0x8a040, Mach-O 0x3dba0). A receiver
+// showing both a panel and an identifying shape moves the shape out
+// by two dots. At an edge its two samples project onto the next face.
+bool Router::ShiftShape( Attachment &a ) const
+{
+	const Cell n = Grid::Normal(Opposite(a.p.face)), out = a.outward;
+	const Cell center = Mul(a.p.cell,128)+Cell(64,64,64)+Mul(n,-64);
+	auto toEdge = [&](Cell p) { return 64-Dot(p+Mul(center,-1),out); };
+	int fold = 0;
+	if ( toEdge(a.sign) < 32 )
+	{
+		const Cell adjacent = a.p.cell+out;
+		if ( grid.Solid(adjacent) ) fold = 1;
+		else if ( !grid.Solid(adjacent+Mul(n,-1)) )
+		{
+			fold = -1;
+			a.p.cell = adjacent+Mul(n,-1);
+		}
+	}
+	if ( fold )
+	{
+		a.p.pos = a.p.pos+Mul(out,toEdge(a.p.pos))+Mul(n,8*fold);
+		a.sign = a.sign+Mul(out,toEdge(a.sign))+Mul(n,16*fold);
+		a.p.face = Direction(Mul(out,fold));
+	}
+	else
+	{
+		// The square can straddle two coplanar tiles. Each corner
+		// samples its own obstruction mask.
+		const Cell base = a.p.cell;
+		if ( toEdge(a.p.pos) < 32 ) a.p.cell = base+out;
+		const Cell signCell = toEdge(a.sign) < 32 ? base+out : base;
+		a.p.pos = a.p.pos+Mul(out,32);
+		a.sign = a.sign+Mul(out,32);
+		return Index(a.p) >= 0 && Index({signCell,a.sign,a.p.face}) >= 0;
+	}
+	return Index(a.p) >= 0 && Index({a.p.cell,a.sign,a.p.face}) >= 0;
 }
 
 int AxisBit( int face, int heading )
@@ -438,8 +509,31 @@ bool Router::Connect( const std::vector<Port> &from, const std::vector<Port> &to
 	return false;
 }
 
-bool PlaceSigns( const Chamber &chamber, const Connection &link, Terminals &from, Terminals &to,
-                 ConnectionSigns &signs, size_t index, std::set<std::array<int,4>> &used )
+// GetIndicatorPanelType (ELF 0x875f0, Mach-O 0x3b6e0). Hidden
+// connections remain logical inputs. Polarity has its own input count.
+IndicatorPanelType PanelFor( const Item &sender, const Item &receiver, const Catalog &catalog,
+                             const std::array<int,2> &inputs, bool polarity )
+{
+	const char *key = "ITEM_PROPERTY_TIMER_DELAY";
+	const auto timer = sender.properties.find(key);
+	const auto def = catalog.find(sender.type);
+	std::string delay;
+	if ( timer != sender.properties.end() ) delay = timer->second;
+	else if ( def != catalog.end() )
+	{
+		auto value = def->second.defaults.find(key);
+		if ( value != def->second.defaults.end() ) delay = value->second;
+	}
+	if ( !delay.empty() && delay != "0" )
+		return receiver.type == "ITEM_DROPPER_CUBE" && inputs[0] == 1
+			? IndicatorPanelType::None : IndicatorPanelType::Timer;
+	if ( inputs[polarity] > 1 || receiver.type == "ITEM_EXIT_DOOR" || receiver.type == "ITEM_COOP_EXIT_DOOR" )
+		return IndicatorPanelType::Check;
+	return IndicatorPanelType::None;
+}
+
+void PlaceSigns( const Router &router, const Attachment &from, Attachment to, bool panel,
+                 ConnectionSigns &signs, size_t index )
 {
 	// CAntLineTextureManager (Mach-O 0x7894, 0x88d3, 0x96d0).
 	static const struct Shape { const char *texture, *material; } shapes[] = {
@@ -455,50 +549,27 @@ bool PlaceSigns( const Chamber &chamber, const Connection &link, Terminals &from
 		{ "signage_shape_wavy.png", "signage/signage_shape_wavy" }
 	};
 	const Shape &shape = shapes[signs.size() % (sizeof(shapes)/sizeof(shapes[0]))];
-	std::vector<ConnectionSign> pair;
-	int choices[2] = {-1,-1};
-	for ( int end = 0; end < 2; ++end )
-	{
-		const auto &mounts = (end ? to : from).mounts;
-		const Cell normal = Basis(chamber.items[end ? link.receiver : link.sender].angles).z;
-		int face = Direction(Mul(normal,-1));
-		ConnectionSign sign = {};
-		for ( size_t k = 0; k < mounts.size(); ++k )
-		{
-			const Mount &m = mounts[k];
-			if ( m.priority < 0 || (choices[end] >= 0 && m.priority >= mounts[choices[end]].priority) ) continue;
-			const Cell center = Mul(m.cell,128)+Cell(64,64,64)+Mul(normal,-64)+m.sign;
-			if ( center.x < 0 || center.y < 0 || center.z < 0 ) continue;
-			Cell cell = m.cell;
-			if ( face%3 != 0 ) cell.x = center.x/128;
-			if ( face%3 != 1 ) cell.y = center.y/128;
-			if ( face%3 != 2 ) cell.z = center.z/128;
-			if ( !chamber.grid.Exposed(cell,face) || used.count({{center.x,center.y,center.z,face}}) ) continue;
-			if ( end && pair.front().face == face && pair.front().center == center ) continue;
-			choices[end] = int(k);
-			sign = {cell,center,PlaneX(face),face,shape.texture,shape.material};
-		}
-		if ( choices[end] < 0 ) return false;
-		pair.push_back(sign);
-	}
-	from.Claim(choices[0]);
-	to.Claim(choices[1]);
-	for ( const ConnectionSign &s : pair ) used.insert({{s.center.x,s.center.y,s.center.z,s.face}});
-	signs.emplace(index,std::move(pair));
-	return true;
+	auto add = [&](const Attachment &a) {
+		signs[index].push_back({a.p.cell,a.Center(),PlaneX(a.p.face),a.p.face,shape.texture,shape.material});
+	};
+	add(from);
+	if ( !panel || router.ShiftShape(to) ) add(to);
 }
 }
 
-IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog, ConnectionSigns *signs )
+IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog,
+                                  ConnectionSigns *signs, IndicatorPanels *panels )
 {
 	IndicatorRoutes routes;
-	ConnectionSigns fallback;
-	ConnectionSigns &pairs = signs ? *signs : fallback;
-	pairs.clear();
+	if ( signs ) signs->clear();
+	if ( panels ) panels->clear();
 	if ( chamber.connections.empty() ) return routes;
 	std::vector<bool> colliding;
 	Router router(chamber,catalog,colliding);
-	std::set<std::array<int,4>> used;
+	std::vector<std::array<int,2>> inputs(chamber.items.size(),{{0,0}});
+	for ( const Connection &link : chamber.connections )
+		if ( link.UserLink(link.sender) && size_t(link.receiver) < inputs.size() && size_t(link.sender) < inputs.size() )
+			++inputs[link.receiver][link.type == "CONNECTION_TBEAM_POLARITY"];
 	std::map<int,Terminals> available;
 	auto ports = [&](int index) -> Terminals & {
 		auto inserted = available.emplace(index,Terminals());
@@ -507,11 +578,7 @@ IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog
 		{
 			const Item &item = chamber.items[index];
 			auto def = catalog.find(item.type);
-			if ( def != catalog.end() )
-			{
-				list.mounts = Mounts(chamber,index,def->second);
-				list.ports = router.Ports(item,list.mounts);
-			}
+			if ( def != catalog.end() ) list = router.Ports(item,Mounts(chamber,index,def->second));
 		}
 		return list;
 	};
@@ -526,13 +593,23 @@ IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog
 		auto &from = ports(link.sender), &to = ports(link.receiver);
 		int sender, receiver;
 		std::vector<IndicatorStrip> strips;
-		if ( mode == ConnectionVisibility::Antline && router.Connect(from.ports,to.ports,strips,sender,receiver) )
+		const bool routed = mode == ConnectionVisibility::Antline &&
+		                    router.Connect(from.ports,to.ports,strips,sender,receiver);
+		if ( routed ) routes.emplace(i,std::move(strips));
+		else
 		{
-			from.Claim(sender);
-			to.Claim(receiver);
-			routes.emplace(i,std::move(strips));
+			if ( from.signOrder.empty() || to.signOrder.empty() ) continue;
+			sender = from.signOrder.front();
+			receiver = to.signOrder.front();
 		}
-		else PlaceSigns(chamber,link,from,to,pairs,i,used);
+		const auto type = PanelFor(a,b,catalog,inputs[link.receiver],link.type == "CONNECTION_TBEAM_POLARITY");
+		const Attachment &end = to.mounts[receiver];
+		if ( panels && type != IndicatorPanelType::None )
+			panels->emplace(i,IndicatorPanel{end.p.cell,end.Center(),PlaneX(end.p.face),end.p.face,type});
+		if ( !routed && signs )
+			PlaceSigns(router,from.mounts[sender],end,type != IndicatorPanelType::None,*signs,i);
+		from.Claim(sender);
+		to.Claim(receiver);
 	}
 	return routes;
 }

@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <algorithm>
 #include <vector>
 #include <jpeglib.h>
@@ -88,6 +89,26 @@ static int HeartPixels( const ContextFrame &frame, int x0, int y0 )
 
 int main( int argc, char **argv )
 {
+	if ( argc == 5 && !std::strcmp(argv[1],"--exit-panel") )
+	{
+		// A bare antline only colors a narrow stripe in this region.
+		// A working panel fills most of it before and after the press.
+		for ( int i = 0; i < 3; ++i )
+		{
+			ContextFrame frame(argv[2+i]);
+			int lit = 0;
+			for ( int y = 156; y < 177; ++y )
+				for ( int x = 274; x < 287; ++x )
+				{
+					const auto *rgb = &frame.data[(y*frame.width+x)*3];
+					const int blue = rgb[2]-rgb[0];
+					if ( (i == 1 ? -blue : blue) > 40 ) ++lit;
+				}
+			std::printf("Exit panel frame %d has %d %s pixels\n",i,lit,i == 1 ? "orange" : "cyan");
+			if ( lit*3 < 2*13*21 ) return 1;
+		}
+		return 0;
+	}
 	if ( argc == 7 )
 	{
 		// In the editor only the field changes color. In the compiled

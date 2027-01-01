@@ -9,7 +9,7 @@ TMPDIR=$(mktemp -d "$HOME/puzzlemaker_bins/tests.XXXXXXXX")
 trap 'rm -rf "$TMPDIR"' EXIT
 export LD_LIBRARY_PATH="$PWD/../../game/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 data=../../game/portal2_dlc2
-for test in save wheel cursor items antline_obstacles rail piston panel vmf assets barrier shell; do
+for test in save wheel cursor items antline_obstacles indicator_panels rail piston panel vmf assets barrier shell; do
     "${CXX:-clang++}" -std=gnu++11 -m64 -msse3 -DGNUC -DCOMPILER_GCC -D_LINUX -DLINUX \
         -DPOSIX -D_POSIX -DPLATFORM_64BITS -DNO_STEAM -DPORTAL2 -DPORTAL2_PUZZLEMAKER \
         -DSOURCE1=1 -DVPROF_LEVEL=1 -D_DLL_EXT=.so -fms-extensions -fasm-blocks \
@@ -52,9 +52,9 @@ for test in save wheel cursor items antline_obstacles rail piston panel vmf asse
             else
                 "$TMPDIR/items" "$data/scripts/editoritems.txt"
             fi ;;
-        antline_obstacles|rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
+        antline_obstacles|indicator_panels|rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
         vmf)
-            "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/full.vmf" "$TMPDIR/bomb.vmf"
+            "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/full.vmf" "$TMPDIR/bomb.vmf" "$TMPDIR/checkmark.vmf"
             if [[ -f ../../game/bin/portal2.fgd && -d ../../game/sdk_content/maps/instances/p2editor ]]; then
                 (
                     cd ../../game
@@ -62,6 +62,18 @@ for test in save wheel cursor items antline_obstacles rail piston panel vmf asse
                     test -s "$TMPDIR/full.prt"
                     test ! -e "$TMPDIR/full.lin"
                     grep -aq 'doorexit1-counter' "$TMPDIR/full.bsp"
+                    bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/checkmark.vmf"
+                    test -s "$TMPDIR/checkmark.prt"
+                    test ! -e "$TMPDIR/checkmark.lin"
+                    # The stock panel instance contains relays for both modes.
+                    # Check the sender's actual proxy destinations as well.
+                    grep -aqF '"IsTimer" "0"' "$TMPDIR/checkmark.bsp"
+                    for relay in 1 2; do
+                        grep -aqF $'indicator_panel9-proxy\x1bOnProxyRelay'"$relay" "$TMPDIR/checkmark.bsp"
+                    done
+                    for action in Check Uncheck; do
+                        grep -aqF $'indicator_panel9-indicator_panel\x1b'"$action" "$TMPDIR/checkmark.bsp"
+                    done
                     bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/bomb.vmf"
                     test -s "$TMPDIR/bomb.prt"
                     test ! -e "$TMPDIR/bomb.lin"

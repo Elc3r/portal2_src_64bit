@@ -175,7 +175,6 @@ public:
 			if ( obj.def && !ExportItem(obj) )
 				return false;
 		if ( !Indicators() ) return false;
-		Lights();
 		Begin("cameras");
 		Key("activecamera","-1");
 		End();
@@ -202,9 +201,22 @@ private:
 	std::set<Point> cutouts;
 	std::set<int32_t> hullFaces;
 	ConnectionSigns signs;
-	std::map<int,std::vector<IndicatorStrip>> indicators;
+	struct SenderIndicators
+	{
+		string toggleName;
+		std::vector<IndicatorStrip> strips;
+	};
+	std::map<int,SenderIndicators> indicators;
+	std::vector<Cell> lights;
+	struct PanelInstance
+	{
+		Object object;
+		Cell angles;
+	};
+	std::vector<PanelInstance> panels;
 	int32_t OverlayFace( Cell air, int face ) const;
-	string IndicatorSides( const IndicatorStrip &strip ) const;
+	string IndicatorSides( Cell cell, int face, Cell center, Cell extent ) const;
+	bool PrepareIndicators( const IndicatorPanels &layout );
 	bool Indicators();
 
 	void Begin( const char *name )
@@ -246,7 +258,6 @@ private:
 	void EmbeddingHull( const Object &obj );
 	void Brush( Cell low, Cell high, const Sides &sides, int bevelFace = -1, bool quarterUnits = false, int inset = 2 );
 	Sides Uniform( const string &material );
-	void Lights();
 	void Goo( Cell p );
 	bool Hazard( const Object &obj, const HazardLine &line );
 	void BarrierBrushKeys( Cell origin );
@@ -358,7 +369,8 @@ bool Exporter::Prepare()
 		}
 	}
 
-	const IndicatorRoutes paths = LayoutIndicators(chamber,catalog,&signs);
+	IndicatorPanels layout;
+	const IndicatorRoutes paths = LayoutIndicators(chamber,catalog,&signs,&layout);
 	for ( size_t i = 0; i < chamber.connections.size(); ++i )
 	{
 		const Connection &link = chamber.connections[i];
@@ -401,19 +413,79 @@ bool Exporter::Prepare()
 		// overlays from one sender @<target><index>_indicator.
 		if ( link.type == "CONNECTION_STANDARD" || polarity )
 		{
+			// The sender still owns a toggle when a link is hidden or
+			// uses a pair of shapes instead of a strip of dots.
+			auto &strips = indicators[link.sender].strips;
 			auto path = paths.find(i);
-			if ( path == paths.end() || path->second.empty() ) continue;
-			auto &strips = indicators[link.sender];
-			if ( strips.empty() )
-			{
-				auto toggle = catalog.find("ITEM_INDICATOR_TOGGLE");
-				if ( toggle == catalog.end() ) return false;
-				auto inputs = toggle->second.inputs.find("CONNECTION_STANDARD");
-				if ( inputs == toggle->second.inputs.end() ) return false;
-				Wire(from,from.name+"_toggle",src->second,inputs->second);
-			}
-			strips.insert(strips.end(),path->second.rbegin(),path->second.rend());
+			if ( path != paths.end() )
+				strips.insert(strips.end(),path->second.rbegin(),path->second.rend());
 		}
+	}
+	return PrepareIndicators(layout);
+}
+
+// AddIndicatorItems (ELF 0x94f10, Mach-O 0x540e0). The generated items
+// follow the point lights in factory order and never enter the saved chamber.
+bool Exporter::PrepareIndicators( const IndicatorPanels &layout )
+{
+	const auto light = catalog.find("ITEM_POINT_LIGHT");
+	if ( light != catalog.end() )
+	{
+		const Cell size = grid.Size();
+		for ( int x = 0; x < size.x; x += 4 )
+			for ( int y = 0; y < size.y; y += 4 )
+				for ( int z = 0; z < size.z; z += 4 )
+				{
+					const Cell p(x,y,z);
+					if ( !grid.Solid(p) ) lights.push_back(Times(p,Scale)+light->second.offset);
+				}
+	}
+
+	// Both generated connections use the standard output even when
+	// the original link changes the polarity of a funnel.
+	auto connect = [](Object &sender, const Definition &def, const string &name) {
+		auto outputs = sender.def->outputs.find("CONNECTION_STANDARD");
+		auto inputs = def.inputs.find("CONNECTION_STANDARD");
+		if ( outputs == sender.def->outputs.end() || inputs == def.inputs.end() ) return false;
+		Wire(sender,name,outputs->second,inputs->second);
+		return true;
+	};
+	const auto toggle = catalog.find("ITEM_INDICATOR_TOGGLE");
+	size_t next = objects.size()+lights.size();
+	for ( auto &entry : indicators )
+	{
+		if ( toggle == catalog.end() ) return false;
+		entry.second.toggleName = toggle->second.targetName+to_string(next++);
+		if ( !connect(objects[entry.first],toggle->second,entry.second.toggleName) ) return false;
+	}
+
+	// CreateIndicatorPanelItem (ELF 0x880a0) uses VectorAngles(planeY,N).
+	// The panel model faces along its local Z, with local X pointing up
+	// the wall. The six canonical planes require only quarter turns.
+	static const Cell angles[] = {
+		{-90,180,0}, {-90,-90,0}, {0,90,0}, {-90,0,0}, {-90,90,0}, {0,-90,180}
+	};
+	for ( const auto &entry : layout )
+	{
+		const Connection &link = chamber.connections[entry.first];
+		Object &sender = objects[link.sender];
+		const IndicatorPanel &panel = entry.second;
+		if ( !sender.def || !objects[link.receiver].def || panel.type == IndicatorPanelType::None ) continue;
+		const bool timed = panel.type == IndicatorPanelType::Timer;
+		const auto def = catalog.find(timed ? "ITEM_INDICATOR_PANEL_TIMER" : "ITEM_INDICATOR_PANEL");
+		if ( def == catalog.end() || panel.face < 0 || panel.face >= 6 ) return false;
+		panels.emplace_back();
+		panels.back().angles = angles[panel.face];
+		Object &obj = panels.back().object;
+		obj.def = &def->second;
+		obj.index = next++;
+		obj.name = obj.def->targetName+to_string(obj.index);
+		const Cell normal = Times(Grid::Normal(panel.face),-1);
+		obj.origin = panel.center+Times(normal,Scale/2)+obj.def->offset+Cell(-64,-64,-64);
+		obj.values = obj.def->defaults;
+		obj.values["ITEM_PROPERTY_IS_PANEL_TIMER"] = timed ? "1" : "0";
+		if ( timed ) obj.values["ITEM_PROPERTY_TIMER_DELAY"] = Field(sender.values,"ITEM_PROPERTY_TIMER_DELAY");
+		if ( !connect(sender,*obj.def,obj.name) ) return false;
 	}
 	return true;
 }
@@ -633,36 +705,54 @@ int32_t Exporter::OverlayFace( Cell air, int face ) const
 	return id;
 }
 
-string Exporter::IndicatorSides( const IndicatorStrip &strip ) const
+string Exporter::IndicatorSides( Cell cell, int face, Cell center, Cell extent ) const
 {
 	// UTIL_GetSolidVoxelsBehindSurfaceBounds (ELF 0x118790) enumerates
-	// voxels in ascending order even if BasisV points the other way.
-	const int axis = strip.axis.x ? 0 : strip.axis.y ? 1 : 2;
-	const int center = strip.center.Axis(axis), radius = 8*(strip.dots-1);
-	const Cell step = Magnitude(strip.axis);
-	string ids;
-	for ( int i = (center-radius)/Scale; i <= (center+radius)/Scale; ++i )
+	// every tile touched by the overlay in ascending world coordinate
+	// order, including both halves of a sign centered on a seam.
+	int low[3], high[3];
+	for ( int i = 0; i < 3; ++i )
 	{
-		Cell air = strip.cell + Times(step,i-strip.cell.Axis(axis));
-		const int32_t id = OverlayFace(air,strip.face);
-		if ( !id ) continue;
-		if ( !ids.empty() ) ids += ' ';
-		ids += to_string(id);
+		if ( i == face%3 ) low[i] = high[i] = cell.Axis(i);
+		else
+		{
+			low[i] = (center.Axis(i)-extent.Axis(i))/Scale;
+			high[i] = (center.Axis(i)+extent.Axis(i)-1)/Scale;
+		}
 	}
+	string ids;
+	for ( int x = low[0]; x <= high[0]; ++x )
+		for ( int y = low[1]; y <= high[1]; ++y )
+			for ( int z = low[2]; z <= high[2]; ++z )
+			{
+				const Cell air(x,y,z);
+				if ( !grid.Exposed(air,face) ) continue;
+				const int32_t id = OverlayFace(air,face);
+				if ( !id ) continue;
+				if ( !ids.empty() ) ids += ' ';
+				ids += to_string(id);
+			}
 	return ids;
 }
 
 bool Exporter::Indicators()
 {
+	const auto light = catalog.find("ITEM_POINT_LIGHT");
+	for ( Cell origin : lights )
+	{
+		if ( !InstanceAt(light->second,0,origin,Cell(),"") ) return false;
+		End();
+	}
 	// ExportIndicatorSignageOverlay (Mach-O 0x3c580) exports 32-unit
 	// square overlays. Visibility never changes the logical Source I/O.
 	for ( const auto &pair : signs )
 		for ( const ConnectionSign &sign : pair.second )
 		{
-			const int32_t id = OverlayFace(sign.cell,sign.face);
-			if ( !id ) continue;
+			const string ids = IndicatorSides(sign.cell,sign.face,sign.center,Cell(16,16,16));
+			if ( ids.empty() ) continue;
 			Cell n = Times(Grid::Normal(sign.face),-1);
-			Sign("",sign.material,to_string(id),sign.center,n,
+			const Object &sender = objects[chamber.connections[pair.first].sender];
+			Sign("@"+sender.name+"_indicator",sign.material,ids,sign.center,n,
 			     sign.axis,Cross(n,sign.axis),32,32);
 		}
 	auto toggle = catalog.find("ITEM_INDICATOR_TOGGLE");
@@ -672,15 +762,16 @@ bool Exporter::Indicators()
 		const Object &sender = objects[entry.first];
 		const string name = "@"+sender.name+"_indicator";
 		Cell origin = Times(sender.item->pos,Scale)+toggle->second.offset;
-		if ( !InstanceAt(toggle->second,0,origin,Cell(),sender.name+"_toggle") ) return false;
+		if ( !InstanceAt(toggle->second,0,origin,Cell(),entry.second.toggleName) ) return false;
 		Key("replace01","$indicator_name "+name);
 		End();
 
 		// ExportIndicatorDotOverlay (ELF 0x878a0, Mach-O 0x3c0b0) and
 		// VMFOverlay (ELF 0xefc10, Mach-O 0xe0460) put V along the strip.
-		for ( const IndicatorStrip &strip : entry.second )
+		for ( const IndicatorStrip &strip : entry.second.strips )
 		{
-			const string ids = IndicatorSides(strip);
+			const Cell extent = Cell(8,8,8)+Times(Magnitude(strip.axis),8*(strip.dots-1));
+			const string ids = IndicatorSides(strip.cell,strip.face,strip.center,extent);
 			if ( ids.empty() ) continue;
 			Cell n = Times(Grid::Normal(strip.face),-1);
 			string repeats = to_string(strip.dots);
@@ -690,28 +781,14 @@ bool Exporter::Indicators()
 			     16,strip.dots*16,strip.corner ? "1" : "0.25",repeats.c_str());
 		}
 	}
+	for ( const PanelInstance &panel : panels )
+	{
+		const Object &obj = panel.object;
+		if ( !InstanceAt(*obj.def,0,obj.origin,panel.angles,obj.name) ) return false;
+		Replacements(obj);
+		End();
+	}
 	return true;
-}
-
-void Exporter::Lights()
-{
-	// The shipped newchamber has lights at 64 and 576 on each horizontal axis.
-	Cell size = grid.Size();
-	auto it = catalog.find("ITEM_POINT_LIGHT");
-	if ( it == catalog.end() ) return;
-	for ( int x = 0; x < size.x; x += 4 )
-		for ( int y = 0; y < size.y; y += 4 )
-			for ( int z = 0; z < size.z; z += 4 )
-			{
-				Cell p(x,y,z);
-				if ( grid.Solid(p) ) continue;
-				if ( !InstanceAt(it->second,0,Times(p,Scale)+it->second.offset,Cell(),"") )
-				{
-					failed = true;
-					return;
-				}
-				End();
-			}
 }
 
 void Exporter::Goo( Cell p )

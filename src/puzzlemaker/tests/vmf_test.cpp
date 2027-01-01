@@ -125,6 +125,28 @@ static size_t Count( const string &text, const string &needle )
 	return result;
 }
 
+static void CheckPedestalPanel( const string &text, int index, const string &origin,
+                                const string &angles, int timer )
+{
+	const string name = "indicator_panel" + std::to_string(index);
+	const string instance =
+		"\"targetname\" \"" + name + "\"\n"
+		"\t\"file\" \"instances/p2editor/indicator_panel.vmf\"\n"
+		"\t\"origin\" \"" + origin + "\"\n"
+		"\t\"angles\" \"" + angles + "\"\n"
+		"\t\"replace01\" \"$is_timer " + (timer ? "1" : "0") + "\"\n"
+		"\t\"replace02\" \"$timer_delay " + std::to_string(timer ? timer : 3) + "\"";
+	assert(Count(text,instance) == 1);
+	// A timer receives a single start pulse and runs to completion.
+	// A checkmark follows both edges of the pedestal relay.
+	const string on = "\"instance:relay_activated;OnTrigger\" \"" + name + "\x1binstance:";
+	const string off = "\"instance:relay_deactivated;OnTrigger\" \"" + name + "\x1binstance:";
+	const string trigger = ";Trigger\x1b\x1b" "0\x1b-1\"";
+	assert(Count(text,on+(timer ? "indicator_timer_start_rl" : "indicator_on_rl")+trigger) == 1);
+	assert(Count(text,off+"indicator_off_rl"+trigger) == (timer ? 0u : 1u));
+	assert(Count(text,"\"" + name + "\x1b") == (timer ? 1u : 2u));
+}
+
 static void CheckBrushes( const string &text )
 {
 	// An outward normal makes the center of the solid lie behind each plane.
@@ -183,7 +205,7 @@ static void CheckBrushes( const string &text )
 
 int main( int argc, char **argv )
 {
-	assert(argc >= 2 && argc <= 4);
+	assert(argc >= 2 && argc <= 5);
 	std::ifstream file(argv[1]);
 	string source((std::istreambuf_iterator<char>(file)),std::istreambuf_iterator<char>());
 	KeyValues *data = new KeyValues("ItemData");
@@ -259,6 +281,24 @@ int main( int argc, char **argv )
 	assert(text.find("indicator_toggle.vmf") != string::npos);
 	assert(text.find("signage/indicator_lights/indicator_lights_floor") != string::npos);
 	assert(text.find("signage/indicator_lights/indicator_lights_corner_floor") != string::npos);
+	// Four saved items, four generated point lights and one toggle
+	// precede the first generated panel. The exit is on the +Y wall.
+	CheckPedestalPanel(text,9,"752 704 112","-90 90 0",3);
+	{
+		Chamber check = chamber;
+		check.items.back().properties["ITEM_PROPERTY_TIMER_DELAY"] = "0";
+		string output;
+		assert(ExportVMF(check,catalog,false,true,output));
+		CheckPedestalPanel(output,9,"752 704 112","-90 90 0",0);
+		assert(check.items.size() == 4 && check.connections.size() == 1);
+		if ( argc >= 5 )
+		{
+			std::ofstream out(argv[4]);
+			out << output;
+			out.close();
+			assert(out.good());
+		}
+	}
 	{
 		Chamber paired = chamber;
 		paired.items[1].visibility = ConnectionVisibility::Signage;
@@ -269,13 +309,24 @@ int main( int argc, char **argv )
 			assert(paired.grid.Exposed(sign.cell,sign.face));
 		string output;
 		assert(ExportVMF(paired,catalog,false,true,output));
-		assert(Count(output,"signage/shape05") == 2 && !Count(output,"indicator_toggle.vmf"));
+		assert(Count(output,"signage/shape05") == 2 && Count(output,"indicator_toggle.vmf") == 1);
+		assert(!Count(output,"signage/indicator_lights/"));
+		assert(Count(output,"\"targetname\" \"@button3_indicator\"") == 2);
+		CheckPedestalPanel(output,9,"912 704 112","-90 90 0",3);
 		assert(output.find("doorexit1\x1binstance:counter;Add") != string::npos);
+		int64_t se, sb, ss, so, he, hb, hs, ho;
+		assert(CountVMF(paired,catalog,false,se,sb,ss,so));
 		paired.items.back().visibility = ConnectionVisibility::Hidden;
 		assert(LayoutIndicators(paired,catalog,&signs).empty() && signs.empty());
 		assert(ExportVMF(paired,catalog,false,true,output));
-		assert(!Count(output,"signage/shape05") && !Count(output,"indicator_toggle.vmf"));
+		assert(!Count(output,"signage/shape05") && Count(output,"indicator_toggle.vmf") == 1);
+		assert(!Count(output,"signage/indicator_lights/") && !Count(output,"indicator_panel"));
+		assert(Count(output,"indicator_toggle8") == 3);
 		assert(output.find("doorexit1\x1binstance:counter;Add") != string::npos);
+		assert(CountVMF(paired,catalog,false,he,hb,hs,ho));
+		// The panel instance contributes 9 entities, 2 brushes and 12
+		// sides. Each of the two shape overlays adds another entity.
+		assert(se-he == 11 && sb-hb == 2 && ss-hs == 12 && so-ho == 2);
 	}
 	{
 		// Isolate the exit behind a solid partition. The original user
@@ -286,7 +337,8 @@ int main( int argc, char **argv )
 				split.grid.At({4,y,z}).solid = true;
 		string output;
 		assert(ExportVMF(split,catalog,false,true,output));
-		assert(Count(output,"signage/shape05") == 2 && !Count(output,"indicator_toggle.vmf"));
+		assert(Count(output,"signage/shape05") == 2 && Count(output,"indicator_toggle.vmf") == 1);
+		assert(Count(output,"instances/p2editor/indicator_panel.vmf") == 1);
 		assert(output.find("doorexit1\x1binstance:counter;Add") != string::npos);
 		assert(LinkVisibility(split.items.back(),split.items[1]) == ConnectionVisibility::Antline);
 	}
@@ -474,7 +526,7 @@ int main( int argc, char **argv )
 	assert(CountVMF(chamber,catalog,false,e,b,s,o));
 	assert(e == entities+2 && b == brushes+1 && s == sides+6 && o == overlays);
 	CheckBrushes(text);
-	if ( argc == 4 )
+	if ( argc >= 4 )
 	{
 		std::ofstream out(argv[3]);
 		out << text;
@@ -525,9 +577,40 @@ int main( int argc, char **argv )
 		r.pos = {1,3,0};
 		c.items.push_back(r);
 		c.connections.push_back({3,4,"CONNECTION_STANDARD"});
+		// Isolate a bridge's interior point with a clear backing tile.
+		// The panel occupies x=160. Its matching sign crosses x=128.
+		{
+			Chamber seam = c;
+			seam.items[4].type = "ITEM_LIGHT_BRIDGE";
+			seam.items[4].visibility = ConnectionVisibility::Signage;
+			Catalog ports = catalog;
+			auto &bridge = ports.at("ITEM_LIGHT_BRIDGE");
+			bridge.points.resize(1);
+			bridge.occupied.clear();
+			string output;
+			assert(ExportVMF(seam,ports,false,true,output));
+			bool found = false;
+			for ( const auto &sign : ParseOverlays(output) )
+			{
+				if ( sign.Get("origin") != "128 400 0" ) continue;
+				assert(sign.Get("material") == "signage/shape05");
+				assert(sign.Get("targetname") == "@button3_indicator");
+				assert(sign.Get("sides") == "249 2436");
+				found = true;
+			}
+			assert(found);
+		}
 		int sc = 0, cc = 0;
 		auto ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
 		assert(cc == 1 && sc == 1);
+		{
+			Chamber floor = c;
+			floor.items[3].properties["ITEM_PROPERTY_TIMER_DELAY"] = "17";
+			floor.connections[0].type = "CONNECTION_TBEAM_POLARITY";
+			string output;
+			assert(ExportVMF(floor,catalog,false,false,output));
+			CheckPedestalPanel(output,10,"272 464 64","0 90 0",17);
+		}
 		for ( const auto &ov : ovs )
 		{
 			if ( ov.Get("StartV") == "1" )
@@ -630,7 +713,10 @@ int main( int argc, char **argv )
 		string multiOut;
 		assert(ExportVMF(c,catalog,false,false,multiOut));
 		assert(Count(multiOut,"indicator_toggle.vmf") == 1);
-		assert(Count(multiOut,"button3_toggle") == 3); // Activate + Deactivate wire + toggle targetname
+		assert(Count(multiOut,"indicator_toggle10") == 3); // Activate + Deactivate wire + toggle targetname
+		assert(Count(multiOut,"instances/p2editor/indicator_panel.vmf") == 4);
+		for ( int i = 11; i <= 14; ++i )
+			assert(Count(multiOut,"indicator_panel"+std::to_string(i)+"\x1binstance:indicator_timer_start_rl") == 1);
 		ovs = checkAntlineChamber(c,"@button3_indicator",sc,cc);
 		const auto routes = LayoutIndicators(c,catalog);
 		assert(routes.size() == c.connections.size());

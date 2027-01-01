@@ -240,7 +240,16 @@ struct ConnectionSign
 	const char *texture, *material;
 };
 using ConnectionSigns = std::map<std::size_t,std::vector<ConnectionSign>>;
-IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog, ConnectionSigns *signs = nullptr );
+enum class IndicatorPanelType : int32_t { Check, Timer, None };
+struct IndicatorPanel
+{
+	Cell cell, center, axis; // Hammer units and tangent as for a ConnectionSign.
+	int face;
+	IndicatorPanelType type;
+};
+using IndicatorPanels = std::map<std::size_t,IndicatorPanel>;
+IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog,
+                                  ConnectionSigns *signs = nullptr, IndicatorPanels *panels = nullptr );
 
 class History
 {

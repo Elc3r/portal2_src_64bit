@@ -11,7 +11,7 @@ import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
-scenarios.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
+scenarios.add_argument("--preview", action="store_true", help="Play the stock chamber and check its exit timer (requires FGDs, VMFs and libjpeg development files)")
 scenarios.add_argument("--field-preview", action="store_true", help="Wire a two-row fizzler and check the emitter relays in game")
 scenarios.add_argument("--grips", action="store_true", help="Drag platform, glass and field handles in the 3D view (requires libjpeg development files)")
 scenarios.add_argument("--catapult-preview", action="store_true", help="Compile a vertical faith plate and launch the player")
@@ -105,7 +105,7 @@ def check(condition, message):
         raise SystemExit(f"{message}. See {run}")
 
 
-def check_frames(*states):
+def check_frames(*states, mode=None):
     shots = [run / f"{prefix}_{state}.jpg" for state in states]
     for shot in shots:
         check(shot.is_file() and shot.read_bytes().startswith(b"\xff\xd8"), f"Missing capture {shot.name}")
@@ -113,7 +113,7 @@ def check_frames(*states):
     checker = run / "check_ui"
     subprocess.run([os.environ.get("CXX", "clang++"), "-std=c++11", tests / "check_ui.cpp",
                     "-ljpeg", "-o", checker], check=True, env=dict(os.environ, TMPDIR=str(run)))
-    subprocess.run([checker, *shots], check=True)
+    subprocess.run([checker, *([mode] if mode else []), *shots], check=True)
 
 
 def compile_chamber(state):
@@ -129,6 +129,19 @@ def compile_chamber(state):
 
 
 console = (run / "console.log").read_text(errors="replace")
+
+
+def check_timer_panel(bsp, x):
+    offset, length = struct.unpack_from("<ii", bsp, 8)
+    entities = bsp[offset:offset+length].split(b"}")
+    panels = [e for e in entities if b'"classname" "prop_indicator_panel"' in e]
+    check(len(panels) == 1, "Expected a single exit timer")
+    panel = panels[0]
+    check(b'"IsTimer" "1"' in panel and b'"TimerDuration" "4"' in panel, "Incorrect timer properties")
+    check(b'"targetname" "indicator_panel11-indicator_panel"' in panel, "Incorrect panel ID")
+    pos = tuple(map(float, re.search(rb'"origin" "([^"]+)"', panel)[1].split()))
+    check(len(pos) == 3 and abs(pos[0]-x) < 0.1 and abs(pos[1]-766.9) < 0.1 and abs(pos[2]-112) < 0.1,
+          f"Misplaced wall panel {pos}")
 
 
 def saved_items(name):
@@ -315,13 +328,20 @@ if args.context:
         check(re.search(rf'"ConnectionVisiblity"\s+"{visibility}"', saved(state)), "Visibility did not persist")
         vmf = (run / f"{prefix}_{state}.vmf").read_text()
         check("doorexit1\x1binstance:counter;Add" in vmf, f"Missing exit I/O in {state}")
-        check("indicator_toggle.vmf" not in vmf, f"Unexpected antline in {state}")
+        check(vmf.count("indicator_toggle.vmf") == 1 and "signage/indicator_lights/" not in vmf,
+              f"Wrong toggle or unexpected dots in {state}")
         check(vmf.count("signage/shape05") == (2 if visibility == 1 else 0), f"Wrong sign count in {state}")
+        check("ITEM_INDICATOR_" not in saved(state), "Generated indicator leaked into save")
         # EmbeddingHull replaces the wall brush around the exit. Check
         # that VBSP resolves a real side for each sign in the compiled map.
         bsp = compile_chamber(state)
         if bsp is not None:
             check(b"doorexit1-counter" in bsp, "Missing compiled exit logic")
+            if visibility == 1:
+                check_timer_panel(bsp, 912)
+                check(bsp.count(b'"targetname" "@button5_indicator"') == 2, "Unwired shape overlays")
+            else:
+                check(b"prop_indicator_panel" not in bsp, "Hidden link exported a panel")
             offset, length = struct.unpack_from("<ii", bsp, 8 + 16 * 45)  # LUMP_OVERLAYS, doverlay_t
             check(length == 352 * (4 if visibility == 1 else 2), f"Incorrect BSP overlays for {state}")
             for start in range(offset, offset + length, 352):
@@ -487,18 +507,19 @@ if preview:
     x, y, z = map(float, positions[0])
     check(abs(x - 192) < 2 and abs(y + 96) < 2 and abs(z - 64) < 2, f"Wrong spawn {positions[0]}")
     check(float(positions[1][1]) > 64, f"Could not walk through the entrance {positions[1]}")
-    events = ("doorexit1-counter.Add(1)", "button5_toggle-texture_toggle.SetTextureIndex(1)", "@exit_door.Open()",
-              "doorexit1-counter.Subtract(1)", "button5_toggle-texture_toggle.SetTextureIndex(0)", "@exit_door.Close()")
+    check_timer_panel(bsp, 752)
+    events = ("doorexit1-counter.Add(1)", "indicator_toggle10-texture_toggle.SetTextureIndex(1)",
+              "indicator_panel11-indicator_panel.Start()", "@exit_door.Open()", "doorexit1-counter.Subtract(1)",
+              "indicator_toggle10-texture_toggle.SetTextureIndex(0)", "@exit_door.Close()")
     times = []
     for event in events:
         match = re.search(r"^\(([\d.]+)\) input [^\n]*: " + re.escape(event), play, re.MULTILINE)
         check(match, f"Missing button, indicator or door event {event}")
         times.append(float(match[1]))
         play = play[match.end():]
-    check(3.9 <= times[-1] - times[2] <= 4.5, f"Unexpected four-second door cycle {times}")
-    for state in ("spawn", "closed", "opened", "timeout"):
-        shot = run / f"{prefix}_{state}.jpg"
-        check(shot.is_file() and shot.read_bytes().startswith(b"\xff\xd8"), f"Missing {state} screenshot")
+    check(times[2] == times[3] and 3.9 <= times[-1] - times[3] <= 4.5, f"Unexpected four-second door cycle {times}")
+    check((run / f"{prefix}_spawn.jpg").read_bytes().startswith(b"\xff\xd8"), "Missing spawn screenshot")
+    check_frames("closed", "opened", "timeout", mode="--exit-panel")
     print("Editor, VBSP cancellation and retry, compilers, entrance walk, button, indicators and timed door cycle passed")
     sys.exit(0)
 

@@ -85,8 +85,8 @@ int main( int argc, char **argv )
 		room.items = { Make("FROM",{5,2,0}), Make("TO",{1,2,0}) };
 		room.connections = { {0,1,"CONNECTION_BOX_DROPPER"}, {0,1,"CONNECTION_STANDARD"} };
 		Catalog ports;
-		ports["FROM"].points = { {{1,0,0},{-1,4,0},{},0,0} };
-		ports["TO"].points = { {{-1,0,0},{8,4,0},{},1,0} };
+		ports["FROM"].points = { {{1,0,0},{-1,4,0},{-2,5,0},0,0} };
+		ports["TO"].points = { {{-1,0,0},{8,4,0},{9,5,0},1,0} };
 		auto routes = LayoutIndicators(room,ports);
 		CHECK( routes.size() == 1 && routes.count(1) && routes.at(1).size() == 2 );
 		CHECK( routes.at(1)[0].corner != routes.at(1)[1].corner );
@@ -129,7 +129,7 @@ int main( int argc, char **argv )
 			}
 
 		// A higher-priority receiver port wins even if it forces a bend.
-		ports["TO"].points.push_back({{-1,0,0},{8,2,0},{},0,1});
+		ports["TO"].points.push_back({{-1,0,0},{8,2,0},{9,3,0},0,1});
 		routes = LayoutIndicators(room,ports);
 		CHECK( routes.count(1) && routes.at(1).size() > 2 );
 		bool reachesPort = false;
@@ -155,8 +155,8 @@ int main( int argc, char **argv )
 		routes = LayoutIndicators(paired,grouped);
 		CHECK( routes.at(2).front().center == Cell(632,264,0) );
 
-		// No connected surface between the two islands. An automatic
-		// sign pair must survive without an indicator toggle or a wire.
+		// No connected surface between the two islands. Both automatic
+		// signs are centered halfway between Pos and SignageOffset.
 		Chamber islands = room;
 		for ( int y = 0; y < 6; ++y )
 			for ( int z = 0; z < 4; ++z )
@@ -164,8 +164,42 @@ int main( int argc, char **argv )
 		ConnectionSigns signs;
 		CHECK( LayoutIndicators(islands,ports,&signs).empty() );
 		CHECK( signs.size() == 1 && signs.at(1).size() == 2 );
-		CHECK( signs.at(1)[0].center == Cell(648,264,0) && signs.at(1)[1].center == Cell(136,264,0) );
+		CHECK( signs.at(1)[0].center == Cell(624,336,0) && signs.at(1)[1].center == Cell(272,304,0) );
 		CHECK( !LayoutIndicators(room,ports,&signs).empty() && signs.empty() );
+
+		// An exterior port against a step folds its whole attachment up
+		// the wall. The paired shape moves another 32 units above it.
+		Chamber step = room;
+		step.items[0].properties["ITEM_PROPERTY_TIMER_DELAY"] = "4";
+		step.items[1].visibility = ConnectionVisibility::Signage;
+		step.grid.At({2,2,0}).solid = true;
+		Catalog edges = ports;
+		edges["TO"].points.resize(1);
+		IndicatorPanels panels;
+		auto edgeLayout = [&]() { return LayoutIndicators(step,edges,&signs,&panels); };
+		CHECK( edgeLayout().empty() && panels.count(1) && signs.at(1).size() == 2 );
+		CHECK( panels.at(1).center == Cell(256,336,16) && panels.at(1).face == 3 );
+		CHECK( panels.at(1).axis == Cell(0,-1,0) && panels.at(1).cell == Cell(1,2,0) );
+		CHECK( signs.at(1)[1].center == Cell(256,336,48) && signs.at(1)[1].face == 3 );
+
+		// A laser's interior port leaves its panel on the floor. Only
+		// the shape crosses the edge, sampling 8 and 16 units from it.
+		edges["TO"].points = { {{-1,0,0},{6,4,0},{7,5,0},0,0} };
+		CHECK( edgeLayout().empty() && panels.count(1) && signs.at(1).size() == 2 );
+		CHECK( panels.at(1).center == Cell(240,336,0) && panels.at(1).face == 2 );
+		CHECK( signs.at(1)[1].center == Cell(256,336,12) && signs.at(1)[1].face == 3 );
+		step.grid.At({2,2,0}).solid = false;
+		step.items.push_back(Make("ITEM_GOO",{2,2,0}));
+		CHECK( edgeLayout().empty() && panels.at(1).center == Cell(240,336,0) );
+		CHECK( signs.at(1).size() == 1 && signs.at(1)[0].center == Cell(624,336,0) );
+
+		// Reverse the step. The sign folds down the outside face.
+		step.items.pop_back();
+		step.items[1].pos.z = 1;
+		step.grid.At({1,2,0}).solid = true;
+		CHECK( edgeLayout().empty() && panels.at(1).center == Cell(240,336,128) );
+		CHECK( signs.at(1).size() == 2 && signs.at(1)[1].cell == Cell(2,2,0) );
+		CHECK( signs.at(1)[1].center == Cell(256,336,116) && signs.at(1)[1].face == 0 );
 
 		// Rotating the receiver onto the west wall folds the same row
 		// through the seam. A fold splits a strip without a corner dot.
