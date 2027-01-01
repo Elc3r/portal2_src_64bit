@@ -31,6 +31,65 @@ int main( int argc, char **argv )
 	assert(room.items.size() == 6 && room.connections.size() == 2);
 	assert(room.items[4].properties.at("EndHandle") == "0" && room.items[5].properties.at("EndHandle") == "1");
 	assert(room.items[4].pos == piston.pos && room.items[5].pos == piston.pos);
+	std::vector<PistonGrip> grips;
+	assert(PistonGrips(room,3,grips) && grips.size() == 2);
+	assert(!grips[0].end && !grips[0].descending && grips[0].offset == 0.3f);
+	assert(grips[1].end && !grips[1].descending && grips[1].offset == 1.25f);
+	{
+		Chamber dragged = room;
+		assert(!DragPistonGrip(dragged,catalog,3,true,0));
+		assert(!DragPistonGrip(dragged,catalog,3,false,-1));
+		assert(!DragPistonGrip(dragged,catalog,4,true,1));
+		// The ceiling leaves room for the start at 3 and end at 2.
+		assert(DragPistonGrip(dragged,catalog,3,true,8));
+		assert(dragged.items[5].pos == Cell(3,3,2));
+		assert(!DragPistonGrip(dragged,catalog,3,true,1));
+		assert(DragPistonGrip(dragged,catalog,3,false,8));
+		assert(dragged.items[4].pos == Cell(3,3,3));
+		assert(dragged.items[3].properties.at(bottom) == "2");
+		assert(dragged.items[3].properties.at(top) == "3");
+		assert(dragged.items[3].properties.at(up) == "1");
+		assert(PistonGrips(dragged,3,grips));
+		assert(grips[0].descending && grips[0].offset == 3.3f);
+		assert(grips[1].descending && grips[1].offset == 1.75f);
+		assert(DragPistonGrip(dragged,catalog,3,false,-1));
+		assert(dragged.items[3].properties.at(up) == "0");
+		assert(DragPistonGrip(dragged,catalog,3,true,-8));
+		assert(dragged.items[5].pos == piston.pos && dragged.items[3].properties.at(up) == "1");
+		assert(DragPistonGrip(dragged,catalog,3,false,-8));
+		assert(dragged.items[3].properties == room.items[3].properties);
+	}
+	{
+		Chamber wall;
+		wall.Initialize();
+		Item side = piston;
+		side.pos = {4,0,0};
+		side.angles = {-90,-90,0};
+		assert(wall.Place(catalog,side));
+		Item button;
+		button.type = "ITEM_BUTTON_PEDESTAL";
+		button.pos = {4,1,0};
+		assert(wall.Place(catalog,button));
+		assert(!DragPistonGrip(wall,catalog,3,true,1));
+		assert(wall.items[5].pos == side.pos && wall.items[3].properties.at(top) == "1");
+		assert(wall.Remove(6));
+		assert(DragPistonGrip(wall,catalog,3,true,8));
+		assert(wall.items[5].pos == Cell(4,3,0));
+		assert(DragPistonGrip(wall,catalog,3,false,8));
+		assert(wall.items[4].pos == Cell(4,4,0));
+		assert(wall.items[3].properties.at(trigger) == "0");
+	}
+	{
+		Chamber inverted;
+		inverted.Initialize();
+		Item upsideDown = piston;
+		upsideDown.pos = {3,3,3};
+		upsideDown.angles = {0,180,180};
+		assert(inverted.Place(catalog,upsideDown));
+		assert(DragPistonGrip(inverted,catalog,3,true,2));
+		assert(inverted.items[5].pos == Cell(3,3,1));
+		assert(inverted.items[3].properties.at(trigger) == "0");
+	}
 	assert(!room.SetProperty(catalog,3,top,"4")); // No clearance under this ceiling.
 	std::vector<Cell> ceiling = {{3,3,3}};
 	assert(room.EditFaces(catalog,ceiling,5,true));
@@ -100,10 +159,21 @@ int main( int argc, char **argv )
 	for ( const char *part : { "lift_standalone.vmf", "$top_level 4", "$bottom_level 1", "$start_up 1", "$allow_auto_trigger 0" } )
 		assert(vmf.find(part) != std::string::npos);
 	assert(loaded.items[3].properties.at(top) == "2");
+	assert(DragPistonGrip(loaded,catalog,3,true,1));
+	assert(loaded.items[5].pos == Cell(2,3,1) && loaded.items[4].pos == Cell(4,3,1));
+	assert(loaded.items[3].properties.at(top) == "4" && loaded.items[3].properties.at(bottom) == "2");
+	KeyValues::AutoDelete draggedSave("portal2_puzzle");
+	WritePuzzle(*draggedSave,loaded,info,true);
+	Chamber restored;
+	assert(ReadPuzzle(*draggedSave,restored,info,dirty) && restored.Valid(catalog));
+	assert(ExportVMF(restored,catalog,false,false,vmf));
+	assert(vmf.find("$bottom_level 2") != std::string::npos && vmf.find("$start_up 1") != std::string::npos);
 	loaded.items[5].properties["EndHandle"] = "0";
+	assert(!PistonGrips(loaded,3,grips) && grips.empty());
+	assert(!DragPistonGrip(loaded,catalog,3,true,1));
 	assert(!loaded.Valid(catalog) && !ExportVMF(loaded,catalog,false,false,vmf));
 	loaded.items[5].properties["EndHandle"] = "1";
 	loaded.items[5].pos.y++;
 	assert(!loaded.Valid(catalog));
-	std::puts("Piston handle positions, collision masks, orientation, P2C and VMF passed");
+	std::puts("Piston grip drags, reversal, clearance, collision masks, orientation, P2C and VMF passed");
 }

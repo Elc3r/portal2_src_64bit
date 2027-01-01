@@ -123,6 +123,46 @@ bool PistonExport( const Chamber &chamber, int index, Fields &values )
 	return true;
 }
 
+bool PistonGrips( const Chamber &chamber, int index, std::vector<PistonGrip> &grips )
+{
+	grips.clear();
+	Stroke stroke;
+	if ( !ReadStroke(chamber,index,stroke) || !chamber.items[index].Active() ) return false;
+	// RenderModel (ELF 0xe65b0, Mach-O 0xcf560) offsets the sphere
+	// and arrow from their voxel centers by -0.2 and +/-0.75 cells.
+	const bool down = stroke.Descends();
+	grips.push_back({false,stroke.start+0.3f,down});
+	grips.push_back({true,stroke.end+(down ? -0.25f : 1.25f),down});
+	return true;
+}
+
+bool DragPistonGrip( Chamber &chamber, const Catalog &catalog, int index, bool end, int delta )
+{
+	Stroke stroke;
+	if ( !delta || !ReadStroke(chamber,index,stroke) || !chamber.items[index].Active() ) return false;
+	const Item &base = chamber.items[index];
+	// SetValidPos (ELF 0xe6ba0, Mach-O 0xcf180) walks from the base
+	// to the requested cell. The arrow needs one more cell of clearance.
+	// The handles may cross, reversing the travel without swapping IDs.
+	int &level = end ? stroke.end : stroke.start;
+	const int initial = level;
+	const int limit = end ? 3 : 4;
+	while ( delta > 0 && level < limit )
+	{
+		if ( chamber.grid.Solid(AtLevel(base,level+(end ? 2 : 1))) ) break;
+		++level;
+		--delta;
+	}
+	if ( delta < 0 ) level = delta < -level ? 0 : level+delta;
+	if ( initial == level ) return false;
+
+	Chamber next = chamber;
+	SetLevels(next.items[index].properties,base,stroke);
+	if ( !SetPistonExtents(next,index) || !next.Valid(catalog) ) return false;
+	chamber = std::move(next);
+	return true;
+}
+
 bool PistonOccupancy( const Chamber &chamber, int index, std::vector<OccupiedVoxel> &local )
 {
 	Stroke stroke;

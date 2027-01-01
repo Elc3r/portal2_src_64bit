@@ -742,6 +742,14 @@ bool Chamber::SetProperty( const Catalog &catalog, int index, const std::string 
 	if ( (key == DropperSwitch || IsExitDoor(items[index])) && value != "0" && value != "1" ) return false;
 	Chamber next = *this;
 	next.items[index].properties[key] = value;
+	// CItemRailPlatform::OnPropertyChanged (ELF 0xe7c20). Turning
+	// oscillation off retracts all four extents before revalidation.
+	if ( key == "ITEM_PROPERTY_RAIL_OSCILLATE" && value == "0" )
+	{
+		auto old = items[index].properties.find(key);
+		if ( old != items[index].properties.end() && old->second == "1" &&
+		     !Rail().Write(next,index) ) return false;
+	}
 	if ( IsExitDoor(next.items[index]) ) SetExitOpen(next,index,ExitOpen(next.items[index]));
 	for ( const Connection &link : connections )
 	{

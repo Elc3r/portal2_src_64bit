@@ -137,4 +137,68 @@ bool ResizeRail( Chamber &room, const Catalog &catalog, int index, const Rail &r
 	room = std::move(next);
 	return true;
 }
+
+// CItemRailPlatformExtent::RenderModel (ELF 0xeb4a0, Mach-O 0xd6220).
+// The first extended handle locks the axis. A non-oscillating platform
+// exposes only that end. A collapsed arrow needs a free neighboring cell.
+static bool GetRailGrip( const Grid &grid, const Item &item, const Rail &rail, int id, RailGrip &grip )
+{
+	if ( id < 0 || id >= 4 ) return false;
+	const int axis = id % 2;
+	const bool negative = id >= 2;
+	if ( rail.Length() )
+	{
+		if ( axis != rail.axis ) return false;
+		auto oscillate = item.properties.find("ITEM_PROPERTY_RAIL_OSCILLATE");
+		if ( oscillate != item.properties.end() && oscillate->second == "0" &&
+		     negative != (rail.ahead == 0) )
+			return false;
+	}
+	const Basis basis(item.angles);
+	const Cell direction = Scale(axis ? basis.y : basis.x,negative ? -1 : 1);
+	const int distance = negative ? rail.behind : rail.ahead;
+	if ( !distance && grid.Solid(item.pos+direction) ) return false;
+	grip = {id,item.pos+Scale(direction,distance),direction,distance ? -0.5f : 0.0f,0.0f};
+	return true;
+}
+
+bool RailGrips( const Chamber &room, int index, std::vector<RailGrip> &grips )
+{
+	grips.clear();
+	Rail rail;
+	if ( !rail.Read(room,index) ) return false;
+	for ( int id = 0; id < 4; ++id )
+	{
+		RailGrip grip;
+		if ( GetRailGrip(room.grid,room.items[index],rail,id,grip) ) grips.push_back(grip);
+	}
+	return true;
+}
+
+bool DragRailGrip( Chamber &room, const Catalog &catalog, int index, int id, int displacement )
+{
+	Rail rail;
+	if ( !displacement || !rail.Read(room,index) ) return false;
+	const Item &item = room.items[index];
+	RailGrip grip;
+	if ( !GetRailGrip(room.grid,item,rail,id,grip) ) return false;
+
+	// SetValidPos (ELF 0xea610, Mach-O 0xd5f00) walks outwards from
+	// the anchor, stopping at a wall or a gap in the supporting surface.
+	rail.axis = id % 2;
+	int &distance = id >= 2 ? rail.behind : rail.ahead;
+	if ( displacement < -distance ) return false;
+	const int target = distance + std::min(displacement,Grid::MaxSize-1-distance);
+	const Cell back = Scale(Basis(item.angles).z,-1);
+	int reached = 0;
+	while ( reached < target )
+	{
+		const Cell p = item.pos + Scale(grip.direction,reached+1);
+		if ( room.grid.Solid(p) || !room.grid.Solid(p+back) ) break;
+		++reached;
+	}
+	if ( reached == distance ) return false;
+	distance = reached;
+	return ResizeRail(room,catalog,index,rail);
+}
 }

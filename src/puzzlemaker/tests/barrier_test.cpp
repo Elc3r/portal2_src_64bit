@@ -35,6 +35,51 @@ int main( int argc, char **argv )
 	assert(room.Place(catalog,pane) && room.Valid(catalog));
 	Barrier span;
 	assert(span.Read(room,3) && span.Tiles(room.items[3]).size() == 1);
+	std::vector<BarrierGrip> grips;
+	assert(BarrierGrips(room,3,grips) && grips.size() == 3);
+	const Cell directions[] = {{0,1,0},{0,0,1},{0,-1,0}};
+	for ( int i = 0; i < 3; ++i )
+	{
+		const BarrierGrip &grip = grips[i];
+		assert(grip.id == i && grip.pos == pane.pos && grip.direction == directions[i]);
+		assert(grip.outward == -0.25f && grip.normal == -0.25f && grip.midpoint == 0);
+		assert(Basis(room.items[6-i].angles).x == directions[i]);
+		assert(Basis(room.items[6-i].angles).z == Cell(1,0,0));
+	}
+	{
+		Chamber preview = room;
+		assert(!DragBarrierGrip(preview,catalog,3,0,-1));
+		assert(!DragBarrierGrip(preview,catalog,3,1,0));
+		assert(!DragBarrierGrip(preview,catalog,3,3,1));
+		assert(DragBarrierGrip(preview,catalog,3,0,2));
+		assert(DragBarrierGrip(preview,catalog,3,1,2));
+		assert(DragBarrierGrip(preview,catalog,3,2,1));
+		assert(BarrierGrips(preview,3,grips) && grips.size() == 3);
+		assert(grips[0].pos == Cell(3,4,0) && grips[1].pos == Cell(3,2,2) && grips[2].pos == Cell(3,1,0));
+		assert(!DragBarrierGrip(preview,catalog,3,1,2));
+		assert(!DragBarrierGrip(preview,catalog,3,1,INT32_MIN));
+		assert(DragBarrierGrip(preview,catalog,3,1,-2));
+		assert(span.Read(preview,3) && span.left == 2 && span.right == 1 && span.height == 0);
+	}
+	assert(!BarrierGrips(room,4,grips) && grips.empty());
+	{
+		// Check the axes saved for the three child items at every
+		// quarter turn, including straight-up and straight-down grips.
+		Chamber rotated = room;
+		for ( int pitch : {-90,0,90} )
+			for ( int yaw : {0,90,180,270} )
+				for ( int roll : {0,90,180,270} )
+				{
+					rotated.items[3].angles = {pitch,yaw,roll};
+					const Basis basis(rotated.items[3].angles);
+					assert(Barrier().Write(rotated,3));
+					for ( int i = 0; i < 3; ++i )
+					{
+						const Basis axes(rotated.items[6-i].angles);
+						assert(axes.x == basis.Apply(directions[i]) && axes.z == basis.x);
+					}
+				}
+	}
 	span.height = 1;
 	span.left = span.right = 1;
 	assert(ResizeBarrier(room,catalog,3,span));
@@ -64,6 +109,9 @@ int main( int argc, char **argv )
 	Item turned = room.items[3];
 	assert(RotateOnSurface(turned) && room.Place(catalog,turned,3));
 	assert(span.Read(room,3) && span.Tiles(turned).size() == 6);
+	assert(BarrierGrips(room,3,grips) && grips.size() == 3);
+	assert(grips[0].direction == Basis(turned.angles).y);
+	assert(grips[0].pos == turned.pos + grips[0].direction);
 	assert(room.Remove(3) && room.Valid(catalog));
 	room.items[4].pos = {6,3,1};
 	assert(!room.Valid(catalog) && !ExportVMF(room,catalog,false,false,text));
@@ -75,6 +123,27 @@ int main( int argc, char **argv )
 	field.type = "ITEM_BARRIER_HAZARD";
 	field.pos = {3,2,0};
 	assert(room.Place(catalog,field));
+	assert(BarrierGrips(room,3,grips) && grips.size() == 2);
+	assert(grips[0].id == 0 && grips[1].id == 2);
+	assert(grips[0].normal == 0.16f && grips[0].outward == -0.5f && grips[0].midpoint == 1.5f);
+	assert(!DragBarrierGrip(room,catalog,3,1,1));
+	{
+		Chamber preview = room;
+		preview.items[3].local[1] = 0.125f;
+		assert(BarrierGrips(preview,3,grips) && grips.size() == 2);
+		assert(grips[0].outward == -0.375f && grips[1].outward == -0.625f);
+		preview.items[3].local[1] = 0;
+		for ( int z = 0; z < 4; ++z ) preview.grid.At({3,4,z}).solid = true;
+		preview.grid.At({3,3,0}).solid = true;
+		assert(DragBarrierGrip(preview,catalog,3,0,INT32_MAX));
+		assert(span.Read(preview,3) && span.left == 1);
+		assert(!DragBarrierGrip(preview,catalog,3,0,1));
+		assert(BarrierGrips(preview,3,grips) && grips.size() == 2);
+		assert(grips[0].pos == Cell(3,3,0) && grips[0].midpoint == 1.5f);
+		assert(DragBarrierGrip(preview,catalog,3,2,1));
+		assert(DragBarrierGrip(preview,catalog,3,0,-1));
+		assert(span.Read(preview,3) && span.left == 0 && span.right == 1);
+	}
 	span = Barrier();
 	span.left = span.right = 1;
 	assert(ResizeBarrier(room,catalog,3,span));

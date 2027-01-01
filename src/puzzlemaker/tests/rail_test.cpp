@@ -34,6 +34,73 @@ int main( int argc, char **argv )
 	assert(room.Place(catalog,lift) && room.Valid(catalog));
 	Rail rail;
 	assert(rail.Read(room,3) && rail.Length() == 0);
+	std::vector<RailGrip> grips;
+	assert(RailGrips(room,3,grips) && grips.size() == 4);
+	const Cell directions[] = {{1,0,0},{0,1,0},{-1,0,0},{0,-1,0}};
+	for ( int i = 0; i < 4; ++i )
+	{
+		const RailGrip &grip = grips[i];
+		assert(grip.id == i && grip.pos == lift.pos && grip.direction == directions[i]);
+		assert(grip.outward == 0 && grip.normal == 0);
+		Chamber preview = room;
+		assert(DragRailGrip(preview,catalog,3,i,1));
+		std::vector<RailGrip> ends;
+		assert(RailGrips(preview,3,ends) && ends.size() == 2);
+		const RailGrip &extended = ends[i/2];
+		assert(extended.id == i && extended.pos == lift.pos+directions[i] && extended.outward == -0.5f);
+		assert(ends[1-i/2].pos == lift.pos && ends[1-i/2].outward == 0);
+		assert(!DragRailGrip(preview,catalog,3,(i+1)%4,1));
+		assert(!DragRailGrip(preview,catalog,3,i,-2));
+		assert(DragRailGrip(preview,catalog,3,i,-1));
+		assert(RailGrips(preview,3,ends) && ends.size() == 4);
+	}
+	assert(!DragRailGrip(room,catalog,3,0,0) && !DragRailGrip(room,catalog,3,4,1));
+	assert(!RailGrips(room,4,grips) && grips.empty());
+	{
+		Chamber preview = room;
+		preview.grid.At({3,3,0}).solid = true;
+		assert(RailGrips(preview,3,grips) && grips.size() == 3);
+		assert(!DragRailGrip(preview,catalog,3,1,1));
+		preview.grid.At({5,2,0}).solid = true;
+		assert(DragRailGrip(preview,catalog,3,0,INT32_MAX));
+		assert(rail.Read(preview,3) && rail.ahead == 1);
+		assert(!DragRailGrip(preview,catalog,3,0,1));
+		assert(!DragRailGrip(preview,catalog,3,0,INT32_MIN));
+		assert(DragRailGrip(preview,catalog,3,2,1));
+		assert(rail.Read(preview,3) && rail.ahead == 1 && rail.behind == 1);
+	}
+	{
+		Chamber preview = room;
+		assert(preview.SetProperty(catalog,3,"ITEM_PROPERTY_RAIL_OSCILLATE","0"));
+		assert(DragRailGrip(preview,catalog,3,3,1));
+		assert(RailGrips(preview,3,grips) && grips.size() == 1 && grips[0].id == 3);
+		assert(!DragRailGrip(preview,catalog,3,1,1));
+		assert(DragRailGrip(preview,catalog,3,3,-1));
+		assert(RailGrips(preview,3,grips) && grips.size() == 4);
+	}
+	{
+		Chamber preview = room;
+		Item wall = preview.items[3];
+		wall.pos = {0,3,1};
+		wall.angles = {-90,180,0};
+		assert(preview.Place(catalog,wall,3));
+		assert(RailGrips(preview,3,grips) && grips.size() == 4 && grips[0].direction == Cell(0,0,1));
+		assert(DragRailGrip(preview,catalog,3,0,10));
+		assert(rail.Read(preview,3) && rail.ahead == 2 && rail.behind == 0);
+	}
+	{
+		Chamber preview;
+		preview.Initialize();
+		preview.grid.At({3,2,0}).solid = true;
+		preview.grid.At({4,2,0}).solid = true;
+		preview.grid.At({6,2,0}).solid = true;
+		Item raised = lift;
+		raised.pos.z = 1;
+		assert(preview.Place(catalog,raised));
+		assert(DragRailGrip(preview,catalog,3,0,3));
+		assert(rail.Read(preview,3) && rail.ahead == 1);
+	}
+	assert(rail.Read(room,3) && rail.Length() == 0);
 	string vmf;
 	assert(ExportVMF(room,catalog,false,false,vmf));
 	assert(Count(vmf,"lift_track_single.vmf") == 1);
@@ -61,6 +128,12 @@ int main( int argc, char **argv )
 	assert(room.SetProperty(catalog,3,"ITEM_PROPERTY_RAIL_START_ACTIVE","1"));
 	assert(room.SetProperty(catalog,3,"ITEM_PROPERTY_RAIL_OSCILLATE","0"));
 	assert(room.ItemIssues(catalog)[3] == NoConnections && room.Valid(catalog));
+	Rail retracted;
+	assert(retracted.Read(room,3) && retracted.Length() == 0);
+	assert(RailGrips(room,3,grips) && grips.size() == 4);
+	assert(DragRailGrip(room,catalog,3,0,1));
+	assert(room.SetProperty(catalog,3,"ITEM_PROPERTY_RAIL_OSCILLATE","0"));
+	assert(retracted.Read(room,3) && retracted.ahead == 1);
 	rail.behind = 2;
 	assert(ResizeRail(room,catalog,3,rail) && ExportVMF(room,catalog,false,false,vmf));
 	assert(Count(vmf,"lift_platform.vmf") == 1 && Count(vmf,"$starting_position 0.5") == 1);
@@ -72,6 +145,8 @@ int main( int argc, char **argv )
 	button.pos = {6,2,0};
 	assert(room.Place(catalog,button) && room.Connect(catalog,8,3,"CONNECTION_STANDARD"));
 	assert(!room.ItemIssues(catalog)[3]);
+	assert(!DragRailGrip(room,catalog,3,0,1));
+	assert(rail.Read(room,3) && rail.ahead == 2 && rail.behind == 2);
 	rail.ahead = 3;
 	assert(!ResizeRail(room,catalog,3,rail));
 	assert(rail.Read(room,3) && rail.ahead == 2 && rail.behind == 2);
@@ -97,5 +172,5 @@ int main( int argc, char **argv )
 	loaded.items[5].pos = {3,3,0};
 	assert(!loaded.Valid(catalog) && !ExportVMF(loaded,catalog,false,false,vmf));
 	assert(room.Remove(3) && room.connections.empty() && room.items.size() == 4);
-	std::puts("Rail extents, rotations, copies, collisions, VMF tracks, budget and P2C passed");
+	std::puts("Rail grips, support gaps, extents, rotations, copies, collisions, VMF tracks, budget and P2C passed");
 }
