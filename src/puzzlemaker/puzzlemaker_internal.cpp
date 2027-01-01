@@ -224,7 +224,7 @@ bool CPuzzleMaker::GetDepthShadowState( FlashlightState_t &state )
 void CPuzzleMaker::RenderPuzzleMaker( FlashlightState_t *light, CTextureReference *depth,
 	CTextureReference *color, VMatrix *matrix )
 {
-	viewport.Highlight(selection,cursor);
+	viewport.Highlight(selection,cursor,HoveredConnection());
 	viewport.Render(chamber,catalog,selected,light,depth,color,matrix);
 }
 

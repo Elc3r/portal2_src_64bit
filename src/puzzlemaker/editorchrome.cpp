@@ -321,6 +321,18 @@ void CPuzzleMaker::UpdateFlyout( int hover, bool overParent, bool overChild )
 	}
 }
 
+int CPuzzleMaker::HoveredConnection() const
+{
+	if ( flyout.rows.empty() || size_t(flyout.owner) >= context.size() ||
+	     context[flyout.owner].action != ContextAction::Links ) return -1;
+	Layout l(surface);
+	Popup parent(l,context,ContextAction::Title,contextX,contextY,mouseX,mouseY);
+	Popup child(l,flyout.rows,ContextAction::Title,0,0,mouseX,mouseY,&parent,flyout.owner);
+	if ( child.hover < 0 ) return -1;
+	const ContextRow &row = flyout.rows[child.hover];
+	return row.action == ContextAction::RemoveLink ? row.index : -1;
+}
+
 bool CPuzzleMaker::ClickChrome()
 {
 	Layout l(surface);

@@ -159,6 +159,7 @@ private:
 	void ContextCommand( const ContextRow &row );
 	void CloseContext() { context.clear(); flyout = Flyout(); }
 	void ShowFlyout( int owner );
+	int HoveredConnection() const;
 	void UpdateFlyout( int hover, bool overParent, bool overChild );
 	void EditPortal( Chamber::PortalEdit edit );
 	void EditFace( bool expand );

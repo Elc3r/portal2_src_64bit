@@ -12,7 +12,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
-scenarios.add_argument("--context", action="store_true", help="Check context menus, properties, connections and volume edits")
+scenarios.add_argument("--context", action="store_true", help="Check context menus, properties, connections and volume edits (requires libjpeg development files)")
 scenarios.add_argument("--keys", action="store_true", help="Check keyboard action cancellation, switching views and undo")
 scenarios.add_argument("--cursor", action="store_true", help="Move a wall selection with arrows and Page Up/Down")
 scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save through the My Chambers interface")
@@ -84,9 +84,8 @@ def check(condition, message):
         raise SystemExit(f"{message}. See {run}")
 
 
-console = (run / "console.log").read_text(errors="replace")
-if args.ui:
-    shots = [run / f"{prefix}_{state}.jpg" for state in ("idle", "toolbar", "palette", "hover", "file")]
+def check_frames(*states):
+    shots = [run / f"{prefix}_{state}.jpg" for state in states]
     for shot in shots:
         check(shot.is_file() and shot.read_bytes().startswith(b"\xff\xd8"), f"Missing capture {shot.name}")
     # Link only this screenshot test against the host decoder. The editor uses the engine's image libraries.
@@ -94,6 +93,11 @@ if args.ui:
     subprocess.run([os.environ.get("CXX", "clang++"), "-std=c++11", tests / "check_ui.cpp",
                     "-ljpeg", "-o", checker], check=True, env=dict(os.environ, TMPDIR=str(run)))
     subprocess.run([checker, *shots], check=True)
+
+
+console = (run / "console.log").read_text(errors="replace")
+if args.ui:
+    check_frames("idle", "toolbar", "palette", "hover", "file")
     for action, mode in (("checked", 1), ("unchecked", 0), ("redone", 1)):
         data = (run / f"{prefix}_{action}.p2c").read_text()
         check(re.search(rf'"Coop"\s+"{mode}"', data), f"Incorrect co-op state after {action}")
@@ -135,6 +139,7 @@ if args.context:
     def colors(data):
         return data.split('"Portal0"', 1)[1].split('"Items"', 1)[0]
 
+    check_frames("link_normal", "link_highlight", "link_leave")
     for state in ("wall", "button", "wired", "links", "background", "volume", "orbit", "visibility", "signs",
                   "disabled", "cube_menu"):
         check((run / f"{prefix}_{state}.jpg").read_bytes().startswith(b"\xff\xd8"), f"Missing {state} menu test")

@@ -24,7 +24,7 @@ public:
 	void ResetCamera();
 	void CameraAngles( float &yaw, float &pitch ) const;
 	bool Pick( int x, int y, Cell &cell, int &face, int &item );
-	void Highlight( const std::vector<Cell> &selection, const SelectionCursor &cursor );
+	void Highlight( const std::vector<Cell> &selection, const SelectionCursor &cursor, int connection );
 private:
 	struct Scene;
 	Scene *scene = nullptr;

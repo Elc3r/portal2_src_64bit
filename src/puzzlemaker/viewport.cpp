@@ -213,6 +213,7 @@ struct Viewport::Scene
 	Cell size;
 	bool highlight[Grid::MaxSize][Grid::MaxSize] = {};
 	int highlightedFace = -1, plane = -1;
+	int highlightedConnection = -1;
 	SelectionCursor cursor;
 	std::map<std::string,Mesh> meshes;
 	std::map<std::string,SurfaceMaterial> materialsByName;
@@ -689,10 +690,13 @@ struct Viewport::Scene
 						Vector center = Point(sign.center)/128.0f + normal*0.01f;
 						if ( DotProduct(camera.eye-center,normal) <= 0 ) continue;
 						Vector u = Point(sign.axis)*0.125f;
-						Quad(batches[Material(sign.texture)],center,u,CrossProduct(normal,u),normal,color);
+						Quad(batches[Material(sign.texture)],center,u,CrossProduct(normal,u),normal,Color(255,255,255,255));
 					}
 					continue;
 				}
+				// ELF 0x873d3 reads the per-link highlight flag, independently
+				// of endpoint selection. The two RGBA constants are at 0x379cb.
+				color = int(i) == highlightedConnection ? Color(255,148,0,225) : Color(77,238,255,225);
 				auto found = routes.find(i);
 				if ( found != routes.end() )
 				{
@@ -827,9 +831,10 @@ void Viewport::Zoom( int delta, int x, int y, int mode, bool control )
 	}
 }
 
-void Viewport::Highlight( const std::vector<Cell> &selection, const SelectionCursor &cursor )
+void Viewport::Highlight( const std::vector<Cell> &selection, const SelectionCursor &cursor, int connection )
 {
 	if ( !scene ) return;
+	scene->highlightedConnection = connection;
 	scene->cursor = cursor;
 	const int face = scene->highlightedFace = cursor.face;
 	if ( !cursor.Valid() ) return;

@@ -154,6 +154,24 @@ Test_PuzzleMakerDrag 334 353 334 353
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_below
 Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_connected
+Test_RunFrame
+Test_PuzzleMakerDrag 320 286 202 291
+Test_RunFrame
+Test_PuzzleMakerDrag 358 239 358 239 right
+Test_RunFrame
+Test_PuzzleMakerDrag 422 303 422 303
+Test_Wait 0.35
+jpeg peti_reconstruct_link_normal
+Test_RunFrame
+Test_PuzzleMakerWheel 228 322 0
+Test_Wait 0.4
+jpeg peti_reconstruct_link_highlight
+Test_RunFrame
+Test_PuzzleMakerWheel 422 303 0
+Test_Wait 0.35
+jpeg peti_reconstruct_link_leave
+Test_RunFrame
 puzzlemaker_load_dev peti_reconstruct_restored
 Test_RunFrame
 Test_PuzzleMakerDrag 198 200 276 222 right

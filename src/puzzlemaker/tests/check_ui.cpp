@@ -1,4 +1,4 @@
-// Read captured frames at the resolution selected by run_offscreen.py --ui.
+// Read captured frames at the resolution selected by run_offscreen.py.
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -6,12 +6,13 @@
 #include <vector>
 #include <jpeglib.h>
 
-struct Frame
+template <int W, int H, int channels>
+struct Capture
 {
-	static const int width = 960, height = 540;
+	static const int width = W, height = H;
 	std::vector<unsigned char> data;
 
-	explicit Frame( const char *path ) : data(width*height)
+	explicit Capture( const char *path ) : data(width*height*channels)
 	{
 		FILE *file = std::fopen(path,"rb");
 		if ( !file ) std::exit(1);
@@ -21,7 +22,7 @@ struct Frame
 		jpeg_create_decompress(&jpeg);
 		jpeg_stdio_src(&jpeg,file);
 		jpeg_read_header(&jpeg,TRUE);
-		jpeg.out_color_space = JCS_GRAYSCALE;
+		jpeg.out_color_space = channels == 1 ? JCS_GRAYSCALE : JCS_RGB;
 		jpeg_start_decompress(&jpeg);
 		if ( jpeg.output_width != width || jpeg.output_height != height )
 		{
@@ -30,13 +31,18 @@ struct Frame
 		}
 		while ( jpeg.output_scanline < height )
 		{
-			JSAMPROW row = &data[jpeg.output_scanline*width];
+			JSAMPROW row = &data[jpeg.output_scanline*width*channels];
 			jpeg_read_scanlines(&jpeg,&row,1);
 		}
 		jpeg_finish_decompress(&jpeg);
 		jpeg_destroy_decompress(&jpeg);
 		std::fclose(file);
 	}
+};
+
+struct Frame : Capture<960,540,1>
+{
+	using Capture::Capture;
 
 	int changes( const Frame &other, int x0, int y0, int x1, int y1 ) const
 	{
@@ -67,6 +73,28 @@ struct Frame
 
 int main( int argc, char **argv )
 {
+	if ( argc == 4 )
+	{
+		Capture<640,480,3> normal(argv[1]), hover(argv[2]), leave(argv[3]);
+		// The exit menu begins at x=358. Sample only the exposed connection
+		// between the button and door, above the child panel.
+		int warm = 0, restored = 0;
+		for ( int y = 238; y < 288; ++y )
+			for ( int x = 192; x < 350; ++x )
+			{
+				int i = (normal.width*y+x)*3;
+				int before = normal.data[i]-normal.data[i+2];
+				int during = hover.data[i]-hover.data[i+2];
+				int after = leave.data[i]-leave.data[i+2];
+				if ( during-before > 32 )
+				{
+					++warm;
+					if ( std::abs(after-before) < 12 ) ++restored;
+				}
+			}
+		std::printf("Connection hover shifted %d pixels toward orange, restored %d\n",warm,restored);
+		return warm >= 8 && restored*10 >= warm*9 ? 0 : 1;
+	}
 	if ( argc != 6 ) return 1;
 	Frame idle(argv[1]), toolbar(argv[2]), palette(argv[3]), hover(argv[4]), file(argv[5]);
 	// Bounds measured in the supplied 1890 x 1063 client area, scaled to 960 x 540.
