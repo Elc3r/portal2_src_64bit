@@ -13,6 +13,7 @@ public:
 	Viewport &operator=( const Viewport & ) = delete;
 	void Init( IFileSystem *, IMaterialSystem *, vgui::ISurface * );
 	void InitIcons( IMDLCache *, IStudioRender *, KeyValues *renderables );
+	void SetErrors( const std::vector<uint32_t> &issues, bool reset );
 	void ConnectionFeedback( int item, bool connected );
 	void Shutdown();
 	void Render( const Chamber &, const Catalog &, int selected, FlashlightState_t *,

@@ -79,6 +79,7 @@ private:
 	CTextureReference snapshot;
 	Viewport viewport;
 	Chamber chamber;
+	std::vector<uint32_t> itemIssues;
 	Catalog catalog;
 	History history;
 	PuzzleFilesInfo_t info = {};
@@ -127,10 +128,11 @@ private:
 	void ClearSelection();
 	void SelectAll();
 	void MoveCursor( ButtonCode_t code, bool shift, bool alt );
+	void RefreshIssues( bool reset );
 	void Changed( bool connectionsOnly = false );
 	bool ClickOption();
 	bool ChangeOption( size_t index, int delta, int target = -1 );
-	enum class ContextAction { Title, Undo, Redo, All, Portal, Solid, Void, Connect, Visibility, SetVisibility, Links, RemoveLink,
+	enum class ContextAction { Title, Issue, Undo, Redo, All, Portal, Solid, Void, Connect, Visibility, SetVisibility, Links, RemoveLink,
 	                           Property, Choices, SetChoice, Timer, Delete };
 	struct ContextRow
 	{

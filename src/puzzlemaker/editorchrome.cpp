@@ -123,7 +123,7 @@ namespace
 {
 enum ChromeTexture
 {
-	MainMenu, ToolbarPlay, ToolbarUndo, ToolbarRedo, ToolbarView, FlyoutArrow, TimerUp, TimerDown,
+	MainMenu, ToolbarPlay, ToolbarUndo, ToolbarRedo, ToolbarView, FlyoutArrow, TimerUp, TimerDown, IssueIcon,
 	LcdStart, LcdTimer, LcdNoReset, LcdNull, LcdZero, TextureCount = LcdZero + 10
 };
 
@@ -193,7 +193,7 @@ void CPuzzleMaker::LoadChrome()
 {
 	const char *names[] = {
 		"mainmenu", "toolbar_play", "toolbar_undo", "toolbar_redo", "toolbar_view", "flyout_menu_icon",
-		"timer_button_up", "timer_button_down", "lcd_start", "lcdtimer", "lcdnoreset", "lcd_null",
+		"timer_button_up", "timer_button_down", "item_error_icon", "lcd_start", "lcdtimer", "lcdnoreset", "lcd_null",
 		"lcd0000", "lcd0001", "lcd0002", "lcd0003", "lcd0004", "lcd0005", "lcd0006", "lcd0007", "lcd0008", "lcd0009"
 	};
 	static_assert(ARRAYSIZE(names) == TextureCount,"Incomplete editor texture table");
@@ -625,7 +625,9 @@ void CPuzzleMaker::DrawChrome( int ox, int oy )
 				if ( (int(i) == p.hover || (!child && int(i) == flyout.owner)) && !row.disabled )
 					rect(p.x+1,top,p.width-2,l.row,focus);
 				Color color = row.disabled ? gray : dark;
-				if ( row.action == ContextAction::Undo || row.action == ContextAction::Redo )
+				if ( row.action == ContextAction::Issue )
+					icon(uiTextures[IssueIcon],p.x+(gutter-l.row)/2,top,l.row,l.row,white);
+				else if ( row.action == ContextAction::Undo || row.action == ContextAction::Redo )
 					icon(uiTextures[row.action == ContextAction::Undo ? ToolbarUndo : ToolbarRedo],p.x+(gutter-l.row)/2,top,l.row,l.row,
 					     Color(255,255,255,row.disabled ? 65 : 255));
 				else if ( row.checked >= 0 )

@@ -6,23 +6,25 @@
 
 namespace peti
 {
-ConnectionHearts::~ConnectionHearts()
+AnimatedIcons::~AnimatedIcons()
 {
 	if ( model != MDLHANDLE_INVALID ) cache->Release(model);
 }
 
-void ConnectionHearts::Init( IMDLCache *models, IStudioRender *renderer, KeyValues *renderables )
+void AnimatedIcons::Init( IMDLCache *models, IStudioRender *renderer, KeyValues *renderables, Kind kind )
 {
 	if ( model != MDLHANDLE_INVALID ) return;
+	const char *name = kind == ErrorState ? "ErrorState" : "ConnectionHeartSolid";
+	const int count = kind == ErrorState ? Hide+1 : Count;
 	if ( !models || !renderer || !renderables )
 	{
-		Warning("[PuzzleMaker] Cannot load ConnectionHeartSolid without studio interfaces and Renderables\n");
+		Warning("[PuzzleMaker] Cannot load %s without studio interfaces and Renderables\n",name);
 		return;
 	}
 	MDLCACHE_CRITICAL_SECTION_(models);
 	FOR_EACH_TRUE_SUBKEY( renderables, entry )
 	{
-		if ( V_stricmp(entry->GetString("Type"),"ConnectionHeartSolid") ) continue;
+		if ( V_stricmp(entry->GetString("Type"),name) ) continue;
 		KeyValues *animations = entry->FindKey("Animations");
 		char path[MAX_PATH];
 		V_snprintf(path,sizeof(path),"models/props_map_editor/%s",entry->GetString("Model"));
@@ -38,16 +40,16 @@ void ConnectionHearts::Init( IMDLCache *models, IStudioRender *renderer, KeyValu
 			Studio_CalcDefaultPoseParameters(&header,pose,MAXSTUDIOPOSEPARAM);
 			static const char *names[] = { "ANIM_ICON_SHOW", "ANIM_ICON_IDLE", "ANIM_ICON_HIDE",
 				"ANIM_ICON_HEART_BREAK", "ANIM_ICON_HEART_SUCCESS", "ANIM_ICON_HEART_HAPPY_IDLE" };
-			static_assert(ARRAYSIZE(names) == Count,"Missing heart animation");
+			static_assert(ARRAYSIZE(names) == Count,"Missing icon animation");
 			int i = 0;
-			for ( ; i < Count; ++i )
+			for ( ; i < count; ++i )
 			{
 				int sequence = animations->GetInt(names[i],-1);
 				if ( sequence < 0 || sequence >= header.GetNumSeq() ) break;
 				mstudioseqdesc_t &desc = header.pSeqdesc(sequence);
 				clips[i] = { sequence,Studio_CPS(&header,desc,sequence,pose),(desc.flags & STUDIO_LOOPING) != 0 };
 			}
-			if ( i == Count )
+			if ( i == count )
 			{
 				model = handle;
 				cache = models;
@@ -58,66 +60,97 @@ void ConnectionHearts::Init( IMDLCache *models, IStudioRender *renderer, KeyValu
 		models->Release(handle);
 		break;
 	}
-	Warning("[PuzzleMaker] Cannot load ConnectionHeartSolid model or sequences\n");
+	Warning("[PuzzleMaker] Cannot load %s model or sequences\n",name);
 }
 
-void ConnectionHearts::Reset()
+void AnimatedIcons::Reset()
 {
-	hearts.clear();
+	icons.clear();
 	menuOwner = hoveredItem = -1;
 	lastUpdate = 0;
 }
 
-void ConnectionHearts::Feedback( int item, bool connected )
+void AnimatedIcons::Feedback( int item, bool connected )
 {
 	if ( model == MDLHANDLE_INVALID || item < 0 ) return;
-	auto previous = hearts.find(item);
-	if ( !connected && previous != hearts.end() && previous->second.inMenu )
+	auto previous = icons.find(item);
+	if ( !connected && previous != icons.end() && previous->second.inMenu )
 	{
 		// The click callback queues BREAK before the menu is dismissed.
 		previous->second.inMenu = false;
 		previous->second.queue.push_back(Break);
 		return;
 	}
-	if ( hearts.empty() ) lastUpdate = Plat_FloatTime();
-	Heart &heart = hearts[item];
-	heart = Heart();
-	heart.motion = connected ? Success : Break;
+	if ( icons.empty() ) lastUpdate = Plat_FloatTime();
+	Icon &icon = icons[item];
+	icon = Icon();
+	icon.motion = connected ? Success : Break;
 }
 
 // CAnimationController<CBaseRenderable>::UpdateAnimation (Mach-O 0xa740).
 // Leave a loop by running to the nearer boundary at triple speed.
-bool ConnectionHearts::Advance( Heart &heart, float dt ) const
+bool AnimatedIcons::Advance( Icon &icon, float dt ) const
 {
-	const Clip &clip = clips[heart.motion];
+	const Clip &clip = clips[icon.motion];
 	if ( dt <= 0 ) return true;
 	float step = dt*clip.rate;
-	if ( clip.looping && !heart.queue.empty() ) step *= heart.cycle < 0.5f ? -3.0f : 3.0f;
-	heart.cycle += step;
-	if ( clip.rate > 0 && heart.cycle > 0 && heart.cycle < 1 ) return true;
-	if ( heart.queue.empty() )
+	if ( clip.looping && !icon.queue.empty() ) step *= icon.cycle < 0.5f ? -3.0f : 3.0f;
+	icon.cycle += step;
+	if ( clip.rate > 0 && icon.cycle > 0 && icon.cycle < 1 ) return true;
+	if ( icon.queue.empty() )
 	{
-		if ( clip.looping ) heart.cycle -= floorf(heart.cycle);
-		else if ( heart.motion != Idle ) return false;
+		if ( clip.looping ) icon.cycle -= floorf(icon.cycle);
+		else if ( icon.motion != Idle ) return false;
 		return true;
 	}
-	heart.motion = heart.queue.front();
-	heart.queue.pop_front();
-	heart.cycle = 0;
+	icon.motion = icon.queue.front();
+	icon.queue.pop_front();
+	icon.cycle = 0;
 	return true;
 }
 
-void ConnectionHearts::Update( const Chamber &room, int owner, int hover )
+// CEditorItemBase::OnUpdate (ELF 0x78500) interrupts Show/Idle on
+// correction and lets the Hide clip finish before removing the icon.
+void AnimatedIcons::SetErrors( const std::vector<uint32_t> &issues, bool reset )
+{
+	if ( model == MDLHANDLE_INVALID ) return;
+	if ( reset ) Reset();
+	if ( icons.empty() ) lastUpdate = Plat_FloatTime();
+	for ( size_t i = 0; i < issues.size(); ++i )
+	{
+		auto found = icons.find(int(i));
+		if ( issues[i] & BlockingIssues )
+		{
+			if ( found != icons.end() && found->second.motion != Hide ) continue;
+			Icon &icon = icons[int(i)];
+			icon = Icon();
+			icon.queue.push_back(Idle);
+		}
+		else if ( found != icons.end() && found->second.motion != Hide )
+		{
+			found->second = Icon();
+			found->second.motion = Hide;
+		}
+	}
+}
+
+void AnimatedIcons::Update( const Chamber &room )
 {
 	if ( model == MDLHANDLE_INVALID ) return;
 	double now = Plat_FloatTime();
 	float dt = lastUpdate ? float(now-lastUpdate) : 0;
 	lastUpdate = now;
-	for ( auto it = hearts.begin(); it != hearts.end(); )
+	for ( auto it = icons.begin(); it != icons.end(); )
 	{
-		if ( size_t(it->first) >= room.items.size() || !Advance(it->second,dt) ) it = hearts.erase(it);
+		if ( size_t(it->first) >= room.items.size() || !Advance(it->second,dt) ) it = icons.erase(it);
 		else ++it;
 	}
+}
+
+void AnimatedIcons::UpdateConnections( const Chamber &room, int owner, int hover )
+{
+	if ( model == MDLHANDLE_INVALID ) return;
+	Update(room);
 	// Track endpoints, not row numbers. Two rows can refer to the same
 	// item, and disconnecting removes a row before the flyout closes.
 	auto endpoint = [&]( const Connection &link ) -> int {
@@ -126,7 +159,7 @@ void ConnectionHearts::Update( const Chamber &room, int owner, int hover )
 	};
 	if ( owner != menuOwner )
 	{
-		for ( auto &entry : hearts )
+		for ( auto &entry : icons )
 		{
 			if ( !entry.second.inMenu ) continue;
 			entry.second.queue.push_back(Hide);
@@ -138,11 +171,11 @@ void ConnectionHearts::Update( const Chamber &room, int owner, int hover )
 			{
 				int other = endpoint(room.connections[i]);
 				if ( size_t(other) >= room.items.size() ) continue;
-				Heart &heart = hearts[other];
-				if ( heart.inMenu ) continue;
-				heart = Heart();
-				heart.inMenu = true;
-				heart.queue.push_back(Idle);
+				Icon &icon = icons[other];
+				if ( icon.inMenu ) continue;
+				icon = Icon();
+				icon.inMenu = true;
+				icon.queue.push_back(Idle);
 			}
 		}
 		menuOwner = owner;
@@ -150,16 +183,16 @@ void ConnectionHearts::Update( const Chamber &room, int owner, int hover )
 	}
 	int other = size_t(hover) < room.connections.size() ? endpoint(room.connections[hover]) : -1;
 	if ( other == hoveredItem ) return;
-	auto previous = hearts.find(hoveredItem);
-	if ( previous != hearts.end() && previous->second.inMenu ) previous->second.queue.push_back(Idle);
-	auto current = hearts.find(other);
-	if ( current != hearts.end() && current->second.inMenu ) current->second.queue.push_back(Happy);
+	auto previous = icons.find(hoveredItem);
+	if ( previous != icons.end() && previous->second.inMenu ) previous->second.queue.push_back(Idle);
+	auto current = icons.find(other);
+	if ( current != icons.end() && current->second.inMenu ) current->second.queue.push_back(Happy);
 	hoveredItem = other;
 }
 
-void ConnectionHearts::Draw( IMatRenderContext *ctx, const Chamber &room, const Vector &forward, const Vector &up )
+void AnimatedIcons::Draw( IMatRenderContext *ctx, const Chamber &room, const Vector &forward, const Vector &up )
 {
-	if ( hearts.empty() ) return;
+	if ( icons.empty() ) return;
 	MDLCACHE_CRITICAL_SECTION_(cache);
 	DrawModelInfo_t info = {};
 	info.m_pStudioHdr = cache->GetStudioHdr(model);
@@ -175,18 +208,18 @@ void ConnectionHearts::Draw( IMatRenderContext *ctx, const Chamber &room, const 
 	VectorAngles(forward,up,facing);
 	// CBaseRenderable::Render (ELF 0x60ed0) faces the camera and uses GL_ALWAYS.
 	ctx->OverrideDepthEnable(true,false,false);
-	for ( const auto &entry : hearts )
+	for ( const auto &entry : icons )
 	{
 		const Item &item = room.items[entry.first];
-		const Heart &heart = entry.second;
-		const Clip &clip = clips[heart.motion];
+		const Icon &icon = entry.second;
+		const Clip &clip = clips[icon.motion];
 		Vector center(item.pos.x+0.5f+item.local[0],item.pos.y+0.5f+item.local[1],item.pos.z+0.5f+item.local[2]);
 		Cell normal = Basis(item.angles).z;
 		if ( !normal.z ) center -= Vector(normal.x,normal.y,0)*0.45f;
 		Vector pos[MAXSTUDIOBONES];
 		QuaternionAligned q[MAXSTUDIOBONES];
 		setup.InitPose(pos,q);
-		setup.AccumulatePose(pos,q,clip.sequence,heart.cycle,1.0f,float(lastUpdate),nullptr);
+		setup.AccumulatePose(pos,q,clip.sequence,icon.cycle,1.0f,float(lastUpdate),nullptr);
 		CMatRenderData<matrix3x4a_t> bones(ctx,header.numbones());
 		// CPuzzleModel::SetupBones at Mach-O 0x10499c uses one unit per voxel.
 		Studio_BuildMatrices(&header,facing,center,pos,q,-1,1.0f/128.0f,bones.Base(),mask);

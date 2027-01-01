@@ -54,7 +54,13 @@ int main( int argc, char **argv )
 	int64_t e,b,s,o;
 	assert(CountVMF(room,catalog,false,e,b,s,o));
 	assert(e-entities == 6 && b-brushes == 16 && s-sides == 108 && o == overlays);
+	assert(room.SetProperty(catalog,3,"ITEM_PROPERTY_RAIL_START_ACTIVE","1"));
+	assert(!room.ItemIssues(catalog)[3]);
+	assert(room.SetProperty(catalog,3,"ITEM_PROPERTY_RAIL_START_ACTIVE","0"));
+	assert(room.ItemIssues(catalog)[3] == NoConnections && room.Valid(catalog));
+	assert(room.SetProperty(catalog,3,"ITEM_PROPERTY_RAIL_START_ACTIVE","1"));
 	assert(room.SetProperty(catalog,3,"ITEM_PROPERTY_RAIL_OSCILLATE","0"));
+	assert(room.ItemIssues(catalog)[3] == NoConnections && room.Valid(catalog));
 	rail.behind = 2;
 	assert(ResizeRail(room,catalog,3,rail) && ExportVMF(room,catalog,false,false,vmf));
 	assert(Count(vmf,"lift_platform.vmf") == 1 && Count(vmf,"$starting_position 0.5") == 1);
@@ -65,6 +71,7 @@ int main( int argc, char **argv )
 	assert(!room.Place(catalog,button));
 	button.pos = {6,2,0};
 	assert(room.Place(catalog,button) && room.Connect(catalog,8,3,"CONNECTION_STANDARD"));
+	assert(!room.ItemIssues(catalog)[3]);
 	rail.ahead = 3;
 	assert(!ResizeRail(room,catalog,3,rail));
 	assert(rail.Read(room,3) && rail.ahead == 2 && rail.behind == 2);

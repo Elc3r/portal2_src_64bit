@@ -215,7 +215,7 @@ struct Viewport::Scene
 	bool highlight[Grid::MaxSize][Grid::MaxSize] = {};
 	int highlightedFace = -1, plane = -1;
 	int highlightedConnection = -1, menuOwner = -1;
-	ConnectionHearts hearts;
+	AnimatedIcons hearts, errors;
 	SelectionCursor cursor;
 	std::map<std::string,Mesh> meshes;
 	std::map<std::string,SurfaceMaterial> materialsByName;
@@ -769,7 +769,14 @@ void Viewport::Init( IFileSystem *fs, IMaterialSystem *materials, vgui::ISurface
 
 void Viewport::InitIcons( IMDLCache *cache, IStudioRender *studio, KeyValues *renderables )
 {
-	if ( scene ) scene->hearts.Init(cache,studio,renderables);
+	if ( !scene ) return;
+	scene->hearts.Init(cache,studio,renderables,AnimatedIcons::ConnectionHeart);
+	scene->errors.Init(cache,studio,renderables,AnimatedIcons::ErrorState);
+}
+
+void Viewport::SetErrors( const std::vector<uint32_t> &issues, bool reset )
+{
+	if ( scene ) scene->errors.SetErrors(issues,reset);
 }
 
 void Viewport::ConnectionFeedback( int item, bool connected )
@@ -975,7 +982,9 @@ void Viewport::Render( const Chamber &chamber, const Catalog &catalog, int selec
 	if ( !scene->outlines.empty() ) Draw(ctx,scene->Material("antline_circle_hollow.png"),scene->outlines);
 	if ( !scene->panes.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->panes);
 	if ( !scene->guides.empty() ) Draw(ctx,scene->Material("barrier_preview"),scene->guides);
-	scene->hearts.Update(chamber,scene->menuOwner,scene->highlightedConnection);
+	scene->errors.Update(chamber);
+	scene->errors.Draw(ctx,chamber,scene->camera.forward,scene->camera.up);
+	scene->hearts.UpdateConnections(chamber,scene->menuOwner,scene->highlightedConnection);
 	scene->hearts.Draw(ctx,chamber,scene->camera.forward,scene->camera.up);
 }
 

@@ -88,6 +88,27 @@ static int HeartPixels( const ContextFrame &frame, int x0, int y0 )
 
 int main( int argc, char **argv )
 {
+	if ( argc == 4 )
+	{
+		// The alert is a small self-illuminated white sign above the button.
+		// Sample the dark wall behind it, excluding the entry/exit signage.
+		auto alert = []( const ContextFrame &frame, int cx, int cy ) {
+			int count = 0;
+			for ( int y = cy-10; y <= cy+10; ++y )
+				for ( int x = cx-10; x <= cx+10; ++x )
+				{
+					const auto *rgb = &frame.data[(frame.width*y+x)*3];
+					if ( rgb[0] > 200 && rgb[1] > 200 && rgb[2] > 200 ) ++count;
+				}
+			return count;
+		};
+		ContextFrame error(argv[1]), clear(argv[2]), undo(argv[3]);
+		const int before = alert(error,330,236);
+		const int corrected = alert(clear,330,236) + alert(clear,212,255);
+		const int restored = alert(undo,330,236);
+		std::printf("Alert pixels before repair %d, corrected %d, undo %d\n",before,corrected,restored);
+		return before >= 30 && corrected <= 2 && restored >= 30 ? 0 : 1;
+	}
 	if ( argc == 9 )
 	{
 		ContextFrame normal(argv[1]), hover(argv[2]), leave(argv[3]);

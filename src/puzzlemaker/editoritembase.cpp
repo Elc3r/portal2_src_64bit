@@ -162,25 +162,35 @@ struct Footprint
 	OccupiedVoxel voxel;
 };
 
-bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
+bool CheckPlacement( const Chamber &chamber, const Catalog &catalog, std::vector<uint32_t> *issues = nullptr )
 {
+	bool valid = true;
+	auto mark = [&]( size_t index, ItemIssue issue ) {
+		if ( issues ) (*issues)[index] |= issue;
+		valid = false;
+	};
 	std::map<int,std::vector<Footprint>> occupied;
 	std::set<int> goo;
-	std::set<std::tuple<int,int,int,int>> panes;
+	std::map<std::tuple<int,int,int,int>,size_t> panes;
 	std::set<int> supports;
 	for ( size_t i = 0; i < chamber.items.size(); ++i )
 	{
 		const Item &item = chamber.items[i];
 		if ( item.type != "ITEM_BARRIER" || !item.Active() ) continue;
 		Barrier span;
-		if ( !span.Read(chamber,int(i)) ) return false;
+		if ( !span.Read(chamber,int(i)) ) { mark(i,InvalidPosition); continue; }
 		const Cell normal = Basis(item.angles).x;
 		for ( Cell p : span.Tiles(item) )
 		{
-			if ( chamber.grid.Solid(p) ) return false;
+			if ( chamber.grid.Solid(p) ) mark(i,InvalidPosition);
 			const Cell center = p+p+Cell(1-normal.x,1-normal.y,1-normal.z);
 			const int axis = normal.x ? 0 : normal.y ? 1 : 2;
-			if ( !panes.emplace(center.x,center.y,center.z,axis).second ) return false;
+			auto pane = panes.emplace(std::make_tuple(center.x,center.y,center.z,axis),i);
+			if ( !pane.second )
+			{
+				mark(pane.first->second,InvalidPosition);
+				mark(i,InvalidPosition);
+			}
 			if ( normal.z ) supports.insert(Index(normal.z > 0 ? p : p+Cell(0,0,1)));
 		}
 	}
@@ -192,29 +202,31 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 	{
 		const Item &item = chamber.items[i];
 		auto found = catalog.find(item.type);
-		if ( found == catalog.end() )
-			return false;
+		if ( found == catalog.end() || !chamber.grid.Contains(item.pos) )
+		{
+			mark(i,InvalidPosition);
+			continue;
+		}
 		const Definition &def = found->second;
-		if ( !chamber.grid.Contains(item.pos) )
-			return false;
 		for ( float coordinate : item.local )
 			if ( !std::isfinite(coordinate) || std::fabs(coordinate) > Grid::MaxSize )
-				return false;
+				mark(i,InvalidPosition);
 		if ( !item.Active() || def.pseudoHandle )
 			continue;
 		const Basis basis(item.angles);
 		const Cell back = basis.Apply( Cell(0,0,-1) );
 		if ( chamber.grid.Solid(item.pos) )
-			return false;
-		if ( item.type != "ITEM_GOO" && !def.anchorOnGoo && goo.count(Index(item.pos)) )
-			return false;
+			mark(i,InvalidPosition);
+		const bool checkGoo = item.type != "ITEM_GOO" && item.type != "ITEM_CATAPULT_TARGET" && !def.anchorOnGoo;
+		if ( checkGoo && goo.count(Index(item.pos)) )
+			mark(i,Submerged);
 		const char *surface = back.z == 0 ? "WALL" : back.z > 0 ? "CEILING" : "FLOOR";
 		if ( def.invalidSurface.find(surface) != std::string::npos )
-			return false;
+			mark(i,InvalidPosition);
 		if ( def.occupies && !chamber.grid.Solid(item.pos + back) )
 		{
 			if ( !def.anchorOnBarriers || back.z != -1 || !supports.count(Index(item.pos)) )
-				return false;
+				mark(i,InvalidPosition);
 		}
 		if ( !def.subTypeProperty.empty() )
 		{
@@ -223,7 +235,7 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 			{
 				const std::string &value = it->second;
 				if ( value.size() != 1 || value[0] < '0' || size_t(value[0]-'0') >= def.subtypes.size() )
-					return false;
+					mark(i,InvalidPosition);
 			}
 		}
 
@@ -231,13 +243,13 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 		const std::vector<OccupiedVoxel> *volume = &def.occupied;
 		if ( item.type == "ITEM_BARRIER_HAZARD" )
 		{
-			if ( !HazardFootprint(chamber,int(i),generated) ) return false;
+			if ( !HazardFootprint(chamber,int(i),generated) ) { mark(i,InvalidPosition); continue; }
 			volume = &generated;
 		}
 		if ( item.type == "ITEM_BARRIER" )
 		{
 			Barrier span;
-			if ( !span.Read(chamber,int(i)) ) return false;
+			if ( !span.Read(chamber,int(i)) ) { mark(i,InvalidPosition); continue; }
 			const auto prop = item.properties.find("ITEM_PROPERTY_BARRIER_TYPE");
 			const uint32_t mask = prop != item.properties.end() && prop->second == "1" ? 64 : 32;
 			for ( int y = -span.right; y <= span.left; ++y )
@@ -254,11 +266,11 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 		if ( item.type == "ITEM_RAIL_PLATFORM" )
 		{
 			Rail rail;
-			if ( !rail.Read(chamber,int(i)) ) return false;
+			if ( !rail.Read(chamber,int(i)) ) { mark(i,InvalidPosition); continue; }
 			for ( int k = -rail.behind; k <= rail.ahead; ++k )
 			{
 				Cell offset = rail.axis ? Cell(0,k,0) : Cell(k,0,0);
-				if ( !chamber.grid.Solid(item.pos + basis.Apply(offset) + back) ) return false;
+				if ( !chamber.grid.Solid(item.pos + basis.Apply(offset) + back) ) mark(i,InvalidPosition);
 				// The track clears COLLIDE_ANTLINES (ELF 0xe8b50).
 				generated.push_back({offset,~4u,~4u,{}});
 			}
@@ -266,24 +278,32 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 		}
 		if ( item.type == "ITEM_PISTON_PLATFORM" )
 		{
-			if ( !PistonOccupancy(chamber,int(i),generated) ) return false;
+			if ( !PistonOccupancy(chamber,int(i),generated) ) { mark(i,InvalidPosition); continue; }
 			volume = &generated;
 		}
 		const int panel = IsAngledPanel(item) ? AngledPanelModel(item) : 0;
-		if ( panel < 0 ) return false;
+		if ( panel < 0 ) { mark(i,InvalidPosition); continue; }
 		for ( const OccupiedVoxel &local : *volume )
 		{
 			OccupiedVoxel v = local;
 			if ( panel >= 8 ) v.against &= ~uint32_t(2);
 			v.pos = item.pos + basis.Apply(local.pos);
 			if ( chamber.grid.Solid(v.pos) )
-				return false;
+			{
+				mark(i,InvalidPosition);
+				continue;
+			}
+			if ( checkGoo && !IsAngledPanel(item) && item.type != "ITEM_LIGHT_BRIDGE" && goo.count(Index(v.pos)) )
+				mark(i,Submerged);
 			for ( Surface &s : v.surfaces )
 				s = Transform(s,basis);
 			auto &previous = occupied[Index(v.pos)];
 			for ( const Footprint &other : previous )
 				if ( other.owner != int(i) && Intersects(v,other.voxel) )
-					return false;
+				{
+					mark(other.owner,InvalidPosition);
+					mark(i,InvalidPosition);
+				}
 			previous.push_back( { int(i), std::move(v) } );
 		}
 		// Classes that generate collision volumes procedurally can have
@@ -294,7 +314,10 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 				const Item &other = chamber.items[j];
 				if ( item.type == other.type && item.pos == other.pos && item.angles == other.angles &&
 				     std::equal(item.local,item.local+3,other.local) )
-					return false;
+				{
+					mark(j,InvalidPosition);
+					mark(i,InvalidPosition);
+				}
 			}
 	}
 	for ( const Connection &link : chamber.connections )
@@ -303,13 +326,42 @@ bool CheckPlacement( const Chamber &chamber, const Catalog &catalog )
 		if ( !InRange(chamber,link.sender) || !InRange(chamber,link.receiver) ) return false;
 		const Item &dropper = chamber.items[link.receiver], &splat = chamber.items[link.sender];
 		if ( !dropper.Active() ) continue;
-		if ( !Basis(dropper.angles).z.z )
+		if ( Basis(dropper.angles).z.z ? !Basis(splat.angles).z.z : !WallDropperInRange(dropper,splat) )
 		{
-			if ( !WallDropperInRange(dropper,splat) ) return false;
+			mark(link.sender,Misaligned);
+			mark(link.receiver,Misaligned);
 		}
-		else if ( !Basis(splat.angles).z.z ) return false;
 	}
-	return true;
+	return valid;
+}
+
+// The plate and target may be moved independently. Validate their alignment
+// for export without preventing the user from moving either end again.
+bool CheckCatapults( const Chamber &room, std::vector<uint32_t> *issues = nullptr )
+{
+	bool valid = true;
+	for ( const Connection &link : room.connections )
+	{
+		if ( link.type != Target ) continue;
+		if ( !InRange(room,link.sender) || !InRange(room,link.receiver) ) return false;
+		const Item &plate = room.items[link.sender], &target = room.items[link.receiver];
+		const Cell n = Basis(plate.angles).z, t = Basis(target.angles).z;
+		// CItemCatapult::Validate / CItemCatapultTarget::Validate (ELF 0xd3140 / 0xd3cc0).
+		if ( n.z < 0 )
+		{
+			if ( t.z > 0 && plate.pos.x == target.pos.x && plate.pos.y == target.pos.y && plate.pos.z >= target.pos.z )
+				continue;
+		}
+		else if ( n.z || !(n == t) ) continue;
+		valid = false;
+		if ( issues )
+		{
+			const ItemIssue issue = n.z ? Misaligned : InvalidPosition;
+			(*issues)[link.sender] |= issue;
+			(*issues)[link.receiver] |= issue;
+		}
+	}
+	return valid;
 }
 
 void ApplyDefaults( Item &item, const Definition &def )
@@ -351,7 +403,7 @@ bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
 		               cube ? CubeDropper : PaintDropper, p, Cell(0,180,180) );
 	}
 	if ( item.type == "ITEM_CATAPULT" )
-		return append( "ITEM_CATAPULT_TARGET", Target, item.pos, item.angles );
+		return append( "ITEM_CATAPULT_TARGET", Target, FindSupport(chamber.grid,item.pos,-1), Cell() );
 
 	// ELF 0xbe3d0, 0xc7db0, 0xe43f0, 0xe7470. The anchor holds
 	// three drag extents for glass, two for fields/lifts, four for rails.
@@ -821,9 +873,56 @@ bool Chamber::EditFaces( const Catalog &catalog, std::vector<Cell> &selection, i
 	return true;
 }
 
+std::vector<uint32_t> Chamber::ItemIssues( const Catalog &catalog ) const
+{
+	std::vector<uint32_t> issues(items.size());
+	CheckPlacement(*this,catalog,&issues);
+	CheckCatapults(*this,&issues);
+
+	// CheckValidStartingState (Mach-O 0x31520 and cube dropper override 0xb56a0).
+	std::vector<size_t> inputs(items.size());
+	std::vector<bool> wired(items.size());
+	for ( const Connection &link : connections )
+	{
+		if ( !InRange(*this,link.receiver) ) continue;
+		++inputs[link.receiver];
+		if ( link.type == Standard ) wired[link.receiver] = true;
+	}
+	for ( size_t i = 0; i < items.size(); ++i )
+	{
+		const Item &item = items[i];
+		if ( !item.Active() || wired[i] ) continue;
+		auto equals = [&]( const char *key, const char *value ) {
+			auto property = item.properties.find(key);
+			return property != item.properties.end() && property->second == value;
+		};
+		// CItemRailPlatform::Validate (ELF 0xea000) checks Oscillate
+		// and StartActive independently of the generic starting state.
+		if ( item.type == "ITEM_RAIL_PLATFORM" &&
+		     (equals("ITEM_PROPERTY_RAIL_OSCILLATE","0") || equals("ITEM_PROPERTY_RAIL_START_ACTIVE","0")) )
+			issues[i] |= NoConnections;
+		if ( item.type == "ITEM_DROPPER_CUBE" )
+		{
+			if ( !equals("ITEM_PROPERTY_AUTO_RESPAWN_CUBE","1") || !equals("ITEM_PROPERTY_AUTO_DROP_CUBE","1") )
+				issues[i] |= NoConnections;
+			continue;
+		}
+		auto def = catalog.find(item.type);
+		if ( def == catalog.end() || inputs[i] == 8 || inputs[i] == def->second.points.size() ) continue;
+		auto channel = def->second.inputs.find(Standard);
+		if ( channel == def->second.inputs.end() ) continue;
+		auto activate = channel->second.find("Activate");
+		if ( activate == channel->second.end() || activate->second.empty() ) continue;
+		if ( equals("ITEM_PROPERTY_START_ENABLED","0") || equals("ITEM_PROPERTY_START_DEPLOYED","0") ||
+		     equals("ITEM_PROPERTY_START_OPEN","0") )
+			issues[i] |= NoConnections;
+	}
+	return issues;
+}
+
 bool Chamber::Valid( const Catalog &catalog ) const
 {
-	if ( !CheckPlacement(*this,catalog) )
+	if ( !CheckPlacement(*this,catalog) || !CheckCatapults(*this) )
 		return false;
 	int entrances = 0, exits = 0, observations = 0;
 	for ( const Item &item : items )

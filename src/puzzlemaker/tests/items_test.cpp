@@ -229,6 +229,49 @@ int main( int argc, char **argv )
 	Chamber c;
 	c.Initialize();
 	CHECK( c.Valid(catalog) && !c.OverLimits(catalog) );
+	{
+		Chamber check = c;
+		CHECK( check.Place(catalog,Make("ITEM_BUTTON_PEDESTAL",{4,3,0})) );
+		check.items[3].pos.z = 1;
+		CHECK( check.ItemIssues(catalog)[3] == InvalidPosition && !check.Valid(catalog) );
+		check.items[3].pos.z = 0;
+		check.items[1].properties["ITEM_PROPERTY_START_OPEN"] = "0";
+		CHECK( check.ItemIssues(catalog)[1] == NoConnections && check.Valid(catalog) );
+		CHECK( check.Connect(catalog,3,1,"CONNECTION_STANDARD") );
+		CHECK( !check.ItemIssues(catalog)[1] );
+		check.items.push_back(check.items[3]);
+		auto conflicts = check.ItemIssues(catalog);
+		CHECK( (conflicts[3] & InvalidPosition) && (conflicts[4] & InvalidPosition) );
+		check.items[4] = Make("ITEM_GOO",{4,3,0});
+		CHECK( check.ItemIssues(catalog)[3] & Submerged );
+	}
+	{
+		Chamber check = c;
+		// The stock palette excludes ceiling plates. Exercise the binary's
+		// ceiling branch with an item definition that permits them.
+		Catalog ceiling = catalog;
+		ceiling.at("ITEM_CATAPULT").invalidSurface.clear();
+		CHECK( check.Place(ceiling,Make("ITEM_CATAPULT",{4,3,3},{0,180,180})) && check.Valid(ceiling) );
+		CHECK( check.items[4].pos == Cell(4,3,0) );
+		CHECK( check.Place(ceiling,Make("ITEM_CATAPULT_TARGET",{3,3,0}),4) );
+		auto issues = check.ItemIssues(ceiling);
+		CHECK( issues[3] == Misaligned && issues[4] == Misaligned && !check.Valid(ceiling) );
+		CHECK( check.Place(ceiling,Make("ITEM_CATAPULT_TARGET",{4,3,0}),4) && check.Valid(ceiling) );
+		check.items[3] = Make("ITEM_CATAPULT",{0,2,1},{-90,180,0});
+		check.items[4] = Make("ITEM_CATAPULT_TARGET",{0,3,1},{-90,180,0});
+		issues = check.ItemIssues(catalog);
+		CHECK( issues[3] == InvalidPosition && issues[4] == InvalidPosition && !check.Valid(catalog) );
+	}
+	{
+		Chamber check = c;
+		CHECK( check.Place(catalog,Make("ITEM_CUBE",{4,3,0})) );
+		auto &dropper = check.items[4].properties;
+		dropper["ITEM_PROPERTY_AUTO_DROP_CUBE"] = "1";
+		dropper["ITEM_PROPERTY_AUTO_RESPAWN_CUBE"] = "1";
+		CHECK( !check.ItemIssues(catalog)[4] );
+		dropper["ITEM_PROPERTY_AUTO_DROP_CUBE"] = "0";
+		CHECK( check.ItemIssues(catalog)[4] == NoConnections && check.Valid(catalog) );
+	}
 	// CPuzzleMaker::NewPuzzle also creates two inactive cooperative doors.
 	// Their zeroed transforms do not take part in collision detection.
 	Chamber withCoop = c;

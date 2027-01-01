@@ -301,6 +301,14 @@ void CPuzzleMaker::OpenContext()
 		const Item &item = chamber.items[selected];
 		const Definition &def = catalog.at(item.type);
 		add(ContextAction::Title,{"ContextMenu_item","Item"});
+		const uint32_t issues = size_t(selected) < itemIssues.size() ? itemIssues[selected] : 0;
+		auto issue = [&]( ItemIssue flag, Caption caption ) {
+			if ( issues & flag ) add(ContextAction::Issue,caption).disabled = true;
+		};
+		issue(InvalidPosition,{"ContextMenu_error_invalid_position","Invalid position"});
+		issue(Submerged,{"ContextMenu_error_submerged_in_goo","Submerged in goo"});
+		issue(Misaligned,{"ContextMenu_error_item_not_aligned","Item not aligned"});
+		issue(NoConnections,{"ContextMenu_error_no_connections","Connection missing"});
 		if ( def.inputs.count("CONNECTION_STANDARD") || def.outputs.count("CONNECTION_STANDARD") )
 		{
 			int inputs = 0, outputs = 0;
@@ -448,6 +456,7 @@ void CPuzzleMaker::ContextCommand( const ContextRow &row )
 {
 	switch ( row.action )
 	{
+	case ContextAction::Issue:
 	case ContextAction::Title: break;
 	case ContextAction::Undo: Action(1); break;
 	case ContextAction::Redo: Action(2); break;
@@ -502,11 +511,12 @@ void CPuzzleMaker::LoadAssets()
 	}
 	viewport.Init(fs,materialSystem,surface);
 	viewport.InitIcons(modelCache,studioRender,data->FindKey("Renderables"));
+	viewport.SetErrors(itemIssues,true);
 	LoadChrome();
 	if ( frame )
 		for ( const char *sound : { "P2Editor.MenuFocus", "P2Editor.MenuSelect", "P2Editor.MenuIncrement",
 		                            "P2Editor.MenuDecrement", "P2Editor.LowerPanel", "P2Editor.RaisePanel",
-		                            "P2Editor.DisconnectItems" } )
+		                            "P2Editor.DisconnectItems", "P2Editor.Error", "P2Editor.Correction" } )
 			frame->PrecacheSound(sound);
 	for ( const auto &entry : catalog )
 	{
@@ -715,12 +725,33 @@ void CPuzzleMaker::MoveCursor( ButtonCode_t code, bool shift, bool alt )
 	selection = cursor.SurfaceCells(chamber.grid);
 }
 
+void CPuzzleMaker::RefreshIssues( bool reset )
+{
+	auto next = chamber.ItemIssues(catalog);
+	// Indices can be reassigned on removal or undo. Never attach a closing
+	// icon to a different item. Coalesce sounds across linked endpoints.
+	const bool reindexed = reset || itemIssues.size() != next.size();
+	bool error = false, correction = false;
+	for ( size_t i = 0; i < next.size(); ++i )
+	{
+		const bool previous = !reindexed && (itemIssues[i] & BlockingIssues);
+		const bool current = (next[i] & BlockingIssues) != 0;
+		error |= current && !previous;
+		correction |= previous && !current;
+	}
+	itemIssues.swap(next);
+	viewport.SetErrors(itemIssues,reindexed);
+	if ( error ) Play("P2Editor.Error");
+	if ( correction ) Play("P2Editor.Correction");
+}
+
 void CPuzzleMaker::Changed( bool connectionsOnly )
 {
 	confirmQuitUntil = 0;
 	dirty = previewDirty = true;
 	info.m_bIsCoop = chamber.Cooperative();
 	viewport.InvalidateRoutes(connectionsOnly);
+	RefreshIssues(false);
 	budget.progress = -1;
 	statusUntil = 0;
 }

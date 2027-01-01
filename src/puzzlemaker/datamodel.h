@@ -203,6 +203,12 @@ struct MapBudget
 	void Calculate( int64_t entities, int64_t brushes, int64_t sides, int64_t overlays );
 };
 
+// g_InvalidStateData (ELF 0x28b7a0). Only the low four flags prevent export.
+enum ItemIssue : uint32_t
+{
+	InvalidPosition = 1, Submerged = 4, Misaligned = 8, BlockingIssues = 15, NoConnections = 16
+};
+
 struct Chamber
 {
 	Grid grid;
@@ -224,6 +230,7 @@ struct Chamber
 	bool EditPortalability( const std::vector<Cell> &selection, int face, PortalEdit edit );
 	bool EditVolumePortalability( Cell lo, Cell hi, PortalEdit edit );
 	bool Cooperative() const;
+	std::vector<uint32_t> ItemIssues( const Catalog &catalog ) const;
 	bool Valid( const Catalog &catalog ) const;
 	MapBudget MeasureBudget( const Catalog &catalog ) const;
 	float Budget( const Catalog &catalog ) const { return MeasureBudget(catalog).progress; }

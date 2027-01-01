@@ -296,6 +296,7 @@ void CPuzzleMaker::NewPuzzle( bool fromMenu )
 	history.Reset();
 	viewport.ResetCamera();
 	viewport.InvalidateRoutes();
+	RefreshIssues(true);
 	budget.progress = -1;
 	ClearSelection();
 	dirty = false;
@@ -341,6 +342,7 @@ void CPuzzleMaker::LoadPuzzle( const char *path )
 	history.Reset();
 	viewport.ResetCamera();
 	viewport.InvalidateRoutes();
+	RefreshIssues(true);
 	budget.progress = -1;
 	ClearSelection();
 	dirty = false;

@@ -12,6 +12,7 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 scenarios = parser.add_mutually_exclusive_group()
 scenarios.add_argument("--preview", action="store_true", help="Compile and play the stock chamber with installed FGDs and VMFs")
+scenarios.add_argument("--errors", action="store_true", help="Repair a floating button and check icon animation and VMF export")
 scenarios.add_argument("--context", action="store_true", help="Check context menus, properties, connections and volume edits (requires libjpeg development files)")
 scenarios.add_argument("--keys", action="store_true", help="Check keyboard action cancellation, switching views and undo")
 scenarios.add_argument("--cursor", action="store_true", help="Move a wall selection with arrows and Page Up/Down")
@@ -37,6 +38,14 @@ scenario = "peti_preview.txt" if preview else "peti_reconstruct.txt"
 width, height = (960, 540) if args.ui else (640, 480)
 if args.ui:
     scenario = "peti_ui.txt"
+if args.errors:
+    scenario = "peti_errors.txt"
+    floating = game / "sdk_content/puzzles" / f"{prefix}_floating.p2c"
+    floating.parent.mkdir(parents=True, exist_ok=True)
+    data = (tests / "legacy.p2c").read_text()
+    data = re.sub(r'^\s*"Connection" \{[^}]*\}', "", data, flags=re.MULTILINE)
+    with floating.open("x") as output:
+        output.write(data.replace('"VoxelPos" "4 3 0"', '"VoxelPos" "4 3 1"'))
 if args.context:
     scenario = "peti_context.txt"
 if args.keys:
@@ -96,6 +105,14 @@ def check_frames(*states):
 
 
 console = (run / "console.log").read_text(errors="replace")
+if args.errors:
+    check("[PuzzleMaker] Cannot load ErrorState" not in console, "Missing error icon")
+    check("Export failed" in console and not (run / f"{prefix}_blocked.vmf").exists(), "Exported invalid chamber")
+    check((run / f"{prefix}_fixed.vmf").is_file(), "Cannot export corrected chamber")
+    check_frames("error", "clear", "again")
+    check('"1 5 0"' in (run / f"{prefix}_repaired.p2c").read_text(), "Button did not reach the floor")
+    print("Error state, blocked export, repair and undo passed")
+    sys.exit(0)
 if args.ui:
     check_frames("idle", "toolbar", "palette", "hover", "file")
     for action, mode in (("checked", 1), ("unchecked", 0), ("redone", 1)):
