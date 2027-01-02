@@ -283,6 +283,7 @@ void CPuzzleMaker::OpenContext()
 		add(ContextAction::All,{"ContextMenu_select_all","Select all"},L"Ctrl+A").separator = true;
 		return;
 	}
+	hit = chamber.PreferUnwiredDuplicate(hit);
 	const bool volume = cursor.VolumeBounds(lo,hi) && pos.Inside(lo,hi);
 	if ( !volume && (hit >= 0 || side != face ||
 	     std::find(selection.begin(),selection.end(),pos) == selection.end()) )
@@ -986,6 +987,7 @@ void CPuzzleMaker::OnMousePressed( ButtonCode_t code )
 	selection.clear();
 	selecting = false;
 	if ( !viewport.Pick(mouseX,mouseY,selectionStart,face,hit) ) { ClearSelection(); return; }
+	hit = chamber.PreferUnwiredDuplicate(hit);
 	if ( hit >= 0 )
 	{
 		face = -1;

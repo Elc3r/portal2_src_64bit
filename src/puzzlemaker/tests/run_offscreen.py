@@ -32,8 +32,11 @@ edits.add_argument("--invert-face", nargs=2, type=int, metavar=("X", "Y"),
                    help="With --reopen, click a tile and invert its portalability before saving")
 edits.add_argument("--offset-laser", nargs=6, type=int, metavar=("X", "Y", "GX", "GY", "DX", "DY"),
                    help="With --reopen, click a centered laser, then drag its grip to an edge")
+edits.add_argument("--remove-duplicate", nargs=2, type=int, metavar=("X", "Y"),
+                   help="With --reopen, delete the overlapping copy and check that all original links survive")
 args = parser.parse_args()
-if (args.invert_face or args.offset_laser) and not args.reopen:
+edit_coords = args.invert_face or args.offset_laser or args.remove_duplicate
+if edit_coords and not args.reopen:
     parser.error("editing a capture requires --reopen")
 preview = args.preview or args.catapult_preview or args.field_preview or args.goo_preview or args.frame_preview
 tests = Path(__file__).resolve().parent
@@ -131,12 +134,21 @@ if args.upgrade:
     with legacy.open("xb") as output:
         output.write((tests / "legacy.p2c").read_bytes())
 text = (tests / scenario).read_text().replace("peti_reconstruct", prefix)
-if args.invert_face or args.offset_laser:
-    x, y, *drag = args.invert_face or args.offset_laser
-    edit = "Test_PuzzleMakerKey o" if not drag else "Test_PuzzleMakerDrag " + " ".join(map(str, drag))
+if edit_coords:
+    x, y, *drag = edit_coords
+    edit = "Test_PuzzleMakerKey del" if args.remove_duplicate else "Test_PuzzleMakerKey o"
+    if drag:
+        edit = "Test_PuzzleMakerDrag " + " ".join(map(str, drag))
     save = f"puzzlemaker_save_dev {prefix}_saved"
     text = text.replace(save, f"Test_PuzzleMakerDrag {x} {y} {x} {y}\nTest_RunFrame\n"
                               f"{edit}\nTest_RunFrame\n{save}", 1)
+    if args.remove_duplicate:
+        text = text.replace(f"{save}\nTest_RunFrame\n",
+                            f"{save}\nTest_RunFrame\n"
+                            "Test_PuzzleMakerDrag 306 11 306 11\nTest_RunFrame\n"
+                            f"puzzlemaker_save_dev {prefix}_undo\nTest_RunFrame\n"
+                            "Test_PuzzleMakerDrag 334 11 334 11\nTest_RunFrame\n"
+                            f"puzzlemaker_save_dev {prefix}_redo\nTest_RunFrame\n", 1)
 log = mod / "console.log"
 start = log.stat().st_size if log.exists() else 0
 print(f"Results in {run}", flush=True)
@@ -226,11 +238,24 @@ if args.reopen:
     check(originals["input"] == (run / f"{prefix}_input.p2c").read_bytes(), "Input changed")
     for state in ("input", "saved"):
         check(f"Loaded ../sdk_content/puzzles/{prefix}_{state}.p2c" in console, f"Failed to load {state}")
-    if args.invert_face or args.offset_laser:
+    if edit_coords:
         from compare_retail import puzzle, ignore_modified
         before, after = [puzzle(run / f"{prefix}_{name}.p2c", resave=True) for name in ("input", "saved")]
         ignore_modified(before, after)
-    if args.offset_laser:
+    if args.remove_duplicate:
+        check(stable("saved") == stable("redo"), "Redo did not restore the repaired chamber")
+        subprocess.run([sys.executable, tests / "compare_retail.py", "--resave",
+                        run / f"{prefix}_input.p2c", run / f"{prefix}_undo.p2c"], check=True)
+        old, new = before.pop("items"), after.pop("items")
+        check(before == after, "Deleting the copy changed metadata, voxels or links")
+        removed = list((old-new).elements())
+        check(len(removed) == 1 and not (new - old), "Expected only the appended duplicate to disappear")
+        copy = dict(removed[0][1])
+        keys = ("Type", "VoxelPos", "Angles", "LocalPos")
+        check(any(all(dict(item)[key] == copy[key] for key in keys) for _, item in new.elements()),
+              "Deleted an item without an identical placement")
+        print(f"Removed duplicate {copy['Type']} at index {copy['Index']} and preserved all links")
+    elif args.offset_laser:
         old, new = before.pop("items"), after.pop("items")
         check(before == after, "Moving the laser changed metadata, voxels or connections")
         removed, added = list((old-new).elements()), list((new-old).elements())

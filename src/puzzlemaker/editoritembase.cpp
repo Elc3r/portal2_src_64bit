@@ -915,6 +915,30 @@ bool Chamber::Copy( const Catalog &catalog, int index, Cell destination, const C
 	return true;
 }
 
+// A retail autosave can contain a copy on top of its source. Both have
+// the same picking mesh and even the same saved connection count. Use
+// the actual links so moving or deleting the copy keeps the circuit.
+int Chamber::PreferUnwiredDuplicate( int hit ) const
+{
+	if ( !InRange(*this,hit) ) return hit;
+	const Item &source = items[hit];
+	auto wired = [&]( int index ) {
+		for ( const Connection &link : connections )
+			if ( link.UserLink(index) ) return true;
+		return false;
+	};
+	if ( !wired(hit) ) return hit;
+	for ( size_t i = items.size(); i-- > 0; )
+	{
+		const Item &other = items[i];
+		if ( i != size_t(hit) && other.deletable && other.Active() &&
+		     other.pos == source.pos && other.angles == source.angles && other.type == source.type &&
+		     std::equal(source.local,source.local+3,other.local) && !wired(int(i)) )
+			return int(i);
+	}
+	return hit;
+}
+
 bool Chamber::Remove( int index )
 {
 	if ( !InRange(*this,index) || !items[index].deletable )

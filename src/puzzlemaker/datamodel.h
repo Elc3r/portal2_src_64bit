@@ -227,6 +227,7 @@ struct Chamber
 	// Five-way handles use relative clockwise turns (0, 9, 18, 27) or center (11).
 	bool SetLaserConfig( const Catalog &catalog, int index, int config );
 	bool Copy( const Catalog &catalog, int index, Cell destination, const Cell *angles = nullptr );
+	int PreferUnwiredDuplicate( int hit ) const;
 	bool Remove( int index );
 	bool SetVolume( const Catalog &catalog, Cell lo, Cell hi, bool solid );
 	bool DeleteVolume( const Catalog &catalog, Cell lo, Cell hi ) { return SetVolume(catalog,lo,hi,false); }

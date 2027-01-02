@@ -89,6 +89,63 @@ static void CheckMounts( const Catalog &catalog )
 		}
 }
 
+// The back-wall emitter in the retail stepped chamber starts disabled.
+// CheckValidStartingState (ELF 0x7d1f0) checks the live standard inputs
+// before testing StartEnabled. A stale count alone cannot clear the warning.
+static void CheckWiredWall( const Catalog &catalog )
+{
+	Chamber room;
+	room.Initialize(catalog);
+	assert(room.SetVolume(catalog,{0,5,0},{1,5,0},true));
+	Item laser, button;
+	laser.type = "ITEM_LASER_EMITTER_CENTER";
+	laser.pos = {2,5,1};
+	laser.OrientOnFace(catalog.at(laser.type),4);
+	button.type = "ITEM_BUTTON_FLOOR";
+	button.pos = {4,1,0};
+	const int emitter = int(room.items.size());
+	assert(room.Place(catalog,laser) && room.Place(catalog,button));
+	assert(room.Connect(catalog,emitter+1,emitter,"CONNECTION_STANDARD"));
+	assert(room.SetLaserConfig(catalog,emitter,18));
+	assert(room.items[emitter].angles == Cell(0,180,-90));
+	assert(room.items[emitter].properties.at("ITEM_PROPERTY_START_ENABLED") == "0");
+	assert(room.ItemIssues(catalog)[emitter] == 0);
+
+	PuzzleFilesInfo_t info = {};
+	KeyValues::AutoDelete puzzle("portal2_puzzle");
+	WritePuzzle(*puzzle,room,info,true);
+	Chamber loaded;
+	bool dirty = false;
+	assert(ReadPuzzle(*puzzle,loaded,info,dirty,catalog));
+	assert(loaded.items[emitter].type == "ITEM_LASER_EMITTER_OFFSET");
+	assert(loaded.items[emitter].angles == Cell(0,180,-90));
+	assert(loaded.ItemIssues(catalog)[emitter] == 0);
+	string vmf;
+	assert(ExportVMF(loaded,catalog,false,true,vmf));
+	assert(loaded.ItemIssues(catalog)[emitter] == 0);
+
+	// Reproduce the retail autosave. The extra item claims one input
+	// but the original is the only one with a corresponding wire.
+	const int copy = int(loaded.items.size());
+	const Item duplicate = loaded.items[emitter];
+	assert(duplicate.properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "1");
+	assert(!loaded.Copy(catalog,emitter,duplicate.pos));
+	loaded.items.push_back(duplicate);
+	const auto issues = loaded.ItemIssues(catalog);
+	assert(issues[emitter] == InvalidPosition);
+	assert(issues[copy] == (InvalidPosition | NoConnections));
+	assert(!loaded.Valid(catalog));
+	assert(loaded.PreferUnwiredDuplicate(emitter) == copy);
+	assert(loaded.PreferUnwiredDuplicate(copy) == copy);
+	loaded.items[copy].angles = {0,0,90};
+	assert(loaded.PreferUnwiredDuplicate(emitter) == emitter);
+	loaded.items[copy] = duplicate;
+	assert(loaded.Remove(loaded.PreferUnwiredDuplicate(emitter)));
+	assert(loaded.Valid(catalog) && loaded.ItemIssues(catalog)[emitter] == 0);
+	string repaired;
+	assert(ExportVMF(loaded,catalog,false,true,repaired) && repaired == vmf);
+}
+
 int main( int argc, char **argv )
 {
 	assert(argc == 2);
@@ -99,6 +156,7 @@ int main( int argc, char **argv )
 	assert(data->LoadFromBuffer(argv[1],text.c_str()) && ParseCatalog(*data,catalog));
 	CheckMounts(catalog);
 	CheckTransfers(catalog);
+	CheckWiredWall(catalog);
 
 	Chamber room;
 	room.Initialize(catalog);
