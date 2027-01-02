@@ -895,3 +895,7 @@ The final build artifacts are in ~/puzzlemaker_bins/warning_fix/complete on the 
 - [x] On M1 arm64 Release at 1680 × 1050, the property controls cleared the frame by eight pixels and the hint remained visible across the bottom. On a private copy of the reported chamber, + and − changed the delay from 3 to 4 seconds and back. The test game was closed afterwards.
 - [x] Rebuilt the reported preview VMF privately with macOS VBSP, VVIS and VRAD. Of 475 BSP entities only button9-button's origin changed, from (320,368,264) to (320,368,256). Geometry, portal blocker and wiring matched. Verified the Steam update and rehearsed rollback to 4e6b798f in a sandbox. The existing save and cached BSP were left intact. Rebuild with F9 to pick up the fix. Physical interaction with the switch in that chamber remains untested.
 - [x] Linux Czech offscreen preview passed on retry with the pedestal at (528,448,0). Canceled each compiler stage, rebuilt, walked through the entrance and sent Press to the button. The exit opened at 8.97 s and closed at 12.97 s. Captures confirmed cyan, orange and cyan indicator states.
+
+### Live Steam Workshop upload
+
+- [x] The user uploaded a test chamber to Steam Workshop and confirmed that it passed Steam's automated check for harmful content. The user then deleted the test item. This manual test covered the initial upload. Updating an existing item and downloading and playing it from another account remain unverified.
