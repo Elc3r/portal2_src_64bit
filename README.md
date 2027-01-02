@@ -80,6 +80,36 @@ disable VAC.
 The [macOS build guide](BUILD_MACOS.md) covers custom Steam libraries,
 running from the checkout, building in Xcode and restoring the original game.
 
+## Back up or transfer Puzzle Maker chambers
+
+Portal 2's Steam Auto-Cloud rules cover campaign saves. Editable chambers
+(`.p2c`) stay on the computer where you created them. Publishing to Workshop
+uploads a compiled map and a preview. Keep a separate copy of the source.
+
+Quit Portal 2. From `src/`, use Python 3.11 or later to create a private ZIP.
+Copy it to the other computer for the same Steam account. Preview the restore
+there before adding the missing files.
+
+```sh
+python3 devtools/portal2_chambers.py backup "$HOME/chambers.zip"
+python3 devtools/portal2_chambers.py restore "$HOME/chambers.zip"
+python3 devtools/portal2_chambers.py restore "$HOME/chambers.zip" --apply
+```
+
+The archive keeps the numeric user folder, original chamber files, matching
+JPEGs and any autosave. Choose a new ZIP name for each backup. Use
+`--game-dir "/path/to/steamapps/common/Portal 2"` for a custom library.
+The tool looks in `update/puzzles` when `update` exists and otherwise in
+`portal2/puzzles`. For another layout, pass `--puzzles-dir` pointing to the
+directory **containing** the numeric folders. If several accounts have
+chambers, select one with `--user <numeric-folder-name>` during backup.
+
+Restore skips identical files. A different file with the same name stops
+the whole restore before any writes. To inspect a conflict, restore with
+`--puzzles-dir` pointing to an empty folder. Keep the ZIP private as it
+includes the account ID and can include unpublished work and Workshop IDs.
+Rebuild the playable map with F9 in the editor.
+
 ## Windows x64 (experimental)
 
 An experimental 64-bit Windows build is also included as a secondary target. It

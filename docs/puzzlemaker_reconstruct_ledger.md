@@ -899,3 +899,10 @@ The final build artifacts are in ~/puzzlemaker_bins/warning_fix/complete on the 
 ### Live Steam Workshop upload
 
 - [x] The user uploaded a test chamber to Steam Workshop and confirmed that it passed Steam's automated check for harmful content. The user then deleted the test item. This manual test covered the initial upload. Updating an existing item and downloading and playing it from another account remain unverified.
+
+### Steam Cloud scope and local chamber transfer
+
+- [x] On the M1, app 620's local UFS metadata contained one Auto-Cloud rule for campaign saves in portal2/SAVE/{64BitSteamID}/*.sav and their TGA siblings. Both available cloud logs agreed. The last upload completed successfully and all nine local cache entries, including seven campaign saves, matched their recorded hashes. This was an offline inspection of local evidence. No server query or second-device conflict was attempted.
+- [x] The user's editable P2C and matching JPEG were under update/puzzles/<user> and absent from the sync records. Workshop used mymaps for the BSP and preview. Preserve these scopes. A Workshop upload does not back up the editor source.
+- [x] Added the standalone portal2_chambers.py tool. On M1 the local backup captured one P2C/JPEG pair. A read-only live comparison found two identical files. Both restored byte-for-byte to an empty private folder. Repeat preview found nothing to add. The originals retained their hashes, inodes and modification times. No personal map or backup left the Mac.
+- [x] On Linux, backed up and restored two retail v14 fixtures and a test JPEG. The offscreen client reopened the restored wired chamber, preserved 8 metadata fields, 140 voxel rows, 15 items and 10 connections over two saves, exported identical VMFs and compiled the BSP. Results are in ~/puzzlemaker_bins/offscreen_5c_pibok. Seven transfer tests passed on Linux and M1, including conflicts, corrupt ZIP contents, rollback after a failed link and account isolation.
