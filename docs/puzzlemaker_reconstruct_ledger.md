@@ -773,3 +773,10 @@ The first offline retest on CachyOS (retail/peti_fix_ab559eb5) cleared the cubem
 Final offline test on CachyOS (~/puzzlemaker_bins/retail/peti_checked_60d54987, counts.csv and runtime-filtered.log) recorded zero occurrences of all five targeted warning categories on both map loads. Movement worked in the lit map. Directly triggering dispenser 18 produced a visible Frankenturret that the player could pick up. Portal 2 exited normally after each retest. Both cleanup checks confirmed no game processes left, temporary installed maps removed, all 58 monitored files including 11 saves unchanged and Steam offline.
 
 The final build artifacts are in ~/puzzlemaker_bins/warning_fix/complete on the build VM. The SHA-256 values are `471a629d561f30fc63e926f1d8921e65512eea198345bfd82f096de68a44ed4a` for peti_checked_raw.bsp and `a64ae2a48c2339e20e2fa22f498e6986231f8f676b1d2f2adfd60e99a65152ca` for peti_checked_hdr.bsp. Existing maps require recompilation with the updated VBSP for the instance fixes.
+
+## Indicator fallback on crowded surfaces
+
+- [x] RecomputeAntLine (ELF 0x89040, branches 0x897fc, 0x89b3c and 0x89be6, Mach-O 0x39e06–0x39f4c) claims each available endpoint independently. A missing socket no longer suppresses the other end's sign or exit timer. Advance the shape index before trying to shift a sign beside a panel (Mach-O 0x96d0).
+- [x] The new antline_obstacles regression failed on the previous implementation. In the stock case ten angled panels exhaust one pedestal's ten sockets. The obstructed fifth receiver leaves a single sender sign. The eleventh link gets an exit panel and receiver sign. VBSP produced 646 entities, 22 overlays including all 20 button signs and a portal file without a leak. See ~/puzzlemaker_bins/densewires/inspect.py and try.bsp.
+- [x] The Linux x86-64 build and 20 suites passed with both retail fixtures under ~/puzzlemaker_bins/complex_edit (build2.log, tests.log). VVIS and HDR VRAD compiled peti_densewire.bsp there. Entrance teleport, gun and environment trigger checks passed.
+- [ ] Compare routing tie breaks against retail on other dense chambers. The fallback tests cover available sockets and shape order.

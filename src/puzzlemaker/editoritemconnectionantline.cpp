@@ -533,8 +533,8 @@ IndicatorPanelType PanelFor( const Item &sender, const Item &receiver, const Cat
 	return IndicatorPanelType::None;
 }
 
-void PlaceSigns( const Router &router, const Attachment &from, Attachment to, bool panel,
-                 ConnectionSigns &signs, size_t index )
+void PlaceSigns( const Router &router, const Attachment *from, const Attachment *to, bool panel,
+                 ConnectionSigns &signs, size_t index, size_t shapeIndex )
 {
 	// CAntLineTextureManager (Mach-O 0x7894, 0x88d3, 0x96d0).
 	static const struct Shape { const char *texture, *material; } shapes[] = {
@@ -549,12 +549,16 @@ void PlaceSigns( const Router &router, const Attachment &from, Attachment to, bo
 		{ "signage_shape_circle.png", "signage/signage_shape_circle" },
 		{ "signage_shape_wavy.png", "signage/signage_shape_wavy" }
 	};
-	const Shape &shape = shapes[signs.size() % (sizeof(shapes)/sizeof(shapes[0]))];
+	const Shape &shape = shapes[shapeIndex % (sizeof(shapes)/sizeof(shapes[0]))];
 	auto add = [&](const Attachment &a) {
 		signs[index].push_back({a.p.cell,a.Center(),PlaneX(a.p.face),a.p.face,shape.texture,shape.material});
 	};
-	add(from);
-	if ( !panel || router.ShiftShape(to) ) add(to);
+	if ( from ) add(*from);
+	if ( to )
+	{
+		Attachment target = *to;
+		if ( !panel || router.ShiftShape(target) ) add(target);
+	}
 }
 
 // FindExitSignagePoints (ELF 0xd9900). Keep the priority order within
@@ -638,6 +642,7 @@ IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog
 		}
 		return list;
 	};
+	size_t shapeIndex = 0;
 	for ( size_t i = 0; i < chamber.connections.size(); ++i )
 	{
 		const Connection &link = chamber.connections[i];
@@ -654,18 +659,23 @@ IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog
 		if ( routed ) routes.emplace(i,std::move(strips));
 		else
 		{
-			if ( from.signOrder.empty() || to.signOrder.empty() ) continue;
-			sender = from.signOrder.front();
-			receiver = to.signOrder.front();
+			// RecomputeAntLine (ELF 0x897fc, 0x89b3c, 0x89be6 and Mach-O
+			// 0x39e06–0x39f4c) claims each available end independently.
+			if ( from.signOrder.empty() && to.signOrder.empty() ) continue;
+			sender = from.signOrder.empty() ? -1 : from.signOrder.front();
+			receiver = to.signOrder.empty() ? -1 : to.signOrder.front();
 		}
 		const auto type = PanelFor(a,b,catalog,inputs[link.receiver],link.type == "CONNECTION_TBEAM_POLARITY");
-		const Attachment &end = to.mounts[receiver];
-		if ( panels && type != IndicatorPanelType::None )
-			panels->emplace(i,IndicatorPanel{end.p.cell,end.Center(),PlaneX(end.p.face),end.p.face,type});
+		const Attachment *start = sender < 0 ? nullptr : &from.mounts[sender];
+		const Attachment *end = receiver < 0 ? nullptr : &to.mounts[receiver];
+		if ( end && panels && type != IndicatorPanelType::None )
+			panels->emplace(i,IndicatorPanel{end->p.cell,end->Center(),PlaneX(end->p.face),end->p.face,type});
+		// Shape selection precedes the receiver's shift, which can fail
+		// even when the panel itself fits.
 		if ( !routed && signs )
-			PlaceSigns(router,from.mounts[sender],end,type != IndicatorPanelType::None,*signs,i);
-		from.Claim(sender);
-		to.Claim(receiver);
+			PlaceSigns(router,start,end,type != IndicatorPanelType::None,*signs,i,shapeIndex++);
+		if ( start ) from.Claim(sender);
+		if ( end ) to.Claim(receiver);
 	}
 	if ( exitSigns )
 		for ( size_t i = 0; i < chamber.items.size(); ++i )
