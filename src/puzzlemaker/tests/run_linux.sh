@@ -12,19 +12,38 @@ TMPDIR=$(mktemp -d "$HOME/puzzlemaker_bins/tests.XXXXXXXX")
 trap 'rm -rf "$TMPDIR"' EXIT
 export LD_LIBRARY_PATH="$PWD/../../game/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 data=../../game/portal2_dlc2
-for test in save wheel cursor items goo antline_obstacles indicator_panels rail piston panel door vmf assets barrier frame replay shell; do
+for test in save wheel cursor items goo antline_obstacles indicator_panels rail piston panel door vmf assets barrier frame replay shell vmf_chunks; do
+    extra=()
+    if [[ $test == vmf_chunks ]]; then
+        extra=(../public/chunkfile.cpp ../lib/public/linux64/tier2.a)
+    fi
     "${CXX:-clang++}" -std=gnu++11 -m64 -msse3 -DGNUC -DCOMPILER_GCC -D_LINUX -DLINUX \
         -DPOSIX -D_POSIX -DPLATFORM_64BITS -DNO_STEAM -DPORTAL2 -DPORTAL2_PUZZLEMAKER \
         -DSOURCE1=1 -DVPROF_LEVEL=1 -D_DLL_EXT=.so -fms-extensions -fasm-blocks \
         -Wno-deprecated-register -Wno-return-type-c-linkage -Wno-invalid-offsetof \
         -Wno-expansion-to-defined -Wno-ignored-attributes -Wno-write-strings -Wno-c++11-narrowing \
         -I. -isystem ../common -isystem ../public -isystem ../public/tier0 -isystem ../public/tier1 \
-        -include tier0/platform.h -UNDEBUG "tests/${test}_test.cpp" \
+        -include tier0/platform.h -UNDEBUG "tests/${test}_test.cpp" "${extra[@]}" \
         -Wl,--start-group ../lib/common/linux64/puzzlemaker_lib.a \
         ../lib/public/linux64/{tier1,mathlib,interfaces,png}.a -Wl,--end-group \
         -L../../game/bin -ltier0 -lvstdlib -lpthread -ldl -lz -o "$TMPDIR/$test"
     echo "Running $test"
     case "$test" in
+        vmf_chunks)
+            # CChunkFile writes CRLF. Check every other byte, including
+            # repeated outputs, field separators and overlay side lists.
+            (
+                cd ../../game
+                mkdir "$TMPDIR/rewritten"
+                maps=("$TMPDIR"/*.vmf)
+                if [[ -d "$TMPDIR/palette" ]]; then maps+=("$TMPDIR"/palette/*.vmf); fi
+                for map in "${maps[@]}"; do
+                    copy="$TMPDIR/rewritten/${map##*/}"
+                    "$TMPDIR/vmf_chunks" "$map" "$copy"
+                    diff -q --strip-trailing-cr "$map" "$copy"
+                done
+                echo "VMF chunk round trip passed for ${#maps[@]} maps"
+            ) ;;
         wheel|cursor) "$TMPDIR/$test" ;;
         items)
             if [[ ${PETI_TEST_PALETTE:-0} == 1 ]]; then

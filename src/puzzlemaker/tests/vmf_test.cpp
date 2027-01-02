@@ -317,6 +317,19 @@ int main( int argc, char **argv )
 	// tiles plus 65 hull faces per door and 50 around the observation room.
 	assert(Count(text,"\tsolid\n") == 368);
 	assert(Count(text,"\t\tside\n") == 368*6);
+	{
+		// The small window and the entry door share part of their recess.
+		Chamber shared = chamber;
+		Item window;
+		window.type = "ITEM_SECONDARY_OBSERVATION_ROOM";
+		window.pos = {3,0,2};
+		window.angles = {-90,-90,0};
+		assert(shared.Place(catalog,window) && shared.Valid(catalog));
+		string vmf;
+		assert(ExportVMF(shared,catalog,false,false,vmf));
+		CheckBrushes(vmf);
+		assert(Count(vmf,"\"plane\" \"(256 0 256) (256 0 128) (384 0 128)\"") == 1);
+	}
 	assert(Count(text,"anim_wp/framework/backpanels_cheap") == 180);
 	assert(Count(text,"anim_wp/framework/squarebeams") == 180*4);
 	assert(Count(text,"instances/p2editor/point_light.vmf") == 4);

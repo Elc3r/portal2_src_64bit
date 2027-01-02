@@ -237,7 +237,8 @@ private:
 		}
 	};
 	std::map<Point,PaneCell> paneCells;
-	std::set<Point> cutouts;
+	// Each cutout voxel tracks the six full hull faces already emitted.
+	std::map<Point,uint8_t> cutouts;
 	GooVolume goo;
 	std::set<int32_t> smallGrid;
 	std::map<int32_t,std::vector<int32_t>> hullFaces;
@@ -418,7 +419,7 @@ bool Exporter::Prepare()
 		for ( Cell local : def.embedded )
 		{
 			Cell q = item.pos + basis.Apply(local + Cell(0,0,-1));
-			cutouts.insert({{q.x,q.y,q.z}});
+			cutouts[{{q.x,q.y,q.z}}] = 0;
 		}
 	}
 
@@ -736,11 +737,16 @@ void Exporter::EmbeddingHull( const Object &obj )
 	for ( Cell local : def.embedded )
 	{
 		Cell p = item.pos + basis.Apply(local + Cell(0,0,-1));
+		uint8_t &emitted = cutouts[{{p.x,p.y,p.z}}];
 		for ( int i = 0; i < 6; ++i )
 		{
 			Cell normal = Grid::Normal((i+3)%6);
 			Cell next = p + normal;
 			if ( volume.count({{next.x,next.y,next.z}}) ) continue;
+			// Overlapping recesses share the same brush and lattice ID.
+			// Explicit EmbedFace strips below can still divide an opening.
+			if ( emitted & (1u << i) ) continue;
+			emitted |= 1u << i;
 			const bool liquid = goo.Contains(next);
 			const bool small = liquid || (grid.Contains(next) && smallGrid.count(SurfaceID(next,i)));
 			const bool white = !liquid && Portalable(next,Grid::Normal(i));
