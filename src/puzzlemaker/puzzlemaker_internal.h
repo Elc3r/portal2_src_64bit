@@ -1,6 +1,7 @@
 #pragma once
 
 #include "viewport.h"
+#include "save_storage.h"
 
 namespace peti
 {
@@ -85,9 +86,10 @@ private:
 	PuzzleFilesInfo_t info = {};
 	bool visible = false, active = false, loading = false, assets = false;
 	bool dirty = false, previewDirty = true, saving = false, quitting = false;
+	AutosaveRecord autosave;
 	double nextAutosave = 0, confirmQuitUntil = 0;
 	ScreenshotCallback_t callback = nullptr;
-	std::string screenshot;
+	std::string screenshot, previewImage;
 	double screenshotDeadline = 0;
 	std::vector<int> playing;
 	std::string status;
@@ -186,7 +188,8 @@ private:
 	int TileAt( int x, int y ) const;
 	void SetPaths( const std::string &name );
 	std::string UserDirectory() const;
-	bool Save( const std::string &path, const PuzzleFilesInfo_t &metadata );
+	void RetireAutosave();
+	bool Save( const std::string &path, const PuzzleFilesInfo_t &metadata, std::string *committed = nullptr );
 	bool Export( const std::string &path, bool startInElevator );
 	void StartCompile( bool publish );
 	void StartStep( PuzzleCompileSteps next );

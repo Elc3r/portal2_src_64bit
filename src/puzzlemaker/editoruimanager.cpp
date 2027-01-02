@@ -754,6 +754,7 @@ void CPuzzleMaker::Changed( bool connectionsOnly )
 {
 	aiming = false;
 	confirmQuitUntil = 0;
+	previewImage.clear();
 	dirty = previewDirty = true;
 	info.m_bIsCoop = chamber.Cooperative();
 	viewport.InvalidateRoutes(connectionsOnly);
@@ -793,11 +794,15 @@ void CPuzzleMaker::Action( int index )
 #endif
 		break;
 	case 5:
+#ifdef NO_STEAM
 		if ( RequestQuitGame(PUZZLEMAKER_QUIT_TO_MAINMENU) )
 		{
 			SetActive(false);
-			Command("puzzlemaker_show 0; gameui_activate");
+			Command("puzzlemaker_show 0; disconnect; gameui_activate");
 		}
+#else
+		Command("puzzlemaker_quit 0");
+#endif
 		break;
 	}
 }
@@ -1123,8 +1128,12 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	else if ( code == KEY_F9 || code == STEAMCONTROLLER_START || code == KEY_XBUTTON_START ) Action(4);
 	else if ( code == KEY_Q && ctrl )
 	{
+#ifdef NO_STEAM
 		if ( CanQuitGame() || Plat_FloatTime() < confirmQuitUntil ) QuitGame();
 		else RequestQuitGame(PUZZLEMAKER_QUIT_APPLICATION);
+#else
+		Action(5);
+#endif
 	}
 	else if ( code == KEY_DELETE || code == KEY_BACKSPACE )
 	{

@@ -217,6 +217,10 @@ void CPuzzleMakerFrame::Paint( void )
 			g_pPuzzleMaker->RenderPuzzleMaker();
 		}
 
+		// The chamber thumbnail must not include selection glow, controls or menu blur.
+		if ( g_pPuzzleMaker->IsSaving() && engine->IsTakingScreenshot() )
+			return;
+
 		// Render the glow outline effect for selected items:
 		// TODO-WIP: many elements of CViewSetup are not initialized by the constructor!
 		CViewSetup viewSetup;

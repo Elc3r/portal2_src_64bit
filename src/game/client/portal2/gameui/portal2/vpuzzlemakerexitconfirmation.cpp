@@ -403,8 +403,14 @@ void cc_puzzlemaker_quit( const CCommand &args )
 
 	PuzzleMakerQuitReason_t reason = PuzzleMakerQuitReason_t( atoi( args[1] ) );
 
+	if ( reason == PUZZLEMAKER_QUIT_TO_MAINMENU && !g_pPuzzleMaker->HasUnsavedChanges() )
+	{
+		ExitPuzzleMaker();
+		return;
+	}
+
 	//If we have been asked to quit the app then close all other UI windows so we can show the confirmation dialog
-	if ( PUZZLEMAKER_QUIT_APPLICATION )
+	if ( reason == PUZZLEMAKER_QUIT_APPLICATION )
 	{
 		//If the confirmation dialog is already up then don't do anything
 		CPuzzleMakerExitConfirmation *pOldExitConfirmation = static_cast<CPuzzleMakerExitConfirmation*>( BASEMODPANEL_SINGLETON.GetWindow( WT_PUZZLEMAKEREXITCONRFIRMATION ) );

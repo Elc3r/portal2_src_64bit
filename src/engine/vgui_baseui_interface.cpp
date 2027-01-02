@@ -2305,7 +2305,18 @@ void CEngineVGui::Paint( PaintMode_t mode )
 	}
 
 	// It's either the full screen, or just the client .dll stuff
-	helper.Paint( pVPanel, mode );
+#if defined( PORTAL2_PUZZLEMAKER )
+	// The editor queues its JPEG during panel paint. Keep the save dialog
+	// out of that frame without affecting normal screenshots or UI state.
+	extern char cl_snapshot_fullpathname[MAX_OSPATH];
+	const bool bChamberThumbnail = bPuzzleMakerEnabled && cl_takesnapshot &&
+		!V_strnicmp( cl_snapshot_fullpathname, "puzzles/", 8 ) &&
+		V_stristr( cl_snapshot_fullpathname, ".capture.jpg" );
+	if ( !bChamberThumbnail )
+#endif
+	{
+		helper.Paint( pVPanel, mode );
+	}
 
 #if defined( PORTAL2_PUZZLEMAKER )
 	if ( bPuzzleMakerEnabled )

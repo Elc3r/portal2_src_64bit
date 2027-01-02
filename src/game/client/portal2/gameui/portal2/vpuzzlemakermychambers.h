@@ -10,6 +10,7 @@
 #if defined( PORTAL2_PUZZLEMAKER )
 
 #include "basemodui.h"
+#include "tier1/utlbuffer.h"
 #include "vgui_controls/panellistpanel.h"
 #include "vpuzzlemakeruilistitem.h"
 #include "puzzlemaker/puzzlemaker.h"
@@ -106,6 +107,9 @@ namespace BaseModUI {
 		void FinishPuzzleInfoLoad( void );
 		void ShowPuzzleInformation( bool bShow );
 		void UpdateFileInfoRequests( void );
+		void ClearFileRequests();
+		CUtlBuffer m_PuzzleInfoBuffer;
+		CUtlBuffer m_ThumbnailBuffer;
 		void UpdateSpinners( void );
 		void ShowRenameDialog();
 		void ShowDeleteDialog();

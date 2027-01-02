@@ -379,7 +379,7 @@ void CPuzzleMakerSaveDialog::SetScreenshotName( const char *pszScreenshotName )
 		int nWidth;
 		int nHeight;
 		CUtlBuffer jpgBuffer;
-		if ( g_pFullFileSystem->ReadFile( m_szScreenshotName, NULL, jpgBuffer ) )
+		if ( g_pFullFileSystem->ReadFile( m_szScreenshotName, "MOD", jpgBuffer ) )
 		{
 			CUtlBuffer destBuffer;
 			
@@ -621,6 +621,8 @@ void CPuzzleMakerSaveDialog::SaveButtonPressed()
 	//Only care about description if publishing
 	if ( m_eReason != PUZZLEMAKER_SAVE_PUBLISHFROMPAUSE )
 	{
+		if ( bSameDescriptionAsDefault )
+			wszChamberDescription[0] = 0;
 		bSameDescriptionAsDefault = false;
 		bHasDescription = true;
 	}
@@ -671,7 +673,6 @@ void CPuzzleMakerSaveDialog::SaveButtonPressed()
 	}
 	else //Valid save data
 	{
-		CBaseModPanel::GetSingleton().PlayUISound( UISOUND_ACCEPT );
 		//TODO: Converting back to non-wide strings since CUtlString and the steam back end don't support wide strings
 		char szChamberName[MAX_TESTCHAMBER_NAME_LENGTH];
 		char szChamberDescription[MAX_TESTCHAMBER_DESCRIPTION_LENGTH];
@@ -683,12 +684,29 @@ void CPuzzleMakerSaveDialog::SaveButtonPressed()
 		puzzleInfo.m_strDescription = szChamberDescription;
 		g_pPuzzleMaker->SetPuzzleInfo( puzzleInfo );
 
+		// Save As is dispatched separately by the editor. Ordinary saves keep
+		// the current name and assign a fresh one only to unnamed chambers.
+		g_pPuzzleMaker->SavePuzzle( false );
+		if ( g_pPuzzleMaker->HasUnsavedChanges() )
+		{
+			// Do not quit, switch chambers or publish after a failed write.
+			CBaseModPanel::GetSingleton().PlayUISound( UISOUND_INVALID );
+			GenericConfirmation *pConfirmation = static_cast<GenericConfirmation*>(
+				BASEMODPANEL_SINGLETON.OpenWindow( WT_GENERICCONFIRMATION, this, true ) );
+			GenericConfirmation::Data_t data;
+			data.pWindowTitle = "#PORTAL2_PuzzleMaker_SaveError";
+			data.pMessageText = "#PORTAL2_MsgBx_SaveFailureTxt";
+			data.bCancelButtonEnabled = true;
+			data.pCancelButtonText = "#L4D360UI_Back";
+			pConfirmation->SetUsageData( data );
+			return;
+		}
+
+		CBaseModPanel::GetSingleton().PlayUISound( UISOUND_ACCEPT );
 		switch ( m_eReason )
 		{
 		case PUZZLEMAKER_SAVE_RENAME:
 			{
-				g_pPuzzleMaker->SavePuzzle( false );
-
 				// Tell the "my chambers" dialog that we need it to refresh its list
 				CBaseModFrame *pMyChambers = BASEMODPANEL_SINGLETON.GetWindow( WT_EDITORCHAMBERLIST );
 				if ( pMyChambers != NULL )
@@ -706,13 +724,11 @@ void CPuzzleMakerSaveDialog::SaveButtonPressed()
 		case PUZZLEMAKER_SAVE_FROMPAUSEMENU:
 		case PUZZLEMAKER_SAVE_SHORTCUT:
 			{
-				g_pPuzzleMaker->SavePuzzle( true );
 				CloseUI();
 			}
 			break;
 		case PUZZLEMAKER_SAVE_PUBLISHFROMPAUSE:
 			{
-				g_pPuzzleMaker->SavePuzzle( false );
 				PublishButtonPressed();
 			}
 			break;
@@ -723,25 +739,22 @@ void CPuzzleMakerSaveDialog::SaveButtonPressed()
 			// Intentionally fall through
 		case PUZZLEMAKER_SAVE_ONEXIT:
 			{
-				g_pPuzzleMaker->SavePuzzle( false );
 				ExitPuzzleMaker();
 			}
 			break;
 		case PUZZLEMAKER_SAVE_ON_QUIT_APP:
 			{
-				g_pPuzzleMaker->SavePuzzle( false );
 				g_pPuzzleMaker->QuitGame();
 			}
+			break;
 		case PUZZLEMAKER_SAVE_FROM_NEW_CHAMBER:
 			{
-				g_pPuzzleMaker->SavePuzzle( false );
 				g_pPuzzleMaker->NewPuzzle( false );
 				CloseUI();
 			}
 			break;
 		case PUZZLEMAKER_SAVE_FROM_OPEN_CHAMBER:
 			{
-				g_pPuzzleMaker->SavePuzzle( false );
 				Close();
 				CPuzzleMakerMyChambers* pMyChamber = static_cast<CPuzzleMakerMyChambers*>(BaseModUI::CBaseModPanel::GetSingleton().OpenWindow( BaseModUI::WT_EDITORCHAMBERLIST, this, true ));
 				pMyChamber->UseInEditorFooter();

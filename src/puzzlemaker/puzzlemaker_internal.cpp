@@ -137,9 +137,15 @@ void CPuzzleMaker::SetActive( bool state )
 	if ( cvars )
 		if ( ConVar *var = cvars->FindVar("puzzlemaker_active") ) var->SetValue(state);
 	const char *command = state ? "cl_puzzlemaker_activate" : "cl_puzzlemaker_deactivate";
-	if ( cvars && cvars->FindCommand(command) ) Command(command);
+	// Release builds can register development-only statistics hooks even
+	// though the engine command dispatcher rejects them.
+	const ConCommand *hook = cvars ? cvars->FindCommand(command) : nullptr;
+	if ( hook && !hook->IsFlagSet(FCVAR_DEVELOPMENTONLY) ) Command(command);
 	if ( !state )
 	{
+		// Leaving through the editor confirms either a save or a discard.
+		// Unexpected shutdown goes through Shutdown and keeps the recovery file.
+		RetireAutosave();
 		if ( visible ) Show(false);
 		CancelCompile();
 		UnloadAssets();
@@ -169,27 +175,6 @@ void CPuzzleMaker::StopSounds()
 	playing.clear();
 }
 
-static bool ReplaceFileInMod( IFileSystem *fs, const std::string &temp, const std::string &dest )
-{
-#ifdef _WIN32
-	// The Windows CRT rename used by IFileSystem cannot replace a file.
-	if ( fs->FileExists(dest.c_str(),"MOD") )
-	{
-		std::string backup = dest+".bak";
-		if ( !fs->RenameFile(dest.c_str(),backup.c_str(),"MOD") ) return false;
-		if ( fs->RenameFile(temp.c_str(),dest.c_str(),"MOD") )
-		{
-			fs->RemoveFile(backup.c_str(),"MOD");
-			return true;
-		}
-		if ( !fs->RenameFile(backup.c_str(),dest.c_str(),"MOD") )
-			Warning("[PuzzleMaker] Previous file retained at %s\n",backup.c_str());
-		return false;
-	}
-#endif
-	return fs->RenameFile(temp.c_str(),dest.c_str(),"MOD");
-}
-
 bool CPuzzleMaker::FrameUpdate( bool ignore )
 {
 	PollCompile();
@@ -206,6 +191,7 @@ bool CPuzzleMaker::FrameUpdate( bool ignore )
 			path.swap(screenshot);
 			callback = nullptr;
 			if ( !ready ) Message("Screenshot failed");
+			else if ( path == "puzzles/"+UserDirectory()+"/preview.jpg" ) previewImage = path;
 			if ( done ) done(ready ? path.c_str() : "");
 		}
 	}
@@ -272,11 +258,13 @@ void CPuzzleMaker::SetPaths( const std::string &name )
 void CPuzzleMaker::NewPuzzle( bool fromMenu )
 {
 	CancelCompile();
+	RetireAutosave();
 	LoadAssets();
 	chamber.Initialize(catalog);
 	info = PuzzleFilesInfo_t();
 	info.m_uTimeStamp_Created = uint64(std::time(nullptr));
 	info.m_strSteamIDPath = UserDirectory().c_str();
+	previewImage.clear();
 	history.Reset();
 	viewport.ResetCamera();
 	viewport.InvalidateRoutes();
@@ -290,6 +278,15 @@ void CPuzzleMaker::NewPuzzle( bool fromMenu )
 	if ( !fromMenu ) SetActive(true);
 }
 
+void CPuzzleMaker::RetireAutosave()
+{
+	if ( !autosave.Retire(fs) ) return;
+	// A pending screenshot must not resurrect the old thumbnail or block the
+	// capture for the newly named chamber.
+	if ( !callback && screenshot == "puzzles/"+UserDirectory()+"/autosave.jpg" )
+		screenshot.clear();
+}
+
 void CPuzzleMaker::LoadPuzzle( const char *path )
 {
 	if ( !fs || !path || !*path ) return;
@@ -299,7 +296,15 @@ void CPuzzleMaker::LoadPuzzle( const char *path )
 	PuzzleFilesInfo_t data = {};
 	bool preview;
 	LoadAssets();
-	if ( !puzzle->LoadFromFile(fs,path,"MOD") || !ReadPuzzle(*puzzle,loaded,data,preview,catalog) )
+	const std::string autosavePath = "puzzles/"+UserDirectory()+"/autosave.p2c";
+	std::string normalized = path;
+	V_FixSlashes(&normalized[0],'/');
+	const bool recovering = !V_stricmp(normalized.c_str(),autosavePath.c_str());
+	std::string recoveryText;
+	bool parsed = recovering ? ( ReadPuzzleText(fs,autosavePath,recoveryText) &&
+	                             puzzle->LoadFromBuffer(path,recoveryText.c_str()) )
+	                         : puzzle->LoadFromFile(fs,path,"MOD");
+	if ( !parsed || !ReadPuzzle(*puzzle,loaded,data,preview,catalog) )
 	{
 		Message(("Unable to load "+std::string(path)).c_str());
 		return;
@@ -318,49 +323,41 @@ void CPuzzleMaker::LoadPuzzle( const char *path )
 			return;
 		}
 	CancelCompile();
+	if ( recovering )
+	{
+		autosave.path = autosavePath;
+		autosave.text.swap(recoveryText);
+	}
+	else RetireAutosave();
 	chamber = std::move(loaded);
 	info = data;
 	char name[MAX_PATH];
 	V_FileBase(path,name,sizeof(name));
 	SetPaths(name);
-	info.m_strPuzzleFileName = path;
+	// My Chambers hides autosave.p2c. A recovered chamber must acquire its
+	// own name on save, including save-on-exit and save-before-opening.
+	info.m_strPuzzleFileName = recovering ? "" : path;
+	previewImage.clear();
 	history.Reset();
 	viewport.ResetCamera();
 	viewport.InvalidateRoutes();
 	RefreshIssues(true);
 	budget.progress = -1;
 	ClearSelection();
-	dirty = false;
-	previewDirty = preview;
+	dirty = recovering;
+	previewDirty = recovering || preview;
 	nextAutosave = Plat_FloatTime()+120;
 	Message(("Loaded "+std::string(path)).c_str());
 }
 
-static bool Store( IFileSystem *files, const std::string &path, KeyValues *data )
-{
-	if ( path.size()+5 >= MAX_PATH ) return false;
-	char dir[MAX_PATH];
-	V_ExtractFilePath(path.c_str(),dir,sizeof(dir));
-	files->CreateDirHierarchy(dir,"MOD");
-	std::string temp = path+".tmp";
-	CUtlBuffer text(0,0,CUtlBuffer::TEXT_BUFFER);
-	data->RecursiveSaveToFile(text,0);
-	if ( !files->WriteFile(temp.c_str(),"MOD",text) || !ReplaceFileInMod(files,temp,path) )
-	{
-		files->RemoveFile(temp.c_str(),"MOD");
-		return false;
-	}
-	return true;
-}
-
-bool CPuzzleMaker::Save( const std::string &path, const PuzzleFilesInfo_t &metadata )
+bool CPuzzleMaker::Save( const std::string &path, const PuzzleFilesInfo_t &metadata, std::string *committed )
 {
 	if ( !fs || chamber.items.empty() || saving ) return false;
 	saving = true;
 	KeyValues::AutoDelete puzzle("portal2_puzzle");
 	if ( dirty ) UpdateTimerSounds(chamber,catalog);
 	WritePuzzle(*puzzle,chamber,metadata,previewDirty);
-	bool ok = Store(fs,path,puzzle);
+	bool ok = StorePuzzle(fs,path,puzzle,committed);
 	saving = false;
 	Message(((ok ? "Saved " : "Unable to save ")+path).c_str());
 	return ok;
@@ -370,7 +367,9 @@ void CPuzzleMaker::SavePuzzle( bool generate )
 {
 	PuzzleFilesInfo_t previous = info;
 	uint64 now = uint64(std::time(nullptr));
-	if ( generate || !info.m_strPuzzleFileName.Length() )
+	// Imported development files are inputs. Normal saves belong in My Chambers.
+	if ( generate || !info.m_strPuzzleFileName.Length() ||
+	     !V_strnicmp(info.m_strPuzzleFileName.String(),"../sdk_content/puzzles/",sizeof("../sdk_content/puzzles/")-1) )
 	{
 		char name[40];
 		do
@@ -385,7 +384,14 @@ void CPuzzleMaker::SavePuzzle( bool generate )
 	if ( Save(info.m_strPuzzleFileName.String(),info) )
 	{
 		dirty = false;
-		TakeScreenshotAsync(nullptr,true);
+		RetireAutosave();
+		// Save-and-exit may disconnect before another editor frame. Use
+		// the clean preview captured when the dialog opened. Renaming
+		// from My Chambers must preserve the existing thumbnail.
+		if ( visible && (previewImage.empty() ||
+		     !ReplaceFileInMod(fs,previewImage,info.m_strScreenshotFileName.String())) )
+			TakeScreenshotAsync(nullptr,true);
+		previewImage.clear();
 	}
 	else info = previous;
 }
@@ -410,8 +416,17 @@ void CPuzzleMaker::AutoSave_Dev()
 	nextAutosave = Plat_FloatTime()+120;
 	PuzzleFilesInfo_t copy = info;
 	copy.m_uTimeStamp_Modified = uint64(std::time(nullptr));
-	if ( Save("puzzles/"+UserDirectory()+"/autosave.p2c",copy) )
+	const std::string path = "puzzles/"+UserDirectory()+"/autosave.p2c";
+	if ( !autosave.CanWrite(fs,path) )
+	{
+		Message("Autosave skipped. Another recovery file exists.");
+		return;
+	}
+	if ( Save(path,copy,&autosave.text) )
+	{
+		autosave.path = path;
 		TakeScreenshotAsync(nullptr,false,true);
+	}
 }
 
 void CPuzzleMaker::UpdateSaveFileVersion( KeyValues *root, const char *file )
@@ -419,9 +434,9 @@ void CPuzzleMaker::UpdateSaveFileVersion( KeyValues *root, const char *file )
 	if ( !root || !file || root->GetInt("Version") == SAVE_FILE_VERSION_NUMBER ) return;
 	auto saveVersion = [this,file](KeyValues &data) {
 		const int version = data.GetInt("Version");
-		if ( version == SAVE_FILE_VERSION_NUMBER ) return Store(fs,file,&data);
+		if ( version == SAVE_FILE_VERSION_NUMBER ) return StorePuzzle(fs,file,&data);
 		const std::string backup = std::string(file)+"_"+std::to_string(version);
-		return fs->FileExists(backup.c_str(),"MOD") || Store(fs,backup,&data);
+		return fs->FileExists(backup.c_str(),"MOD") || StorePuzzle(fs,backup,&data);
 	};
 	if ( !fs || !Upgrade(*root,saveVersion) ) Message("Puzzle upgrade failed");
 }
@@ -435,6 +450,7 @@ void CPuzzleMaker::TakeScreenshotAsync( ScreenshotCallback_t done, bool useName,
 	}
 	std::string dir = "puzzles/"+UserDirectory()+"/";
 	fs->CreateDirHierarchy(dir.c_str(),"MOD");
+	if ( !useName && !autosave ) previewImage.clear();
 	screenshot = useName && info.m_strScreenshotFileName.Length() ? info.m_strScreenshotFileName.String()
 		: dir+(autosave ? "autosave.jpg" : "preview.jpg");
 	if ( screenshot.size()+sizeof(".capture.jpg") > MAX_PATH )

@@ -1,10 +1,107 @@
 #include "../save_versioning.h"
+#include "../save_storage.h"
 #include "../interface.h"
+#include "tier0/icommandline.h"
 #include "vstdlib/random.h"
 #include <cassert>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#if defined( LINUX )
+#include <csignal>
+#include <fcntl.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static void CheckRecovery( int argc, char **argv, KeyValues &puzzle )
+{
+	using namespace peti;
+	// Scope all writes to a new private MOD. The test runner supplies TMPDIR.
+	assert(getenv("TMPDIR"));
+	std::string folder = std::string(getenv("TMPDIR"))+"/recovery.XXXXXX";
+	assert(mkdtemp(&folder[0]));
+	CommandLine()->CreateCmdLine(argc,argv);
+	IFileSystem *fs = nullptr;
+	CSysModule *module = nullptr;
+	assert(Sys_LoadInterface("filesystem_stdio",FILESYSTEM_INTERFACE_VERSION,&module,(void**)&fs));
+	assert(fs->Init() == INIT_OK);
+	fs->RemoveAllSearchPaths();
+	fs->AddSearchPath(folder.c_str(),"MOD");
+
+	const std::string path = "puzzles/0/autosave.p2c";
+	AutosaveRecord slot;
+	assert(slot.CanWrite(fs,path));
+	slot.path = path;
+	assert(StorePuzzle(fs,path,&puzzle,&slot.text));
+	assert(slot.Matches(fs));
+	AutosaveRecord unrelated;
+	assert(!unrelated.CanWrite(fs,path) && !unrelated.Retire(fs));
+
+	// Terminate a writer between staging and rename. Reopen using the
+	// committed file, never the incomplete staging file left next to it.
+	const std::string temp = folder+"/"+path+".tmp";
+	pid_t child = fork();
+	assert(child >= 0);
+	if ( !child )
+	{
+		int fd = open(temp.c_str(),O_WRONLY|O_CREAT|O_TRUNC,0600);
+		_exit(fd >= 0 && write(fd,"partial",7) == 7 ? 0 : 1);
+	}
+	int status = 0;
+	assert(waitpid(child,&status,0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	assert(fs->Size((path+".tmp").c_str(),"MOD") == 7 && slot.Matches(fs));
+	KeyValues::AutoDelete loaded("portal2_puzzle");
+	loaded->UsesEscapeSequences(true);
+	std::string recovered;
+	assert(ReadPuzzleText(fs,path,recovered) && loaded->LoadFromBuffer(path.c_str(),recovered.c_str()));
+	Chamber chamber;
+	PuzzleFilesInfo_t info = {};
+	bool dirty;
+	assert(ReadPuzzle(*loaded,chamber,info,dirty) && !chamber.items.empty());
+	assert(!V_strcmp(info.m_strPuzzleTitle.Get(),puzzle.GetString("Title")));
+
+	// A partial filesystem write can return success. Force one against
+	// the real engine backend and verify that the old save survives.
+	struct rlimit original;
+	assert(!getrlimit(RLIMIT_FSIZE,&original));
+	struct rlimit limit = { 256, original.rlim_max };
+	auto previous = signal(SIGXFSZ,SIG_IGN);
+	assert(previous != SIG_ERR && !setrlimit(RLIMIT_FSIZE,&limit));
+	CUtlBuffer oversized(0,0,CUtlBuffer::TEXT_BUFFER);
+	puzzle.RecursiveSaveToFile(oversized,0);
+	assert(oversized.TellPut() > 256);
+	fs->WriteFile((path+".tmp").c_str(),"MOD",oversized);
+	assert(fs->Size((path+".tmp").c_str(),"MOD") == 256);
+	assert(!StorePuzzle(fs,path,&puzzle,&slot.text));
+	assert(!setrlimit(RLIMIT_FSIZE,&original));
+	assert(signal(SIGXFSZ,previous) != SIG_ERR);
+	assert(slot.Matches(fs) && !fs->FileExists((path+".tmp").c_str(),"MOD"));
+
+	// A newly synced recovery file does not belong to the editing session.
+	loaded->SetString("Title","Different chamber");
+	assert(StorePuzzle(fs,path,loaded));
+	assert(!slot.CanWrite(fs,path) && !slot.Retire(fs));
+	slot.path = path;
+	assert(ReadPuzzleText(fs,path,slot.text) && slot.CanWrite(fs,path));
+	const char *named = "puzzles/0/123.p2c";
+	const char *thumbnail = "puzzles/0/autosave.jpg";
+	CUtlBuffer image;
+	image.PutChar('x');
+	assert(fs->WriteFile(thumbnail,"MOD",image));
+	assert(StorePuzzle(fs,named,loaded));
+	assert(slot.Retire(fs) && !fs->FileExists(path.c_str(),"MOD"));
+	assert(!fs->FileExists(thumbnail,"MOD"));
+	assert(fs->FileExists(named,"MOD"));
+	fs->RemoveFile(named,"MOD");
+	fs->Shutdown();
+	Sys_UnloadModule(module);
+	assert(!rmdir((folder+"/puzzles/0").c_str()));
+	assert(!rmdir((folder+"/puzzles").c_str()));
+	assert(!rmdir(folder.c_str()));
+	puts("Interrupted save, short write, recovery ownership and named save passed");
+}
+#endif
 
 static std::string Serialize( KeyValues &kv )
 {
@@ -195,6 +292,9 @@ int main( int argc, char **argv )
 	info.m_bIsCoop = true;
 	KeyValues::AutoDelete puzzle("portal2_puzzle");
 	WritePuzzle(*puzzle,original,info,true);
+#if defined( LINUX )
+	CheckRecovery(argc,argv,*puzzle);
+#endif
 	CUtlBuffer text(0,0,CUtlBuffer::TEXT_BUFFER);
 	puzzle->RecursiveSaveToFile(text,0);
 	KeyValues::AutoDelete parsed("portal2_puzzle");

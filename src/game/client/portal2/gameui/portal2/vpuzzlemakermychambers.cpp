@@ -107,25 +107,44 @@ CPuzzleMakerMyChambers::CPuzzleMakerMyChambers( Panel *pParent, const char *pPan
 }
 
 
+// Each dialog owns its pending reads. Finish before reusing their buffers,
+// including when a refresh replaces the list while a read is in flight.
+static bool FinishChamberRead( FSAsyncControl_t &handle, bool wait )
+{
+	if ( !handle )
+		return true;
+	if ( !wait )
+	{
+		const FSAsyncStatus_t status = g_pFullFileSystem->AsyncStatus( handle );
+		if ( status == FSASYNC_STATUS_PENDING || status == FSASYNC_STATUS_INPROGRESS ||
+		     status == FSASYNC_STATUS_UNSERVICED )
+			return false;
+	}
+	g_pFullFileSystem->AsyncFinish( handle );
+	g_pFullFileSystem->AsyncRelease( handle );
+	handle = NULL;
+	return true;
+}
+
+void CPuzzleMakerMyChambers::ClearFileRequests()
+{
+	FinishChamberRead( m_hAsyncControl, true );
+	FinishChamberRead( m_hPuzzleInfoAsyncControl, true );
+	m_flNextLoadThumbnailTime = 0;
+	m_flTransitionStartTime = 0;
+	m_ThumbnailBuffer.Clear();
+	m_PuzzleInfoBuffer.Clear();
+	delete m_pCurrentPuzzleFileInfoRequest;
+	m_pCurrentPuzzleFileInfoRequest = NULL;
+	while ( m_PuzzleInfoFileRequests.Count() )
+		delete m_PuzzleInfoFileRequests.RemoveAtHead();
+}
+
 CPuzzleMakerMyChambers::~CPuzzleMakerMyChambers()
 {
-	if ( m_hAsyncControl )
-	{
-		g_pFullFileSystem->AsyncFinish( m_hAsyncControl );
-		g_pFullFileSystem->AsyncRelease( m_hAsyncControl );
-		m_hAsyncControl = NULL;
-	}
-
-	if ( m_hPuzzleInfoAsyncControl )
-	{
-		g_pFullFileSystem->AsyncFinish( m_hPuzzleInfoAsyncControl );
-		g_pFullFileSystem->AsyncRelease( m_hPuzzleInfoAsyncControl );
-		m_hPuzzleInfoAsyncControl = NULL;
-	}
-
+	ClearFileRequests();
 	delete m_pChamberList;
 	delete m_pNewChamberStub;
-	delete m_pCurrentPuzzleFileInfoRequest;
 
 	m_SavedChambers.FindAndRemove( m_pNewChamberStub );
 	m_SavedChambers.PurgeAndDeleteElements();
@@ -286,9 +305,6 @@ int MyChambersListSortFunc_Status( PuzzleFileInfo_t * const *a, PuzzleFileInfo_t
 	const uint64 &bFileID = (*b)->m_publishInfo.m_uFileID;
 
 	// NOTE: We want published maps to move "up" in our sort
-	if ( aFileID == 0 )
-		return 1;
-	
 	if ( aFileID > bFileID )
 		return -1;
 
@@ -300,8 +316,8 @@ int MyChambersListSortFunc_Status( PuzzleFileInfo_t * const *a, PuzzleFileInfo_t
 //-----------------------------------------------------------------------------
 int MyChambersListSortFunc_LastModified( PuzzleFileInfo_t * const *a, PuzzleFileInfo_t * const *b )
 {
-	const unsigned &aTimestamp = (*a)->m_publishInfo.m_uTimeStamp_Modified;
-	const unsigned &bTimestamp = (*b)->m_publishInfo.m_uTimeStamp_Modified;
+	const uint64 aTimestamp = (*a)->m_publishInfo.m_uTimeStamp_Modified;
+	const uint64 bTimestamp = (*b)->m_publishInfo.m_uTimeStamp_Modified;
 
 	// NOTE: We want newer maps to move "up" in our sort
 	if ( aTimestamp > bTimestamp )
@@ -471,6 +487,7 @@ void CPuzzleMakerMyChambers::PopulateChamberListFromDisk( bool bForceUpdate /*= 
 	ShowPuzzleInformation( false );
 
 	//Clear old files
+	ClearFileRequests();
 	m_SavedChambers.FindAndRemove( m_pNewChamberStub );
 	m_SavedChambers.PurgeAndDeleteElements();
 	m_nAutoSaveIndex = -1;
@@ -478,7 +495,8 @@ void CPuzzleMakerMyChambers::PopulateChamberListFromDisk( bool bForceUpdate /*= 
 	//Get the save directory
 	const char *pSaveDir = engine->GetSaveDirName();
 	char szSaveDir[MAX_PATH];
-	V_strncpy( szSaveDir, pSaveDir, V_strlen( pSaveDir ) );
+	V_strncpy( szSaveDir, pSaveDir, sizeof( szSaveDir ) );
+	V_StripTrailingSlash( szSaveDir );
 	V_FixSlashes( szSaveDir );
 
 	//Isolate the steam ID
@@ -511,8 +529,8 @@ void CPuzzleMakerMyChambers::PopulateChamberListFromDisk( bool bForceUpdate /*= 
 	V_FixSlashes( szPuzzleSearchPath );
 
 	//Create the directories if they don't exist
-	g_pFullFileSystem->CreateDirHierarchy( szPuzzlePath );
-	g_pFullFileSystem->CreateDirHierarchy( szMapPath );
+	g_pFullFileSystem->CreateDirHierarchy( szPuzzlePath, "MOD" );
+	g_pFullFileSystem->CreateDirHierarchy( szMapPath, "MOD" );
 
 	if ( !m_bInEditor )
 	{
@@ -534,7 +552,7 @@ void CPuzzleMakerMyChambers::PopulateChamberListFromDisk( bool bForceUpdate /*= 
 
 	//Iterate over the puzzle files
 	FileFindHandle_t hFind = -1;
-	const char *pszFileName = g_pFullFileSystem->FindFirst( szPuzzleSearchPath, &hFind );
+	const char *pszFileName = g_pFullFileSystem->FindFirstEx( szPuzzleSearchPath, "MOD", &hFind );
 	while ( pszFileName )
 	{
 		char szFullFileName[MAX_PATH];
@@ -598,7 +616,7 @@ void CPuzzleMakerMyChambers::PopulateChamberListFromDisk( bool bForceUpdate /*= 
 	g_pFullFileSystem->FindClose( hFind );
 
 	// If we didn't find anything, mark that we're complete immediately
-	if ( m_SavedChambers.Count() == 1 && m_PuzzleInfoFileRequests.Count() == 0 )
+	if ( m_PuzzleInfoFileRequests.Count() == 0 )
 	{
 		m_bPuzzlesLoadedFromDisk = true;
 	}
@@ -642,13 +660,14 @@ void CPuzzleMakerMyChambers::FinishPuzzleInfoLoad( void )
 	{
 		UpdateFooter();
 		PromptToLoadAutoSave();
-		SetSelectedChamber( m_nAutoSaveIndex );
+		// The autosave is hidden and has no corresponding list panel.
 		SetupChamberInformation( m_nAutoSaveIndex );
 		m_nSelectedListItemIndex = m_nAutoSaveIndex;
 	}
 	else
 	{
-		SetSelectedChamber( m_nSelectedListItemIndex );
+		if ( m_SavedChambers.Count() )
+			SetSelectedChamber( m_nSelectedListItemIndex );
 	}
 }
 
@@ -666,7 +685,18 @@ void CPuzzleMakerMyChambers::ReadPuzzleInfoFromBuffer( const char* pszFilename, 
 	pPuzzleKeys->UsesEscapeSequences( true );
 
 	// Load and parse the keyvalues
-	pPuzzleKeys->LoadFromBuffer( NULL, (const char *) srcBuf.Base() );
+	if ( !srcBuf.TellPut() || !pPuzzleKeys->LoadFromBuffer( pszFilename, (const char *) srcBuf.Base() ) )
+	{
+		// Keep request indices stable until the last read completes. Never
+		// attempt a version upgrade or rewrite if the source cannot be read.
+		Warning( "Cannot read chamber %s\n", pszFilename );
+		const int index = m_pCurrentPuzzleFileInfoRequest->nPuzzleInfoIndex;
+		delete m_SavedChambers[index];
+		m_SavedChambers[index] = NULL;
+		if ( index == m_nAutoSaveIndex )
+			m_nAutoSaveIndex = -1;
+		return;
+	}
 
 	PuzzleFilesInfo_t &puzzleInfo = m_SavedChambers[m_pCurrentPuzzleFileInfoRequest->nPuzzleInfoIndex]->m_publishInfo;
 	puzzleInfo.m_strPuzzleTitle = pPuzzleKeys->GetString( "Title" );
@@ -687,16 +717,12 @@ void CPuzzleMakerMyChambers::ReadPuzzleInfoFromBuffer( const char* pszFilename, 
 
 	puzzleInfo.m_bIsCoop = pPuzzleKeys->GetBool( "Coop", false );
 
-	// Free up the data here, we're done
-	delete m_pCurrentPuzzleFileInfoRequest;
-	m_pCurrentPuzzleFileInfoRequest = NULL;
-
 	// Try to clean up cases where a file has become out of sync with the Workshop
 	if ( ResolveOrphanedWorkshopFile( &puzzleInfo ) )
 	{
 		// There was a change, we want to save this back to disk!
 		pPuzzleKeys->SetUint64( "FileID", puzzleInfo.m_uFileID );
-		pPuzzleKeys->SaveToFile( g_pFullFileSystem, pszFilename );
+		pPuzzleKeys->SaveToFile( g_pFullFileSystem, pszFilename, "MOD" );
 	}
 
 	// update save version
@@ -705,11 +731,6 @@ void CPuzzleMakerMyChambers::ReadPuzzleInfoFromBuffer( const char* pszFilename, 
 		g_pPuzzleMaker->UpdateSaveFileVersion( pPuzzleKeys, pszFilename );
 	}
 
-	// If we're done now, show our files
-	if ( m_PuzzleInfoFileRequests.Count() == 0 )
-	{
-		FinishPuzzleInfoLoad();
-	}
 }
 
 
@@ -769,7 +790,14 @@ void CPuzzleMakerMyChambers::OnKeyCodePressed( KeyCode code )
 		return;
 	}
 
-	switch ( GetBaseButtonCode( code ) )
+	// Ignore stale selection actions during refresh. An in-editor list can
+	// also be empty when the last readable file has disappeared.
+	const int button = GetBaseButtonCode( code );
+	if ( button != KEY_XBUTTON_B && button != STEAMCONTROLLER_B &&
+	     ( !m_bPuzzlesLoadedFromDisk || !m_SavedChambers.IsValidIndex( m_nSelectedListItemIndex ) ) )
+		return;
+
+	switch ( button )
 	{
 	case KEY_XBUTTON_A:
 	case STEAMCONTROLLER_A:
@@ -800,7 +828,7 @@ void CPuzzleMakerMyChambers::OnKeyCodePressed( KeyCode code )
 	case KEY_XBUTTON_X: //Rename
 	case STEAMCONTROLLER_X:
 		{
-			if ( m_nAutoSaveIndex == -1 )
+			if ( !m_bInEditor && m_nSelectedListItemIndex > 0 && m_nAutoSaveIndex == -1 )
 			{
 				ShowRenameDialog();
 			}
@@ -830,7 +858,7 @@ void CPuzzleMakerMyChambers::OnKeyCodePressed( KeyCode code )
 					pFooter->SetVisible( false );
 				}
 			}
-			else
+			else if ( !m_bInEditor && m_nSelectedListItemIndex > 0 )
 			{
 				ShowDeleteDialog();
 			}
@@ -1044,6 +1072,8 @@ void CPuzzleMakerMyChambers::OnItemSelected( const char *pPanelName )
 		return;
 
 	CChamberListItem *pNewSelectedPanel = static_cast<CChamberListItem *>(m_pChamberList->GetSelectedPanelItem());
+	if ( !pNewSelectedPanel || m_nAutoSaveIndex != -1 )
+		return;
 	NewPanelSelected( pNewSelectedPanel );
 
 	// Set active state
@@ -1080,110 +1110,49 @@ void CPuzzleMakerMyChambers::ShowPendingFileActionsSpinner( bool bState )
 	// Hide or display any other relevant visual items here
 }
 
-struct SPuzzleFileInfoLoaded {
-	SPuzzleFileInfoLoaded() : pszData( NULL ), nDataLen( 0 )
-	{}
-	char *pszData;
-	int nDataLen;
-	CUtlString filename;
-};
-
-static CUtlQueue<SPuzzleFileInfoLoaded> g_puzzleFileInfoQueue;
-static CThreadMutex g_puzzleFileInfoQueueMutex;
-
-//-----------------------------------------------------------------------------
-// Purpose: Dispatch info about a puzzle file info being loaded to the main
-// thread for processing there.
-//-----------------------------------------------------------------------------
-static void PuzzleFileInfoLoadedDispatch( const FileAsyncRequest_t &asyncRequest, int numReadBytes, FSAsyncStatus_t err )
+// Only copy bytes on the worker. AsyncFinish synchronizes access before
+// any KeyValues parsing or texture upload on the UI thread.
+static void ChamberReadDispatch( const FileAsyncRequest_t &request, int bytes, FSAsyncStatus_t status )
 {
-	if ( err == FSASYNC_OK )
-	{
-		char *buf = reinterpret_cast<char*>( malloc( numReadBytes ) );
-		memcpy( buf, asyncRequest.pData, numReadBytes );
-		SPuzzleFileInfoLoaded info;
-		
-		info.pszData = buf;
-		info.nDataLen = numReadBytes;
-		info.filename = CUtlString( asyncRequest.pszFilename );
-
-		g_puzzleFileInfoQueueMutex.Lock();
-		g_puzzleFileInfoQueue.Insert( info );
-		g_puzzleFileInfoQueueMutex.Unlock();
-	}
+	if ( status == FSASYNC_OK && bytes > 0 && request.pData )
+		static_cast<CUtlBuffer *>( request.pContext )->Put( request.pData, bytes );
 }
 
-//-----------------------------------------------------------------------------
-// Purpose:	Push our async file requests forward
-//-----------------------------------------------------------------------------
-void CPuzzleMakerMyChambers::UpdateFileInfoRequests( void )
+void CPuzzleMakerMyChambers::UpdateFileInfoRequests()
 {
-	//We want to do the puzzle processing in the main thread, so watch for any file loads that are
-	//ready to have their contents uploaded to textures.
-	g_puzzleFileInfoQueueMutex.Lock();
-	while ( g_puzzleFileInfoQueue.Count() )
+	if ( m_pCurrentPuzzleFileInfoRequest )
 	{
-		SPuzzleFileInfoLoaded info = g_puzzleFileInfoQueue.RemoveAtHead();
-		g_puzzleFileInfoQueueMutex.Unlock();
+		if ( !FinishChamberRead( m_hPuzzleInfoAsyncControl, false ) )
+			return;
 
-		CUtlBuffer dataBuf;
-		dataBuf.SetBufferType( true, true );
-		dataBuf.Put( info.pszData, info.nDataLen );
+		ReadPuzzleInfoFromBuffer( m_pCurrentPuzzleFileInfoRequest->szFilename, m_PuzzleInfoBuffer );
+		delete m_pCurrentPuzzleFileInfoRequest;
+		m_pCurrentPuzzleFileInfoRequest = NULL;
 
-		CPuzzleMakerMyChambers *pDialog = static_cast< CPuzzleMakerMyChambers* >( BASEMODPANEL_SINGLETON.GetWindow( WT_EDITORCHAMBERLIST ) );
-		if ( pDialog )
+		if ( m_PuzzleInfoFileRequests.Count() == 0 )
 		{
-			pDialog->ReadPuzzleInfoFromBuffer( info.filename.String(), dataBuf );
+			for ( int i = m_SavedChambers.Count() - 1; i >= 0; --i )
+				if ( !m_SavedChambers[i] )
+					m_SavedChambers.Remove( i );
+			FinishPuzzleInfoLoad();
+			return;
 		}
-
-		free( info.pszData );
-
-		g_puzzleFileInfoQueueMutex.Lock();
 	}
-	g_puzzleFileInfoQueueMutex.Unlock();
 
-	// If there are puzzles to collect info off disk for, then we need to do so
-	if ( m_PuzzleInfoFileRequests.Count() == 0 )
+	if ( !m_PuzzleInfoFileRequests.Count() )
 		return;
 
-	// Pop the spinner up
 	ShowPendingFileActionsSpinner( true );
-
-	// Make sure we're not in the middle of another operation
-	if ( m_hPuzzleInfoAsyncControl )
-	{
-		FSAsyncStatus_t status = g_pFullFileSystem->AsyncStatus( m_hPuzzleInfoAsyncControl );
-		switch ( status )
-		{
-		case FSASYNC_STATUS_PENDING:
-		case FSASYNC_STATUS_INPROGRESS:
-		case FSASYNC_STATUS_UNSERVICED:
-			{
-				// i/o in progress, caller must retry
-				return ;
-			}
-		}
-
-		// Finished
-		g_pFullFileSystem->AsyncFinish( m_hPuzzleInfoAsyncControl );
-		g_pFullFileSystem->AsyncRelease( m_hPuzzleInfoAsyncControl );
-		m_hPuzzleInfoAsyncControl = NULL;
-	}
-
-	// If nothing is currently pending, then start off a new request
-	if ( m_pCurrentPuzzleFileInfoRequest == NULL )
-	{
-		m_pCurrentPuzzleFileInfoRequest = m_PuzzleInfoFileRequests.RemoveAtHead();
-
-		FileAsyncRequest_t request;
-		request.pszFilename = m_pCurrentPuzzleFileInfoRequest->szFilename;
-		request.pfnCallback = ::PuzzleFileInfoLoadedDispatch;
-		request.pContext = NULL;
-		request.flags = FSASYNC_FLAGS_FREEDATAPTR;
-
-		// schedule the async operation
-		g_pFullFileSystem->AsyncRead( request, &m_hPuzzleInfoAsyncControl );	
-	}
+	m_pCurrentPuzzleFileInfoRequest = m_PuzzleInfoFileRequests.RemoveAtHead();
+	m_PuzzleInfoBuffer.Clear();
+	m_PuzzleInfoBuffer.SetBufferType( true, true );
+	FileAsyncRequest_t request;
+	request.pszFilename = m_pCurrentPuzzleFileInfoRequest->szFilename;
+	request.pszPathID = "MOD";
+	request.pfnCallback = ChamberReadDispatch;
+	request.pContext = &m_PuzzleInfoBuffer;
+	request.flags = FSASYNC_FLAGS_FREEDATAPTR;
+	g_pFullFileSystem->AsyncRead( request, &m_hPuzzleInfoAsyncControl );
 }
 
 //-----------------------------------------------------------------------------
@@ -1205,69 +1174,22 @@ void CPuzzleMakerMyChambers::UpdateSpinners( void )
 	{
 		m_pThumbnailSpinner->SetFrame( nAnimFrame );
 
-		const bool bThumbnailLoading = ( m_bPuzzlesLoadedFromDisk == true ) && ( m_flNextLoadThumbnailTime || m_nThumbnailImageId == -1 );
+		const bool bThumbnailLoading = ( m_bPuzzlesLoadedFromDisk == true ) && ( m_flNextLoadThumbnailTime || m_hAsyncControl );
 		m_pThumbnailSpinner->SetVisible( bThumbnailLoading );
 	}
 }
 
-// Functions to dispatch back to the main thread to do the actual graphics calls. Avoid accessing DX/GL in
-// the dispatch thread.
-
-struct SMyChambersScreenshotInfo {
-	SMyChambersScreenshotInfo() : pData( NULL ), nBytes( 0 )
-	{}
-	char *pData;
-	int nBytes;
-};
-
-static CUtlQueue<SMyChambersScreenshotInfo> g_screenshotInfoQueue;
-static CThreadMutex g_screenshotInfoQueueMutex;
-
-void MyChambersScreenshotLoadedDispatch( const FileAsyncRequest_t &asyncRequest, int numReadBytes, FSAsyncStatus_t err )
-{
-	if ( err == FSASYNC_OK )
-	{
-		char *buf = reinterpret_cast<char*>( malloc( numReadBytes ) );
-		memcpy( buf, asyncRequest.pData, numReadBytes );
-		SMyChambersScreenshotInfo info;
-		info.pData = buf;
-		info.nBytes = numReadBytes;
-
-		g_screenshotInfoQueueMutex.Lock();
-		g_screenshotInfoQueue.Insert( info );
-		g_screenshotInfoQueueMutex.Unlock();
-	}
-}
-
-//-----------------------------------------------------------------------------
-// Purpose:	Deal with per-frame activities
-//-----------------------------------------------------------------------------
 void CPuzzleMakerMyChambers::RunFrame()
 {
 	BaseClass::RunFrame();
 
-	//We want to do the screenshot uploads in the main thread, so watch for any file loads that are
-	//ready to have their contents uploaded to textures.
-	g_screenshotInfoQueueMutex.Lock();
-	while ( g_screenshotInfoQueue.Count() )
+	if ( m_hAsyncControl && FinishChamberRead( m_hAsyncControl, false ) )
 	{
-		SMyChambersScreenshotInfo info = g_screenshotInfoQueue.RemoveAtHead();
-		g_screenshotInfoQueueMutex.Unlock();
-
-		CUtlBuffer srcBuf;
-		srcBuf.SetExternalBuffer( info.pData, info.nBytes, 0, CUtlBuffer::READ_ONLY );
-
-		CPuzzleMakerMyChambers *pDialog = static_cast< CPuzzleMakerMyChambers* >( BASEMODPANEL_SINGLETON.GetWindow( WT_EDITORCHAMBERLIST ) );
-		if( pDialog )
-		{
-			pDialog->ScreenshotLoaded( srcBuf );
-		}
-
-		free( info.pData );
-
-		g_screenshotInfoQueueMutex.Lock();
+		// A new selection supersedes the pending thumbnail.
+		if ( !m_flNextLoadThumbnailTime && m_ThumbnailBuffer.TellPut() )
+			ScreenshotLoaded( m_ThumbnailBuffer );
+		m_ThumbnailBuffer.Clear();
 	}
-	g_screenshotInfoQueueMutex.Unlock();
 
 	// This catches the case where the population of the list occurs immediately and before the ApplySchemeSettings function is called.
 	// If we do this too soon, we don't have valid pointers to the members inside the dialog we need to update, so we have to wait until
@@ -1275,7 +1197,7 @@ void CPuzzleMakerMyChambers::RunFrame()
 	if ( m_bSetupComplete && m_bPuzzlesLoadedFromDisk && m_bDeferredFinishCompleted == false )
 	{
 		// If we don't have anything in the list then we only have a new chamber to load
-		if ( m_SavedChambers.Count() == 1 && m_PuzzleInfoFileRequests.Count() == 0 )
+		if ( m_PuzzleInfoFileRequests.Count() == 0 )
 		{
 			FinishPuzzleInfoLoad();
 		}
@@ -1290,7 +1212,8 @@ void CPuzzleMakerMyChambers::RunFrame()
 	UpdateSpinners();
 
 	// Handle thumbnails finishing their loads
-	if ( !m_flTransitionStartTime && m_flNextLoadThumbnailTime && Plat_FloatTime() >= m_flNextLoadThumbnailTime )
+	if ( m_bPuzzlesLoadedFromDisk && m_SavedChambers.IsValidIndex( m_nSelectedListItemIndex ) &&
+	     !m_flTransitionStartTime && m_flNextLoadThumbnailTime && Plat_FloatTime() >= m_flNextLoadThumbnailTime )
 	{
 		// Start our load of this file
 		StartAsyncScreenshotLoad( m_SavedChambers[m_nSelectedListItemIndex]->m_publishInfo.m_strScreenshotFileName );	
@@ -1303,24 +1226,8 @@ void CPuzzleMakerMyChambers::RunFrame()
 bool CPuzzleMakerMyChambers::StartAsyncScreenshotLoad( const char *pThumbnailFilename )
 {
 	if ( m_hAsyncControl )
-	{
-		FSAsyncStatus_t status = g_pFullFileSystem->AsyncStatus( m_hAsyncControl );
-		switch ( status )
-		{
-		case FSASYNC_STATUS_PENDING:
-		case FSASYNC_STATUS_INPROGRESS:
-		case FSASYNC_STATUS_UNSERVICED:
-			{
-				// i/o in progress, caller must retry
-				return false;
-			}
-		}
-
-		// Finished
-		g_pFullFileSystem->AsyncFinish( m_hAsyncControl );
-		g_pFullFileSystem->AsyncRelease( m_hAsyncControl );
-		m_hAsyncControl = NULL;
-	}
+		return false;
+	m_flNextLoadThumbnailTime = 0;
 
 	// must do this at this point on the main thread to ensure eviction
 	if ( m_nThumbnailImageId != -1 )
@@ -1330,14 +1237,21 @@ bool CPuzzleMakerMyChambers::StartAsyncScreenshotLoad( const char *pThumbnailFil
 		m_nThumbnailImageId = -1;
 	}
 
+	if ( !pThumbnailFilename || !*pThumbnailFilename )
+		return false;
+
 	FileAsyncRequest_t request;
 	request.pszFilename = pThumbnailFilename;
-	request.pfnCallback = ::MyChambersScreenshotLoadedDispatch;
-	request.pContext = NULL;
+	request.pszPathID = V_stricmp( pThumbnailFilename, "puzzles/newchamber.jpg" ) ? "MOD" : NULL;
+	request.pfnCallback = ChamberReadDispatch;
+	request.pContext = &m_ThumbnailBuffer;
 	request.flags = FSASYNC_FLAGS_FREEDATAPTR;
-
-	// schedule the async operation
-	g_pFullFileSystem->AsyncRead( request, &m_hAsyncControl );	
+	g_pFullFileSystem->AsyncRead( request, &m_hAsyncControl );
+	if ( !m_hAsyncControl && m_ThumbnailBuffer.TellPut() )
+	{
+		ScreenshotLoaded( m_ThumbnailBuffer );
+		m_ThumbnailBuffer.Clear();
+	}
 
 	return true;
 }
@@ -1443,6 +1357,10 @@ void CPuzzleMakerMyChambers::UpdateFooter()
 //-----------------------------------------------------------------------------
 void CPuzzleMakerMyChambers::LoadChamber( int nIndex )
 {
+	if ( !m_bPuzzlesLoadedFromDisk || !m_SavedChambers.IsValidIndex( nIndex ) )
+		return;
+	if ( m_nAutoSaveIndex != -1 )
+		nIndex = m_nAutoSaveIndex;
 	const PuzzleFileInfo_t *pPuzzleInfo = m_SavedChambers[nIndex];
 
 	char szMapName[MAX_PATH];
@@ -1642,12 +1560,15 @@ void CPuzzleMakerMyChambers::DeleteSelectedPuzzle()
 //-----------------------------------------------------------------------------
 void CPuzzleMakerMyChambers::DeletePuzzleAtIndex( int nIndex )
 {
-	if ( nIndex > 0 && nIndex < m_SavedChambers.Count() )
+	if ( m_bPuzzlesLoadedFromDisk && nIndex > 0 && nIndex < m_SavedChambers.Count() )
 	{
 		PuzzleFileInfo_t *puzzleInfo = m_SavedChambers[nIndex];
-		g_pFullFileSystem->RemoveFile( puzzleInfo->m_publishInfo.m_strPuzzleFileName );
-		g_pFullFileSystem->RemoveFile( puzzleInfo->m_publishInfo.m_strMapFileName );
-		g_pFullFileSystem->RemoveFile( puzzleInfo->m_publishInfo.m_strScreenshotFileName );
+		if ( !puzzleInfo->m_publishInfo.m_strPuzzleFileName.IsEmpty() )
+			g_pFullFileSystem->RemoveFile( puzzleInfo->m_publishInfo.m_strPuzzleFileName, "MOD" );
+		if ( !puzzleInfo->m_publishInfo.m_strMapFileName.IsEmpty() )
+			g_pFullFileSystem->RemoveFile( puzzleInfo->m_publishInfo.m_strMapFileName, "MOD" );
+		if ( !puzzleInfo->m_publishInfo.m_strScreenshotFileName.IsEmpty() )
+			g_pFullFileSystem->RemoveFile( puzzleInfo->m_publishInfo.m_strScreenshotFileName, "MOD" );
 
 		//Repopulate and sort the list
 		PopulateChamberListFromDisk( true );
