@@ -101,20 +101,36 @@ python3 devtools/install_portal2_macos.py
 For another library pass `--game-dir "/path/to/steamapps/common/Portal 2"`.
 Use `--configuration Debug` to install a packaged Debug build.
 
-The installer checks Mach-O architectures with `lipo`. It preserves the original
-i386 executable as `portal2_osx.old`, the launcher that selects `bin/osx32`
-as `portal2.sh.old`, and any original i386 map tools with an `.old` suffix.
-A 64-bit update creates no new backup. Existing backups
-are never overwritten. If a different 32-bit original needs the same backup
-name, installation stops before changing the game. Move the conflicting
-backup somewhere safe before trying again.
+The installer checks Mach-O architectures with `lipo`. It backs up replaced
+files beside the originals with an `.old` suffix. Keep these backups and the
+`.portal2-macos-install.json` receipt in the game directory. The receipt
+records hashes and file modes for updates and restoration. Updates preserve
+the first backup. If the installer reports a conflict, inspect both versions
+before deciding which copy to keep.
 
 Launch Portal 2 from Steam. The script forwards Steam arguments, selects the
 64-bit libraries and adds `-insecure` to keep VAC disabled. The original
 `gameinfo.txt`, data, DLCs, settings, saves and osx32 binaries stay in place.
 No development directory, custom gameinfo, symlinks or steam_appid.txt are
 required. Steam updates or file verification can replace the launch files.
-To revert, restore the backed-up files and remove only the added tools and libraries.
+
+### Restore the previous installation
+
+Quit Portal 2, then preview and apply the restore using the same `--game-dir`
+as for installation, if applicable.
+
+```sh
+python3 devtools/install_portal2_macos.py --restore --dry-run
+python3 devtools/install_portal2_macos.py --restore
+```
+
+The installer checks the receipt, restores replaced files, removes unchanged
+files it added and keeps the backups. Modified files or missing backups stop
+restoration before it makes changes. For an older installation without a
+receipt, select the exact installed package with `--arch` and
+`--configuration`. Restoration can recover the i386 launchers and map tools
+from their `.old` backups if the active files still match that package.
+Untracked files remain in place.
 
 ## Puzzle Maker map compilers
 
