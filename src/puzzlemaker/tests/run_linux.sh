@@ -69,10 +69,14 @@ for test in save wheel cursor items goo antline_obstacles indicator_panels rail 
             fi ;;
         save|antline_obstacles|indicator_panels|rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
         door)
-            "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/coop.vmf"
+            "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/coop.vmf" "$TMPDIR/stock.vmf"
             if [[ -f ../../game/bin/portal2.fgd && -d ../../game/sdk_content/maps/instances/p2editor ]]; then
                 (
                     cd ../../game
+                    bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/stock.vmf"
+                    test -s "$TMPDIR/stock.prt"
+                    test ! -e "$TMPDIR/stock.lin"
+                    python3 ../src/puzzlemaker/tests/check_embedding_hull.py --instances "$TMPDIR/stock.bsp"
                     bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/coop.vmf"
                     test -s "$TMPDIR/coop.prt"
                     test ! -e "$TMPDIR/coop.lin"

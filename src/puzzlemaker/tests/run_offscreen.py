@@ -196,6 +196,9 @@ if args.grips:
         check(len(owners) == 1 and owners[0]["VoxelPos"] == "4 3 0", f"Moved or missing {kind} in {name}")
         handles = {item["Index"]: item["VoxelPos"] for item in items if item["Type"] == kind + "_EXTENT"}
         check(sorted(handles.values()) == sorted(expected), f"Wrong {kind} extents in {name}: {handles}")
+        if kind == "ITEM_PISTON_PLATFORM":
+            roles = {item["EndHandle"]: item["VoxelPos"] for item in items if item["Index"] in handles}
+            check(roles == {"0": expected[0], "1": expected[1]}, f"Wrong piston roles in {name}: {roles}")
         links = re.findall(r'"Sender"\s+"(\d+)"\s+"Receiver"\s+"(\d+)"\s+'
                            r'"Type"\s+"CONNECTION_BARRIER_ANCHOR_TO_EXTENT"', data)
         targets = [dst for src, dst in links if src == owners[0]["Index"]]

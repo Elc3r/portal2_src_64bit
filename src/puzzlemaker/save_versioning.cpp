@@ -260,6 +260,13 @@ void WritePuzzle( KeyValues &root, const Chamber &c, const PuzzleFilesInfo_t &in
 		k->SetString("Facing",facing == item.properties.end() ? "0 0 0" : facing->second.c_str());
 		// SaveExtraData (Mach-O 0x332ad). The spelling is part of the P2C format.
 		k->SetInt("ConnectionVisiblity",int32_t(item.visibility));
+		// Piston extent SaveExtraData follows the base fields (ELF 0xe7010,
+		// Mach-O 0xd08f0). The handle flag is an integer in the save.
+		if ( item.type == "ITEM_PISTON_PLATFORM_EXTENT" )
+		{
+			auto end = item.properties.find("EndHandle");
+			k->SetInt("EndHandle",end != item.properties.end() && std::atoi(end->second.c_str()) != 0);
+		}
 		if ( item.type == "ITEM_CATAPULT" ) k->SetFloat("CatapultHeight",item.catapultHeight);
 		// SaveExtraData writes a float even though LoadExtraData reads an integer.
 		// ELF 0xdad70 / 0xdad00, Mach-O 0xb6f20 / 0xb6ea0.
@@ -309,6 +316,10 @@ bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &d
 		int32_t visibility = k->GetInt("ConnectionVisiblity",0);
 		if ( visibility < 0 || visibility > 2 ) return false;
 		item.visibility = ConnectionVisibility(visibility);
+		// LoadExtraData (ELF 0xe7050, Mach-O 0xd0940) tests GetInt against
+		// zero, even when this is the second extent in connection order.
+		const bool pistonExtent = item.type == "ITEM_PISTON_PLATFORM_EXTENT";
+		if ( pistonExtent ) item.properties["EndHandle"] = k->GetInt("EndHandle",0) ? "1" : "0";
 		// SaveExtraData / LoadExtraData (ELF 0xd3530 / 0xd3570).
 		if ( item.type == "ITEM_CATAPULT" )
 		{
@@ -322,6 +333,7 @@ bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &d
 		for ( KeyValues *v = k->GetFirstValue(); v; v = v->GetNextValue() )
 		{
 			bool reserved = item.type == "ITEM_CATAPULT" && !V_stricmp(v->GetName(),"CatapultHeight");
+			reserved |= pistonExtent && !V_stricmp(v->GetName(),"EndHandle");
 			for ( const char *key : { "Index", "Type", "VoxelPos", "LocalPos", "Angles", "Deletable", "ConnectionVisiblity" } )
 				reserved |= !V_stricmp(key,v->GetName());
 			if ( !V_stricmp(v->GetName(),"DoorInstanceID") )

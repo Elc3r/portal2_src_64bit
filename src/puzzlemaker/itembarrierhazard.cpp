@@ -1,9 +1,18 @@
 #include "itembarrierhazard.h"
 #include "itembarrieranchor.h"
+#include "tier1/strtools.h"
 #include <utility>
 
 namespace peti
 {
+int HazardType( const Fields &properties )
+{
+	// LoadExtraData and OnPropertyChanged (ELF 0xcd800, 0xc7420) use
+	// V_atoi on property 5 without rewriting the saved property string.
+	auto it = properties.find("ITEM_PROPERTY_BARRIER_HAZARD_TYPE");
+	return it == properties.end() ? 0 : V_atoi(it->second.c_str());
+}
+
 bool HazardLines( const Chamber &room, int index, std::vector<HazardLine> &lines )
 {
 	// GetAllExtents (ELF 0xcb1d0), GetExtentsInLine (0xc9450) and

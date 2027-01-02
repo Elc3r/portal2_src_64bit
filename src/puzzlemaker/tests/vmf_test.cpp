@@ -320,6 +320,26 @@ int main( int argc, char **argv )
 	assert(Count(text,"anim_wp/framework/backpanels_cheap") == 180);
 	assert(Count(text,"anim_wp/framework/squarebeams") == 180*4);
 	assert(Count(text,"instances/p2editor/point_light.vmf") == 4);
+	{
+		Chamber tall = chamber;
+		assert(tall.grid.Resize({8,6,5}));
+		for ( int x = 0; x < 8; ++x )
+			for ( int y = 0; y < 6; ++y )
+				tall.grid.At({x,y,4}).solid = false;
+		tall.grid.At({0,4,4}).solid = true;
+		string layered;
+		assert(ExportVMF(tall,catalog,false,false,layered));
+		const string light = "instances/p2editor/point_light.vmf\"\n\t\"origin\" \"";
+		assert(Count(layered,light) == 7);
+		size_t cursor = 0;
+		for ( const char *point : {"64 64 64","64 576 64","576 64 64","576 576 64",
+		                           "64 64 576","576 64 576","576 576 576"} )
+		{
+			cursor = layered.find(light+point+"\"",cursor);
+			assert(cursor != string::npos);
+			++cursor;
+		}
+	}
 	assert(Count(text,"\"sides\" \"13616\"") == 2);
 	const string aboveExit = "(896 768 128) (768 768 128) (768 768 256)";
 	const string exitBevel = "(892 772 128) (896 768 128) (896 768 256)";
@@ -554,6 +574,16 @@ int main( int argc, char **argv )
 	assert(Count(text,"trigger_hurt") == 1);
 	assert(Count(text,"\"targetname\" \"barrierhazard3_brush\"") == 2);
 	assert(Count(text,"trigger_portal_cleanser") == 0);
+	for ( const char *type : { "01", "1.000000", "0x1", "2" } )
+	{
+		Chamber imported = chamber;
+		imported.items[hazard].properties["ITEM_PROPERTY_BARRIER_HAZARD_TYPE"] = type;
+		assert(ExportVMF(imported,catalog,false,false,dev));
+		assert(Count(dev,"$skin 2") == 2 && !Count(dev,"trigger_portal_cleanser"));
+		const bool laser = string(type) != "2";
+		assert(Count(dev,"trigger_hurt") == (laser ? 1 : 0));
+		assert(Count(dev,"effects/laserplane") == (laser ? 2 : 0));
+	}
 
 	int32_t cube = append("ITEM_CUBE",{3,2,0});
 	int32_t dropper = append("ITEM_DROPPER_CUBE",{3,2,3},{0,180,180});

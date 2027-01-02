@@ -629,8 +629,13 @@ struct Viewport::Scene
 		const Basis basis(item.angles);
 		const Vector normal = Point(basis.x), right = Point(basis.y), up = Point(basis.z);
 		const Vector u = right*0.45f;
-		auto prop = item.properties.find("ITEM_PROPERTY_BARRIER_HAZARD_TYPE");
-		const bool laser = prop != item.properties.end() && prop->second == "1";
+		const int type = HazardType(item.properties);
+		const bool laser = type == 1;
+		// The seven plane colors start white. Only types 0 and 1
+		// install a palette (ELF 0xc9c6f, Mach-O 0x9d395).
+		auto planeColor = [type]( Color fizzler, Color laserField ) {
+			return type == 0 ? fizzler : type == 1 ? laserField : Color(255,255,255,255);
+		};
 		auto start = item.properties.find("ITEM_PROPERTY_START_ENABLED");
 		const bool enabled = start == item.properties.end() || start->second != "0";
 
@@ -638,8 +643,8 @@ struct Viewport::Scene
 		// has a short gradient. Each emitter pair has its own outline.
 		if ( enabled )
 			Quad(panes,Origin(item),u,up*0.45f,normal,
-			     laser ? Color(255,0,0,180) : Color(58,141,204,180),
-			     laser ? Color(255,0,0,0) : Color(58,141,204,0));
+			     planeColor(Color(58,141,204,180),Color(255,0,0,180)),
+			     planeColor(Color(58,141,204,0),Color(255,0,0,0)));
 		int face = 0;
 		while ( face < 6 && !(Grid::Normal(face) == basis.Apply({0,0,-1})) ) ++face;
 		if ( face == 6 ) return;
@@ -655,21 +660,21 @@ struct Viewport::Scene
 			const Vector center = (Origin(from)+Origin(to))*0.5f;
 			const Vector v = up*(line.Length()*0.5f-0.02f);
 			if ( enabled )
-				Quad(panes,center,u,v,normal,laser ? Color(255,96,32,24) : Color(58,164,240,24));
+				Quad(panes,center,u,v,normal,planeColor(Color(58,164,240,24),Color(255,96,32,24)));
 			for ( int side : {-1,1} )
 			{
 				const Vector edge = center+u*side;
 				if ( selected && line.y == (side < 0 ? lines.front().y : lines.back().y) )
 					Quad(panes,center+u*(0.875f*side),u*0.125f,v,normal,
-					     laser ? Color(255,64,64,75) : Color(58,164,240,75));
+					     planeColor(Color(58,164,240,75),Color(255,64,64,75)));
 				if ( enabled )
 				{
-					FieldLine(edge-v,edge+v,1,laser ? Color(255,64,32,60) : Color(193,240,255,60));
-					FieldLine(edge-v,edge+v,5,Color(laser ? 255 : 59,102,139,30));
+					FieldLine(edge-v,edge+v,1,planeColor(Color(193,240,255,60),Color(255,64,32,60)));
+					FieldLine(edge-v,edge+v,5,planeColor(Color(59,102,139,30),Color(255,102,139,30)));
 				}
 				else
-					FieldLine(edge-v,edge+v,2,selected ? Color(laser ? 255 : 142,156,172,240)
-					                                    : Color(laser ? 255 : 132,147,174,128));
+					FieldLine(edge-v,edge+v,2,selected ? planeColor(Color(142,156,172,240),Color(255,156,172,240))
+					                                    : planeColor(Color(132,147,174,128),Color(255,147,174,128)));
 			}
 			// RenderHandleLines (0xc9a70) stays on the anchor row even
 			// when adjacent emitters terminate at different heights.

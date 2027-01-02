@@ -485,9 +485,12 @@ bool Exporter::PrepareIndicators( const IndicatorPanels &layout )
 	if ( light != catalog.end() )
 	{
 		const Cell size = grid.Size();
-		for ( int x = 0; x < size.x; x += 4 )
-			for ( int y = 0; y < size.y; y += 4 )
-				for ( int z = 0; z < size.z; z += 4 )
+		// ExportItemsToVMF scans each horizontal layer in X then Y
+		// order (ELF 0x95499, Mach-O 0x53943). AddLightInstanceItem
+		// accepts only air cells where (x | y | z) & 3 is zero.
+		for ( int z = 0; z < size.z; z += 4 )
+			for ( int x = 0; x < size.x; x += 4 )
+				for ( int y = 0; y < size.y; y += 4 )
 				{
 					const Cell p(x,y,z);
 					if ( !grid.Solid(p) ) lights.push_back(Times(p,Scale)+light->second.offset);
@@ -1273,7 +1276,7 @@ bool Exporter::Hazard( const Object &obj, const HazardLine &line )
 	// Both model relays and the field brush listen to the base instance.
 	// The laser version shares its targetname across the damage and visible
 	// brushes so Enable and Disable always affect both (ELF 0xc8a20).
-	const bool laser = Field(obj.values,"ITEM_PROPERTY_BARRIER_HAZARD_TYPE") == "1";
+	const int type = HazardType(obj.values);
 	const Cell angles = obj.item->angles;
 	const Basis basis(angles);
 	const int length = line.Length();
@@ -1284,15 +1287,18 @@ bool Exporter::Hazard( const Object &obj, const HazardLine &line )
 	{
 		if ( !InstanceAt(*obj.def,1,i ? end : start,i ? reversed : angles,obj.HazardModelName(i != 0)) )
 			return false;
-		Key("replace01",laser ? "$skin 2" : "$skin 0");
+		Key("replace01",type ? "$skin 2" : "$skin 0");
 		End();
 	}
+	// CreateHazardModel (ELF 0xc932a) selects skin 2 for any nonzero
+	// type. CreateHazardEntities (0xc9188) only emits fields for 0 and 1.
+	if ( type != 0 && type != 1 ) return true;
 	const Cell center = start + Times(basis.z,(length-1)*64);
 	const int normal = basis.x.x ? 0 : basis.x.y ? 1 : 2;
 	const int edge = basis.y.x ? 0 : basis.y.y ? 1 : 2;
 	const int span = 3-normal-edge;
 	const string name = obj.name+"_brush";
-	if ( laser )
+	if ( type == 1 )
 	{
 		Entity("trigger_hurt",name);
 		Key("origin",VectorText(center));

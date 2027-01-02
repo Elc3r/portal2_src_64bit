@@ -65,7 +65,7 @@ static string CheckDoors( const Chamber &room, const Catalog &catalog, bool elev
 
 int main( int argc, char **argv )
 {
-	assert(argc == 2 || argc == 3);
+	assert(argc >= 2 && argc <= 4);
 	std::ifstream file(argv[1]);
 	string source((std::istreambuf_iterator<char>(file)),std::istreambuf_iterator<char>());
 	KeyValues::AutoDelete data("ItemData");
@@ -74,6 +74,18 @@ int main( int argc, char **argv )
 	assert(ParseCatalog(*data,catalog));
 	Chamber room;
 	room.Initialize(catalog);
+	if ( argc == 4 )
+	{
+		// These corridors reproduce the airlock positions in newchamber.bsp.
+		room.items[0].properties["DoorInstanceID"] = "5";
+		room.items[2].properties["DoorInstanceID"] = "0";
+		string stock;
+		assert(ExportVMF(room,catalog,false,true,stock));
+		std::ofstream out(argv[3]);
+		out << stock;
+		out.close();
+		assert(out.good());
+	}
 	room.items[0].properties["DoorInstanceID"] = "6";
 	room.items[2].properties["DoorInstanceID"] = "3";
 	room.items[3].properties["DoorInstanceID"] = "2";
@@ -86,7 +98,7 @@ int main( int argc, char **argv )
 			room.grid.Portal({6,5,0},4) = white;
 			CheckDoors(room,catalog,false,white);
 			string vmf = CheckDoors(room,catalog,true,white);
-			if ( coop && !white && argc == 3 )
+			if ( coop && !white && argc >= 3 )
 			{
 				std::ofstream out(argv[2]);
 				out << vmf;

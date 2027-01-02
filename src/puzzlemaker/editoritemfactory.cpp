@@ -325,11 +325,12 @@ void WriteItemProperties( KeyValues &out, const Fields &fields )
 		auto field = fields.find(std::string("ITEM_PROPERTY_") + prop.puzzle);
 		if ( field != fields.end() ) out.SetString(field->first.c_str(),field->second.c_str());
 	}
-	// Preserve additional fields from other editor versions. The base item
-	// and door extra data follow the numbered properties in the save.
+	// Preserve additional fields from other editor versions. Extra data
+	// follows the numbered properties in the save.
 	for ( const auto &field : fields )
 	{
 		if ( field.first == "DoorInstanceID" || field.first == "Enabled" || field.first == "Facing" ) continue;
+		if ( field.first == "EndHandle" && !V_strcmp(out.GetString("Type"),"ITEM_PISTON_PLATFORM_EXTENT") ) continue;
 		if ( !out.FindKey(field.first.c_str()) ) out.SetString(field.first.c_str(),field.second.c_str());
 	}
 }

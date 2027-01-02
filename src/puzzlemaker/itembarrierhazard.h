@@ -15,6 +15,7 @@ struct HazardLine
 	}
 };
 
+int HazardType( const Fields &properties );
 bool HazardLines( const Chamber &room, int index, std::vector<HazardLine> &lines );
 bool HazardFootprint( const Chamber &room, int index, std::vector<OccupiedVoxel> &volume );
 }

@@ -36,6 +36,49 @@ int main( int argc, char **argv )
 	assert(!grips[0].end && !grips[0].descending && grips[0].offset == 0.3f);
 	assert(grips[1].end && !grips[1].descending && grips[1].offset == 1.25f);
 	{
+		Chamber saved = room, copy;
+		saved.items[4].properties.erase("EndHandle");
+		saved.items[5].properties["EndHandle"] = "2";
+		PuzzleFilesInfo_t info = {};
+		KeyValues::AutoDelete data("portal2_puzzle");
+		WritePuzzle(*data,saved,info,false);
+		KeyValues *handle[2] = {};
+		for ( KeyValues *item = data->FindKey("Items/Item"); item; item = item->GetNextTrueSubKey() )
+		{
+			int index = item->GetInt("Index");
+			if ( index < 4 )
+			{
+				assert(!item->FindKey("EndHandle"));
+				continue;
+			}
+			assert(index < 6);
+			handle[index-4] = item;
+			assert(item->GetDataType("EndHandle") == KeyValues::TYPE_INT);
+			assert(item->GetInt("EndHandle") == index-4);
+			assert(item->FindKey("ConnectionVisiblity")->GetNextValue() == item->FindKey("EndHandle"));
+		}
+		assert(handle[0] && handle[1]);
+		bool dirty = false;
+		for ( int i = 0; i < 2; ++i )
+		{
+			KeyValues *flag = handle[i]->FindKey("EndHandle");
+			handle[i]->RemoveSubKey(flag);
+			flag->deleteThis();
+			assert(ReadPuzzle(*data,copy,info,dirty,catalog));
+			assert(copy.items[4+i].properties.at("EndHandle") == "0");
+			// A missing second flag also means start, so both handles
+			// now identify the same end and cannot define a stroke.
+			assert(copy.Valid(catalog) == (i == 0));
+		}
+		// Nonzero identifies the end even on the first link. Dragging
+		// the arrow must now move the first extent, leaving the other.
+		handle[0]->SetString("EndHandle","-3");
+		assert(ReadPuzzle(*data,copy,info,dirty,catalog) && copy.Valid(catalog));
+		assert(copy.items[4].properties.at("EndHandle") == "1");
+		assert(DragPistonGrip(copy,catalog,3,true,1));
+		assert(copy.items[4].pos == Cell(3,3,1) && copy.items[5].pos == piston.pos);
+	}
+	{
 		Chamber dragged = room;
 		assert(!DragPistonGrip(dragged,catalog,3,true,0));
 		assert(!DragPistonGrip(dragged,catalog,3,false,-1));

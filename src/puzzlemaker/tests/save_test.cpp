@@ -124,6 +124,11 @@ static void CheckLoadDefaults( const char *path )
 		saved.items.push_back(item);
 	}
 	saved.items[3].properties["ITEM_PROPERTY_AUTO_RESPAWN_CUBE"] = "1";
+	Item hazard;
+	hazard.type = "ITEM_BARRIER_HAZARD";
+	hazard.properties["Facing"] = "0 -1 0";
+	hazard.visibility = ConnectionVisibility::Hidden;
+	saved.items.push_back(hazard);
 	PuzzleFilesInfo_t info = {};
 	bool dirty;
 	KeyValues::AutoDelete puzzle("portal2_puzzle");
@@ -147,12 +152,17 @@ static void CheckLoadDefaults( const char *path )
 	assert(loaded.items[5].properties.at("ITEM_PROPERTY_START_ENABLED") == "0");
 	assert(loaded.items[6].properties.at("ITEM_PROPERTY_RAIL_TRAVEL_DIRECTION") == "1");
 	assert(loaded.items[6].properties.at("ITEM_PROPERTY_RAIL_START_ACTIVE") == "0");
+	Item &field = loaded.items.back();
+	assert(field.properties.at("ITEM_PROPERTY_BARRIER_HAZARD_TYPE") == "0");
+	assert(field.properties.at("Facing") == "0 -1 0" && field.visibility == ConnectionVisibility::Hidden);
+	field.properties["ITEM_PROPERTY_BARRIER_HAZARD_TYPE"] = "01";
 	KeyValues::AutoDelete again("portal2_puzzle");
 	WritePuzzle(*again,loaded,info,dirty);
 	const std::string text = Serialize(*again);
 	assert(text.find("ITEM_PROPERTY_AUTO_DROP_CUBE") < text.find("ITEM_PROPERTY_AUTO_RESPAWN_CUBE"));
 	Chamber second;
 	assert(ReadPuzzle(*again,second,info,dirty,catalog));
+	assert(second.items.back().visibility == ConnectionVisibility::Hidden);
 	for ( size_t i = 0; i < loaded.items.size(); ++i )
 		assert(second.items[i].properties == loaded.items[i].properties);
 }
