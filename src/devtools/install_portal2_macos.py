@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from build_portal2_macos import GAME_DLLS, MODULES
+from build_portal2_macos import GAME_DLLS, MAP_TOOLS, MODULES
 from macos_arch import DEFAULT_GAME, add_arch, package_dir
 
 
@@ -44,6 +44,7 @@ def plan(build, game, arch):
     # placed in the output directory. Publish the launch files last.
     paths = [Path("bin/osx64") / f"{name}.dylib" for name in MODULES]
     paths += [Path("portal2/bin/osx64") / f"{name}.dylib" for name in GAME_DLLS]
+    paths += [Path("bin") / name for name in MAP_TOOLS]
     paths += [Path("portal2_osx"), Path("portal2.sh")]
     changes = []
     for rel in paths:
@@ -55,7 +56,7 @@ def plan(build, game, arch):
                 raise ValueError(f"Expected the osx64 launcher at {src}")
         elif arch not in architectures(src):
             raise ValueError(f"Missing {arch} architecture in {src}")
-        if rel.parent == Path(".") and not os.access(src, os.X_OK):
+        if (rel.parent == Path(".") or rel.name in MAP_TOOLS) and not os.access(src, os.X_OK):
             raise ValueError(f"Not executable: {src}")
         if dst.resolve() != dst or dst.is_symlink():
             raise ValueError(f"Refusing to follow an installation symlink: {dst}")

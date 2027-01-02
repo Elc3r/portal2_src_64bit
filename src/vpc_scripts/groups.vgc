@@ -8,7 +8,7 @@
 // Group definitions //
 ///////////////////////
 
-// Intel macOS runtime and its source-built libraries.
+// macOS runtime, libraries and Puzzle Maker map compilers.
 $Group "portal2_macos"
 {
 	"tier0"
@@ -68,6 +68,13 @@ $Group "portal2_macos"
 	"meshutils"
 	"png"
 	"responserules_runtime"
+	"shaderapiempty"
+	"fgdlib"
+	"vbsp"
+	"vvis_dll"
+	"vvis_launcher"
+	"vrad_dll"
+	"vrad_launcher"
 	"puzzlemaker_lib"
 	"client"
 	"server"

@@ -143,7 +143,7 @@ The following table tracks local progress against the REA obligation IDs. The or
 
 | Obligation | Verified locally | Remaining comparison |
 |---|---|---|
-| peti-abi | Public header, static library and client lifecycle on Linux, macOS arm64 Release build and static client linkage | macOS arm64 runtime and map tools, macOS x86-64, Win64 and Linux Steam builds |
+| peti-abi | Public header, static library and client lifecycle on Linux, macOS arm64 Release build, static client linkage and solo editor preview | macOS x86-64, Win64 and broader Steam runtime coverage |
 | peti-core | Default grid, undo/redo, face expansion and contraction along all six directions with both portal states | Complex volume selections, irregular chambers, original undo limits |
 | peti-items | 42 definitions, 32 palette slots, collision, linked dropper properties, timer, polarity, disconnect, rotation, flooding and submerged items | Per-class handles, automatic item adjustments, coop editing and complete property ranges |
 | peti-assets | 188 3DS and 192 PNG files, malformed chunks and truncated textures | MDL animation, material groups, Win64 WIC |
@@ -830,4 +830,16 @@ The final build artifacts are in ~/puzzlemaker_bins/warning_fix/complete on the 
 
 - [x] At `b5686cba`, `python3 devtools/build_portal2_macos.py --arch arm64` from `src` built the Xcode 27.0 All scheme and packaged Release in 6m51s without source changes. The linker warned about `g_CCLanguageLookup` alignment in engine and client and deprecated `-bind_at_load`.
 - [x] `file` and `lipo` verified arm64 in all 28 packaged binaries, including the universal Steamworks 1.53a library. The static archive contained all 22 objects. `nm` found 168 matching PuzzleMaker definitions in the client and no unresolved PuzzleMaker symbols. `otool` confirmed no separate PuzzleMaker dylib dependency.
-- [ ] No installation or launch was attempted. The macOS group and package omit `bin/vbsp_osx`, `bin/vvis_osx` and `bin/vrad_osx` required by `CPuzzleMaker::StartStep`. In-editor map compilation and playtesting on arm64 remain unverified.
+- The initial package omitted the map compilers. It was built without launching the game.
+
+## macOS map tools and native solo preview
+
+- [x] Add VBSP, the VVIS and VRAD launchers and libraries, shaderapiempty and fgdlib to the macOS group. Package and install the three executables in `bin` and the three dynamic libraries in `bin/osx64`. Preserve the stock FGD files and instance library.
+- [x] Fix Clang errors from pointer truncation in brush and winding allocation, POSIX file enumeration and VRAD static prop lighting. VHV offsets remain 32-bit and vertex data starts and ends on 512-byte boundaries.
+- [x] On the Mac, a private game copy launched the editor with 42 definitions and 32 palette slots. Loading the Linux v14 `peti_wireedit.p2c`, saving and reopening changed only Timestamp_Modified. The VMF matched Linux byte for byte (SHA-256 `0570fa1b8f08a78989c241b33d8cea6f1c5524481ebe81faa12f7259ba94e97e`). The first preview loaded the generated BSP. Player movement changed Y from -96 to 98.93. Portal 2 returned RUN_OK (3).
+- [x] Rebuilt Linux x86-64 and ran `src/puzzlemaker/tests/run_map_tools.py` against the same VMF. The updated tools preserved the entity and visibility lumps and all 144 VHV headers. The checker rejected an intentionally misaligned first mesh offset. Control files and logs are under `~/puzzlemaker_bins/mac-arm/`.
+- The initial Apple Silicon build reported 402 clusters and 318890 HDR samples. Changing the requested thread count left the PRT identical. VBSP forces one thread after parsing the options. On Linux, rebuilding VBSP with `-mfma -ffp-contract=on` reproduced the Mac PRT hash `7a66f2053857d31698a2d5191e0027a63438e6c7fb7882eaa302b0c50ae072de`. Keeping FMA enabled and switching to `-ffp-contract=off` restored the Linux baseline of 399 clusters and 1027 portals. Disable contraction only for the macOS VBSP target.
+- [x] A second Linux control, `peti_densefixed`, gave 426 clusters with contraction and 415 without. The latter matched the previous PRT byte for byte. The full compile passed the solo checks, 127 VHV files and the 34-action pedestal test. The checker also rejected a wrong BSP version, empty visibility or HDR data, an invalid cluster offset and a bad vertex offset.
+- [x] The final arm64 Release package passed installation in an isolated copy with a space in its path. All 35 manifest hashes matched and a second dry run proposed zero changes. The stock installation and checkout were left untouched.
+- [x] Both the packaged standalone tools and `puzzlemaker_compile_and_preview` produced the same PRT as Linux for wireedit (SHA-256 `70a8258b34ffc42c1e5d306173a7095743f3a4ac9178ec38864bd3361f278c38`). The results matched on 399 clusters, 1027 portals, 320513 HDR samples, 144 valid VHV files and 560184 bytes of collision data with 71 models and 74 solids. The editor switched to the new BSP, the player moved 199 units and Portal 2 exited normally. No game or compiler process remained.
+- [ ] Five nonfatal Qhull messages remain on M1 (three coplanar facets and two flat inputs). The chamber had no leak. These checks cover one solo preview and movement, not a complete playthrough or byte identity of the entire BSP.

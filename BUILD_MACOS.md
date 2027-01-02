@@ -86,6 +86,7 @@ Keep this directory private.
 ```text
 portal2.sh
 portal2_osx
+bin/{vbsp,vvis,vrad}_osx
 bin/osx64/*.dylib
 portal2/bin/osx64/{client,server,matchmaking}.dylib
 ```
@@ -101,8 +102,9 @@ For another library pass `--game-dir "/path/to/steamapps/common/Portal 2"`.
 Use `--configuration Debug` to install a packaged Debug build.
 
 The installer checks Mach-O architectures with `lipo`. It preserves the original
-i386 executable as `portal2_osx.old` and the launcher that selects `bin/osx32`
-as `portal2.sh.old`. A 64-bit update creates no new backup. Existing backups
+i386 executable as `portal2_osx.old`, the launcher that selects `bin/osx32`
+as `portal2.sh.old`, and any original i386 map tools with an `.old` suffix.
+A 64-bit update creates no new backup. Existing backups
 are never overwritten. If a different 32-bit original needs the same backup
 name, installation stops before changing the game. Move the conflicting
 backup somewhere safe before trying again.
@@ -111,8 +113,32 @@ Launch Portal 2 from Steam. The script forwards Steam arguments, selects the
 64-bit libraries and adds `-insecure` to keep VAC disabled. The original
 `gameinfo.txt`, data, DLCs, settings, saves and osx32 binaries stay in place.
 No development directory, custom gameinfo, symlinks or steam_appid.txt are
-required. Steam updates or file verification can replace the two launch files.
-To revert, restore the backed-up files and remove only the added libraries.
+required. Steam updates or file verification can replace the launch files.
+To revert, restore the backed-up files and remove only the added tools and libraries.
+
+## Puzzle Maker map compilers
+
+The editor starts `bin/vbsp_osx`, `bin/vvis_osx` and `bin/vrad_osx` in sequence
+for a preview. The packaged launcher loads `shaderapiempty.dylib`,
+`vvis_dll.dylib` and `vrad_dll.dylib` from `bin/osx64`. A development build
+keeps these libraries in `../game/bin` alongside the tools.
+
+For development, copy the stock `bin/{base,halflife2,portal,portal2}.fgd`
+files and `sdk_content/maps/instances` from the local game into the same
+relative paths in `../game`. The binary package excludes these data files.
+Open a solo chamber and use `puzzlemaker_export arm_test` in the console.
+To test the three stages separately from the UI, run the following from `src`.
+Choose a new output directory for each run.
+
+```sh
+python3 puzzlemaker/tests/run_map_tools.py ../game/sdk_content/maps/arm_test.vmf \
+    --game ../game --output "$HOME/portal2-map-test"
+```
+
+The test copies the VMF, writes one log per stage and checks the resulting BSP
+for the solo entrance, visibility data, HDR lighting and static prop vertex
+offsets. To check a preview compiled in the editor, pass its BSP as the only
+argument.
 
 ## Local development
 

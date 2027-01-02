@@ -14,11 +14,13 @@ from setup_macos_runtime import validate_runtime
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "devtools"
 GAME_DLLS = ("client", "server", "matchmaking")
+MAP_TOOLS = ("vbsp_osx", "vvis_osx", "vrad_osx")
 MODULES = """
     datacache engine filesystem_stdio inputsystem launcher libsteam_api libtier0
     libtogl libvstdlib localize materialsystem scenefilecache shaderapidx9
     soundemittersystem stdshader_dbg stdshader_dx9 studiorender valve_avi
     vaudio_minimp3 vaudio_speex vgui2 vguimatsurface vphysics vscript
+    shaderapiempty vvis_dll vrad_dll
 """.split()
 
 
@@ -58,6 +60,7 @@ def package(output, products, arch):
         mod.mkdir(parents=True)
         shutil.copy2(TOOLS / "portal2.sh", stage / "portal2.sh")
         for directory, names in ((stage, ["portal2_osx"]),
+                                 (stage / "bin", MAP_TOOLS),
                                  (engine, [f"{name}.dylib" for name in MODULES]),
                                  (mod, [f"{name}.dylib" for name in GAME_DLLS])):
             for name in names:
