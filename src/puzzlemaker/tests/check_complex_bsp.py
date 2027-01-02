@@ -2,11 +2,25 @@
 """Verify the all-palette chamber after VBSP has expanded its SDK instances."""
 import argparse
 from collections import Counter, defaultdict
+from io import BytesIO
 from pathlib import Path
 import re
 import struct
+import zipfile
 
 from check_frame_props import static_props
+
+
+def check_cubemaps(path, samples, pak):
+    # Mod_LoadCubemapSamples uses the installed BSP basename even for maps
+    # in subdirectories. Renaming a BSP after VBSP breaks every lookup.
+    with zipfile.ZipFile(BytesIO(pak)) as archive:
+        textures = {entry.filename.lower() for entry in archive.infolist() if entry.file_size}
+    for x, y, z in struct.iter_unpack("<3i4x", samples):
+        for suffix in (".vtf", ".hdr.vtf"):
+            name = f"materials/maps/{path.stem.lower()}/c{x}_{y}_{z}{suffix}"
+            if name not in textures:
+                raise ValueError(f"Missing {name}. Keep the VMF basename when deploying the BSP.")
 
 
 def verify(path):
@@ -24,11 +38,12 @@ def verify(path):
         start, size, _, compressed = struct.unpack_from("<4i", data, 8 + 16 * index)
         if compressed or start < 0 or size <= 0 or start + size > len(data):
             raise ValueError(f"Invalid or compressed lump {index}")
-        return data[start:start + size].decode("latin1")
+        return data[start:start + size]
 
+    check_cubemaps(path, lump(42), lump(40))
     classes = defaultdict(list)
     outputs = defaultdict(list)
-    for block in re.findall(r"^\{\n(.*?)^\}", lump(0), re.M | re.S):
+    for block in re.findall(r"^\{\n(.*?)^\}", lump(0).decode("latin1"), re.M | re.S):
         pairs = re.findall(r'^"([^"]+)" "([^"]*)"', block, re.M)
         entity = dict(pairs)
         classes[entity["classname"]].append(entity)
@@ -73,7 +88,7 @@ def verify(path):
     # Match their positions to exclude the main window and corridor lights.
     one("prop_physics", model="models/props/lab_chair/lab_chair.mdl", origin="810 -77 414")
     one("light", origin="448 448 608", _light="183 204 218 35")
-    materials = lump(43).lower()
+    materials = lump(43).decode("latin1").lower()
     if "glass/glasswindow007a_less_shiny" not in materials or "nature/toxicslime" not in materials:
         raise ValueError("Missing glass pane or goo material")
     for origin in ("1088 576 64", "1216 576 64"):
@@ -87,6 +102,16 @@ def verify(path):
     gels = sorted(e["PaintType"] for e in classes["info_paint_sprayer"])
     if cubes != ["0", "1", "2", "3", "6"] or gels != ["0", "0", "2", "2", "3", "3", "4", "4"]:
         raise ValueError(f"Unexpected dropper types {cubes}, {gels}")
+    cube_models = {"0": "models/props/metal_box.mdl", "1": "models/props/metal_box.mdl",
+                   "2": "models/props/reflection_cube.mdl", "3": "models/props_gameplay/mp_ball.mdl",
+                   "6": "models/props/metal_box.mdl"}
+    for cube in classes["prop_weighted_cube"]:
+        if cube.get("model") != cube_models[cube["CubeType"]]:
+            raise ValueError(f"Wrong precache model for {cube['targetname']}")
+    monsters = classes["prop_monster_box"]
+    if len(monsters) != 5 or any(m.get("model") != "models/npcs/monsters/monster_A_box.mdl"
+                                 or m.get("StartAsBox") != "1" for m in monsters):
+        raise ValueError("Each stock dispenser must precache its boxed Frankenturret template")
     for gel in classes["info_paint_sprayer"]:
         if any(speed.startswith("$") for speed in (gel["min_speed"], gel["max_speed"])):
             raise ValueError(f"Unresolved paint speed in {gel['targetname']}")
@@ -177,6 +202,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         verify(args.bsp)
-    except (OSError, IndexError, KeyError, ValueError, struct.error) as error:
+    except (OSError, IndexError, KeyError, ValueError, struct.error, zipfile.BadZipFile) as error:
         parser.error(str(error))
-    print("Compiled palette markers, 11 device connections, 6 indicators and timer passed")
+    print("Packed cubemaps, compiled palette markers, 11 device connections, 6 indicators and timer passed")

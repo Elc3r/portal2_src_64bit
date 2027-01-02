@@ -38,6 +38,7 @@ for test in save wheel cursor items goo antline_obstacles indicator_panels laser
                     test -s "$TMPDIR/complex.prt"
                     test ! -e "$TMPDIR/complex.lin"
                     python3 -B ../src/puzzlemaker/tests/check_complex_bsp.py "$TMPDIR/complex.bsp"
+                    python3 -B ../src/puzzlemaker/tests/check_peti_entrance.py "$TMPDIR/complex.bsp"
                 )
             fi ;;
         vmf_chunks)
@@ -107,6 +108,7 @@ for test in save wheel cursor items goo antline_obstacles indicator_panels laser
                     test -s "$TMPDIR/stock.prt"
                     test ! -e "$TMPDIR/stock.lin"
                     python3 ../src/puzzlemaker/tests/check_embedding_hull.py --instances "$TMPDIR/stock.bsp"
+                    python3 -B ../src/puzzlemaker/tests/check_peti_entrance.py "$TMPDIR/stock.bsp"
                     bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/coop.vmf"
                     test -s "$TMPDIR/coop.prt"
                     test ! -e "$TMPDIR/coop.lin"

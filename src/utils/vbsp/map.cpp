@@ -21,6 +21,7 @@
 #include "utlstringmap.h"
 #include "instancing_helper.h"
 #include "map.h"
+#include "peti_instances.h"
 
 #define VERBOSE_IO_FIXUP_SPEW 0
 
@@ -3073,11 +3074,13 @@ void CMapFile::MergeEntities( entity_t *pInstanceEntity, CMapFile *Instance, Vec
 		}
 	}
 
+	const char *petiFile = PreparePetiInstance( *Instance, ValueForKey( pInstanceEntity, "file" ), GD );
 	for( int i = 0; i < Instance->num_entities; i++ )
 	{
 		entities[ num_entities + i ] = Instance->entities[ i ];
 
 		entity_t *entity = &entities[ num_entities + i ];
+		if ( petiFile && !entity->epairs ) continue;
 		entity->firstbrush += ( nummapbrushes - Instance->nummapbrushes );
 
 		char *pID = ValueForKey( entity, "hammerid" );
@@ -3106,6 +3109,7 @@ void CMapFile::MergeEntities( entity_t *pInstanceEntity, CMapFile *Instance, Vec
 			{
 				ReplaceInstancePair( ep, pInstanceEntity, pParmsEnt );
 			}
+			if ( petiFile ) FixPetiCube( *entity, petiFile );
 
 #ifdef MERGE_INSTANCE_DEBUG_INFO
 			Msg( "Remapping class %s\n", pEntity );
