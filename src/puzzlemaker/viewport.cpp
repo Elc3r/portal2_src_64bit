@@ -375,7 +375,7 @@ struct Viewport::Scene
 	Triangles glow, panes, rim, guides, shadow;
 	struct Grip
 	{
-		enum Kind { Catapult, Piston, Track, Pane } kind;
+		enum Kind { Catapult, Piston, Track, Pane, Laser } kind;
 		int owner, id; // Target index, piston end flag or local extent index.
 		Vector position, axis;
 	};
@@ -384,6 +384,7 @@ struct Viewport::Scene
 	std::map<IMaterial *,Triangles> gripMeshes;
 	Grip pressed = {Grip::Catapult,-1,-1,Vector(0,0,0),Vector(0,0,1)};
 	float pressCoordinate = 0;
+	int pressX = 0, pressY = 0;
 	int snapped = 0;
 	bool changed = false;
 	Chamber preview;
@@ -400,6 +401,31 @@ struct Viewport::Scene
 		const float t = -normal.LengthSqr()/denom;
 		coordinate = DotProduct(camera.eye + ray*t,pressed.axis);
 		return std::isfinite(coordinate);
+	}
+
+	// DrawHandleSelection5Way / DrawHandleSelectionQuad (ELF 0x121f50,
+	// 0x121b80). Intersect the item plane, then fold all four selection
+	// trapezoids onto one axis. The intervening band (name 10) and gaps
+	// between the arrows leave the last configuration in place.
+	int LaserConfigAt( const Item &item, int x, int y ) const
+	{
+		const Basis basis(item.angles);
+		const Vector up = Point(basis.z), ray = camera.Ray(x,y);
+		const float denom = DotProduct(up,ray);
+		if ( fabsf(denom) < 1e-5f ) return -1;
+		const Vector eye = camera.eye - (Origin(item)-up*0.25f);
+		const float t = -DotProduct(up,eye)/denom;
+		if ( t <= 0 ) return -1;
+		const Vector hit = eye + ray*t;
+		const float u = DotProduct(hit,Point(basis.x)), v = DotProduct(hit,Point(basis.y));
+		const float along = MAX(fabsf(u),fabsf(v)), across = MIN(fabsf(u),fabsf(v));
+		if ( along <= 0.25f*cosf(DEG2RAD(45.0f)) ) return 11;
+		const float inner = 0.29f*cosf(DEG2RAD(30.0f)), outer = 20.0f*cosf(DEG2RAD(44.75f));
+		if ( along < inner || along > outer ) return -1;
+		const float nearWidth = 0.29f*sinf(DEG2RAD(30.0f)), farWidth = 20.0f*sinf(DEG2RAD(44.75f));
+		if ( across > nearWidth + (along-inner)*(farWidth-nearWidth)/(outer-inner) ) return -1;
+		if ( fabsf(u) > fabsf(v) ) return u < 0 ? 0 : 18;
+		return v > 0 ? 9 : 27;
 	}
 
 	const Grip *PickGrip( int x, int y ) const
@@ -912,15 +938,9 @@ struct Viewport::Scene
 		}
 	}
 
-	void BuildGrip( const Grip &grip, const Model &model, const Vector &origin,
-	                const Vector &forward, const Vector &up, float scale = 1.0f )
+	void DrawGripMesh( const Mesh &mesh, const Model &model, const matrix3x4_t &transform,
+	                   float scale, Color color )
 	{
-		// DrawHandles (Mach-O 0x11a3e4). A parallel view has no
-		// usable projection of the drag axis.
-		if ( fabsf(DotProduct(camera.forward,grip.axis)) >= 0.97f ) return;
-		const Mesh &mesh = ModelMesh(model.mesh);
-		if ( mesh.vertices.empty() ) return;
-		const matrix3x4_t transform(forward,CrossProduct(up,forward),up,origin);
 		Triangles &batch = gripMeshes[Material(model.texture)];
 		for ( const Vertex &v : mesh.vertices )
 		{
@@ -929,10 +949,21 @@ struct Viewport::Scene
 			VectorTransform(Vector(v.position[0],v.position[1],v.position[2])*scale,transform,pos);
 			float light = MAX(0.0f,DotProduct(normal,Vector(-0.4f,-0.5f,0.76f)));
 			int shade = 160+int(94*light);
-			Color tint = grip.kind == Grip::Catapult ? Color(shade,shade*228/255,shade*68/255) :
-			             Color(shade,shade,shade);
+			Color tint(shade*color.r()/255,shade*color.g()/255,shade*color.b()/255);
 			batch.push_back({pos,normal,v.uv[0],1-v.uv[1],tint});
 		}
+	}
+
+	void BuildGrip( const Grip &grip, const Model &model, const Vector &origin,
+	                const Vector &forward, const Vector &up, float scale = 1.0f )
+	{
+		// DrawHandles (Mach-O 0x11a3e4). A parallel view has no
+		// usable projection of the drag axis. Lasers slide in a plane.
+		if ( grip.kind != Grip::Laser && fabsf(DotProduct(camera.forward,grip.axis)) >= 0.97f ) return;
+		const Mesh &mesh = ModelMesh(model.mesh);
+		if ( mesh.vertices.empty() ) return;
+		const matrix3x4_t transform(forward,CrossProduct(up,forward),up,origin);
+		DrawGripMesh(mesh,model,transform,scale,grip.kind == Grip::Catapult ? Color(255,228,68) : Color(255,255,255));
 		const Mesh &selection = ModelMesh("selection_"+model.mesh);
 		const int index = int(grips.size());
 		grips.push_back(grip);
@@ -956,6 +987,24 @@ struct Viewport::Scene
 	{
 		if ( size_t(index) >= room.items.size() ) return;
 		const Item &item = room.items[index];
+		auto base = catalog.find(item.type);
+		if ( base != catalog.end() && base->second.movementHandle == "HANDLE_5_POSITIONS" )
+		{
+			// DrawHandles (Mach-O 0x11aa3f, 0x11ade5). Only the diamond
+			// starts a drag. The five-way guide appears during the gesture.
+			const Basis basis(item.angles);
+			const Vector up = Point(basis.z), forward = Point(basis.x), origin = Origin(item);
+			Vector pos = origin-up*0.25f;
+			if ( item.type.find("_OFFSET") != std::string::npos ) pos -= forward*0.5f;
+			BuildGrip({Grip::Laser,index,0,pos,up},{"handle_grip_diamond.3ds",""},pos,forward,up);
+			if ( pressed.kind == Grip::Laser && pressed.owner == index )
+			{
+				const Model guide = {"handle5way.3ds",""};
+				const matrix3x4_t transform(forward,Point(basis.y),up,origin);
+				DrawGripMesh(ModelMesh(guide.mesh),guide,transform,1.0f,Color(255,255,128));
+			}
+			return;
+		}
 		const bool piston = item.type == "ITEM_PISTON_PLATFORM";
 		if ( !piston && item.type != "ITEM_RAIL_PLATFORM" && !IsBarrier(item) ) return;
 		auto def = catalog.find(item.type+"_EXTENT");
@@ -1275,6 +1324,7 @@ vgui::CursorCode Viewport::GripCursor( int x, int y ) const
 	if ( !scene ) return vgui::dc_arrow;
 	const auto *grip = scene->pressed.owner >= 0 ? &scene->pressed : scene->PickGrip(x,y);
 	if ( !grip ) return vgui::dc_arrow;
+	if ( grip->kind == Scene::Grip::Laser ) return vgui::dc_hand;
 	const float u = DotProduct(scene->camera.right,grip->axis);
 	const float v = DotProduct(scene->camera.up,grip->axis);
 	// Divide the projected axis into four cursor directions.
@@ -1292,14 +1342,17 @@ bool Viewport::BeginGripDrag( const Chamber &room, int selected, int x, int y )
 	if ( plate && size_t(grip->id) >= room.items.size() ) return false;
 	if ( selected != grip->owner && !(plate && selected == grip->id) ) return false;
 	scene->pressed = *grip;
-	if ( !scene->GripCoordinate(x,y,scene->pressCoordinate) )
+	const bool laser = grip->kind == Scene::Grip::Laser;
+	if ( !laser && !scene->GripCoordinate(x,y,scene->pressCoordinate) )
 	{
 		CancelGripDrag();
 		return false;
 	}
 	scene->snapped = 0;
 	scene->changed = false;
-	if ( plate ) scene->preview = room;
+	scene->pressX = x;
+	scene->pressY = y;
+	if ( plate || laser ) scene->preview = room;
 	return true;
 }
 
@@ -1307,6 +1360,21 @@ bool Viewport::DragGrip( const Chamber &room, const Catalog &catalog, int x, int
 {
 	if ( !scene || scene->pressed.owner < 0 ) return false;
 	const Scene::Grip &grip = scene->pressed;
+	if ( grip.kind == Scene::Grip::Laser )
+	{
+		// Config values are relative to the current orientation. Re-evaluate
+		// against the preview as the diamond moves from one arrow to another.
+		if ( !scene->changed && x == scene->pressX && y == scene->pressY ) return true;
+		const Item &item = scene->preview.items[grip.owner];
+		const int config = scene->LaserConfigAt(item,x,y);
+		if ( config >= 0 && scene->preview.SetLaserConfig(catalog,grip.owner,config) )
+		{
+			const Item &original = room.items[grip.owner];
+			scene->changed = item.type != original.type || !(item.angles == original.angles);
+			scene->routesCached = false;
+		}
+		return true;
+	}
 	float coordinate;
 	if ( !scene->GripCoordinate(x,y,coordinate) ) return true;
 	const float delta = coordinate-scene->pressCoordinate;

@@ -2,6 +2,7 @@
 #include "itembarrieranchor.h"
 #include "itemrailplatform.h"
 #include "itemangledpanel.h"
+#include "itemcatapult.h"
 #include "puzzlemaker_internal.h"
 #include "assets.h"
 #include "vgui/ilocalize.h"
@@ -854,7 +855,6 @@ void CPuzzleMaker::Submit( int x, int y )
 	int side;
 	if ( TileAt(x,y) >= 0 ) return;
 	if ( tile < 0 && !dragging && !copying ) return;
-	const Cell angles[] = { {-90,180,0},{-90,-90,0},{0,0,0},{-90,0,0},{-90,90,0},{0,180,180} };
 	Chamber next = chamber;
 	Item item;
 	int moving = -1;
@@ -875,7 +875,7 @@ void CPuzzleMaker::Submit( int x, int y )
 	if ( def == catalog.end() || !viewport.Pick(x,y,pos,side,hit,def->second.anchorOnGoo) || side < 0 )
 		return;
 	item.pos = pos;
-	item.angles = angles[side];
+	item.OrientOnFace(def->second,side);
 	if ( !(copying ? next.Copy(catalog,selected,pos,&item.angles) : next.Place(catalog,item,moving)) )
 	{
 		Message("Item cannot be placed here");
@@ -890,19 +890,20 @@ void CPuzzleMaker::Submit( int x, int y )
 		auto s = sounds.find("SOUND_CREATED");
 		if ( s != sounds.end() ) Play(s->second.c_str());
 	}
-	const bool newPlate = tile >= 0 && item.type == "ITEM_CATAPULT" && side != 5;
+	const bool newPlate = moving < 0 && item.type == "ITEM_CATAPULT" && !VerticalLaunch(chamber.items[selected]);
+	const bool newTarget = copying && item.type == "ITEM_CATAPULT_TARGET";
 	tile = face = -1;
 	selection.clear();
 	cursor.Clear();
 	copying = false;
 	Changed();
-	// CreateCatapultTarget (Mach-O 0xa95e7) selects the new target
-	// for the next placement, even when the plate obscures its mesh.
-	if ( newPlate )
+	// CreateCatapultTarget / CreateCatapult (Mach-O 0xa95e7 / 0xb1553)
+	// select the other end for the next click while both meshes overlap.
+	if ( newPlate || newTarget )
 		for ( const Connection &link : chamber.connections )
-			if ( link.sender == selected && link.type == "CONNECTION_CATAPULT_TARGET" )
+			if ( link.type == "CONNECTION_CATAPULT_TARGET" && (newPlate ? link.sender : link.receiver) == selected )
 			{
-				selected = link.receiver;
+				selected = newPlate ? link.receiver : link.sender;
 				aiming = true;
 				break;
 			}

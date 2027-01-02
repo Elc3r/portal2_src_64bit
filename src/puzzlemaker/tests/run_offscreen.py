@@ -16,6 +16,7 @@ scenarios.add_argument("--goo-preview", action="store_true", help="Compile a ste
 scenarios.add_argument("--frame-preview", action="store_true", help="Compile glass, check its frame and walk against and around the pane")
 scenarios.add_argument("--field-preview", action="store_true", help="Wire a two-row fizzler and check the emitter relays in game")
 scenarios.add_argument("--grips", action="store_true", help="Drag platform, glass and field handles in the 3D view (requires libjpeg development files)")
+scenarios.add_argument("--laser-grips", action="store_true", help="Drag a laser between its center and edge positions")
 scenarios.add_argument("--catapult-preview", action="store_true", help="Compile a vertical faith plate and launch the player")
 scenarios.add_argument("--catapult", action="store_true", help="Place a faith plate and move its target")
 scenarios.add_argument("--errors", action="store_true", help="Repair a floating button and check icon animation and VMF export")
@@ -26,7 +27,14 @@ scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save
 scenarios.add_argument("--retail-edit", type=Path, metavar="DIR", help="Edit copies of the original base.p2c and glass.p2c captures")
 scenarios.add_argument("--reopen", type=Path, metavar="FILE", help="Reopen a v14 P2C, save twice, export and compile")
 scenarios.add_argument("--ui", action="store_true", help="Check widescreen menus, co-op and history (requires libjpeg development files)")
+edits = parser.add_mutually_exclusive_group()
+edits.add_argument("--invert-face", nargs=2, type=int, metavar=("X", "Y"),
+                   help="With --reopen, click a tile and invert its portalability before saving")
+edits.add_argument("--offset-laser", nargs=6, type=int, metavar=("X", "Y", "GX", "GY", "DX", "DY"),
+                   help="With --reopen, click a centered laser, then drag its grip to an edge")
 args = parser.parse_args()
+if (args.invert_face or args.offset_laser) and not args.reopen:
+    parser.error("editing a capture requires --reopen")
 preview = args.preview or args.catapult_preview or args.field_preview or args.goo_preview or args.frame_preview
 tests = Path(__file__).resolve().parent
 repo = tests.parents[2]
@@ -48,6 +56,8 @@ if args.ui:
     scenario = "peti_ui.txt"
 if args.grips:
     scenario = "peti_grips.txt"
+if args.laser_grips:
+    scenario = "peti_laser_grips.txt"
 if args.frame_preview:
     scenario = "peti_frame_preview.txt"
 if args.catapult_preview:
@@ -121,6 +131,12 @@ if args.upgrade:
     with legacy.open("xb") as output:
         output.write((tests / "legacy.p2c").read_bytes())
 text = (tests / scenario).read_text().replace("peti_reconstruct", prefix)
+if args.invert_face or args.offset_laser:
+    x, y, *drag = args.invert_face or args.offset_laser
+    edit = "Test_PuzzleMakerKey o" if not drag else "Test_PuzzleMakerDrag " + " ".join(map(str, drag))
+    save = f"puzzlemaker_save_dev {prefix}_saved"
+    text = text.replace(save, f"Test_PuzzleMakerDrag {x} {y} {x} {y}\nTest_RunFrame\n"
+                              f"{edit}\nTest_RunFrame\n{save}", 1)
 log = mod / "console.log"
 start = log.stat().st_size if log.exists() else 0
 print(f"Results in {run}", flush=True)
@@ -210,8 +226,37 @@ if args.reopen:
     check(originals["input"] == (run / f"{prefix}_input.p2c").read_bytes(), "Input changed")
     for state in ("input", "saved"):
         check(f"Loaded ../sdk_content/puzzles/{prefix}_{state}.p2c" in console, f"Failed to load {state}")
-    subprocess.run([sys.executable, tests / "compare_retail.py", "--resave",
-                    run / f"{prefix}_input.p2c", run / f"{prefix}_saved.p2c"], check=True)
+    if args.invert_face or args.offset_laser:
+        from compare_retail import puzzle, ignore_modified
+        before, after = [puzzle(run / f"{prefix}_{name}.p2c", resave=True) for name in ("input", "saved")]
+        ignore_modified(before, after)
+    if args.offset_laser:
+        old, new = before.pop("items"), after.pop("items")
+        check(before == after, "Moving the laser changed metadata, voxels or connections")
+        removed, added = list((old-new).elements()), list((new-old).elements())
+        check(len(removed) == len(added) == 1, "Expected exactly one changed laser")
+        a, b = removed[0][1], added[0][1]
+        kind = dict(a)["Type"]
+        check(re.fullmatch(r"ITEM_LASER_(EMITTER|CATCHER|RELAY)_CENTER", kind) and
+              dict(b)["Type"] == kind.replace("_CENTER", "_OFFSET"), "Wrong laser variant")
+        def fixed_fields(item):
+            return [(k, v) for k, v in item if k not in ("Type", "Angles")]
+        check(fixed_fields(a) == fixed_fields(b), "Offset changed laser properties or position")
+        print(f"Offset {kind} at {dict(a)['VoxelPos']} to angles {dict(b)['Angles']}")
+    elif args.invert_face:
+        old, new = before.pop("voxels"), after.pop("voxels")
+        check(before == after, "Editing a face changed metadata, items or connections")
+        removed, added = list((old-new).elements()), list((new-old).elements())
+        check(len(removed) == len(added) == 1, "Expected exactly one changed row")
+        a, b = removed[0], added[0]
+        check(a[:3] == b[:3] and a[0] in ("Portal0", "Portal1", "Portal2") and len(a[3]) == len(b[3]),
+              "Unexpected voxel edit")
+        delta = int(a[3], 16) ^ int(b[3], 16)
+        check(delta and not delta & (delta-1), "Expected one flipped face")
+        print(f"One portalability bit changed in {a[:3]}, mask {delta:x}")
+    else:
+        subprocess.run([sys.executable, tests / "compare_retail.py", "--resave",
+                        run / f"{prefix}_input.p2c", run / f"{prefix}_saved.p2c"], check=True)
     check(stable("saved") == stable("again"), "Second save changed puzzle data")
     check((run / f"{prefix}_saved.vmf").read_bytes() == (run / f"{prefix}_again.vmf").read_bytes(),
           "VMF changed on reload")
@@ -250,6 +295,28 @@ if args.retail_edit:
     print("Both original v14 captures edited, saved, reloaded and compiled with timer wiring and grating intact")
     sys.exit(0)
 
+
+if args.laser_grips:
+    def lasers(state):
+        return [(item["Type"], item["VoxelPos"], item["Angles"]) for item in saved_items(state)[1]
+                if item["Type"].startswith("ITEM_LASER_")]
+
+    center, offset = "ITEM_LASER_EMITTER_CENTER", "ITEM_LASER_EMITTER_OFFSET"
+    for state, kind, yaw in (("center", center, 0), ("edge", offset, 180), ("return", center, 180),
+                             ("left", offset, 0), ("near", offset, 90), ("side", offset, -90)):
+        check(lasers(state) == [(kind, "4 3 0", f"0 {yaw} 0")], f"Wrong {state} laser {lasers(state)}")
+    for state, match in (("undo", "center"), ("redo", "edge"), ("cancel", "edge")):
+        check(saved_items(state)[1] == saved_items(match)[1], f"Laser {state} changed items")
+    check(lasers("copy") == lasers("side") + [(offset, "6 3 0", "0 -90 0")], "Copy reset laser orientation")
+    for kind in ("catcher", "relay"):
+        check(lasers(kind) == [(f"ITEM_LASER_{kind.upper()}_OFFSET", "4 3 0", "0 180 0")],
+              f"Wrong {kind} position {lasers(kind)}")
+    check(lasers("moved") == [("ITEM_LASER_CATCHER_OFFSET", "6 3 0", "0 180 0")], "Drag reset catcher orientation")
+    vmf = (run / f"{prefix}_copy.vmf").read_text()
+    check(vmf.count("instances/p2editor/laser_emitter_offset.vmf") == 2, "Reload lost laser offsets")
+    compile_chamber("copy")
+    print("Laser grip center, four offsets, undo, redo, cancel, copy, move and export passed")
+    sys.exit(0)
 
 if args.grips:
     check("PuzzleMaker: unable to load texture" not in console and "PuzzleMaker: unable to load model" not in console,
@@ -303,13 +370,25 @@ if args.catapult:
         check(target["VoxelPos"] == pos, f"Wrong target after {name}")
         check(plate["ITEM_PROPERTY_VERTICAL_ALIGNMENT"] == target["ITEM_PROPERTY_VERTICAL_ALIGNMENT"] == vertical,
               f"Alignment mismatch after {name}")
-    check_frames("plate", "trajectory", "lowered", "vertical")
+    check_frames("plate", "trajectory", "lowered", "straightshot")
     original, destination = plate_pair("aimed")
     lowered, after_drag = plate_pair("adjusted")
     check(destination == after_drag and float(original["CatapultHeight"]) == 3, "Height drag moved an endpoint")
     check(1.65 < float(lowered["CatapultHeight"]) < 1.75, "Grip missed the new height")
     check(270 < float(lowered["ITEM_PROPERTY_CATAPULT_SPEED"]) < 272, "Launch speed did not follow height")
     check(plate_pair("reverted") == (original, destination), "Undo did not restore both height and speed")
+    for state, position in (("targetcopy", "6 3 0"), ("plateplaced", "3 1 0")):
+        data, items = saved_items(state)
+        check(items[:-2] == saved_items("aimed")[1], f"Original pair changed in {state}")
+        target, plate = items[-2:]
+        check(target["Type"] == "ITEM_CATAPULT_TARGET" and target["VoxelPos"] == "6 3 0" and
+              plate["Type"] == "ITEM_CATAPULT" and plate["VoxelPos"] == position,
+              f"Wrong endpoint moved in {state}")
+        links = re.findall(r'"Sender"\s+"(\d+)"\s+"Receiver"\s+"(\d+)"\s+"Type"\s+"CONNECTION_CATAPULT_TARGET"', data)
+        check(links == [(original["Index"], destination["Index"]), (plate["Index"], target["Index"])],
+              f"Broken launch links in {state}")
+    check((run / f"{prefix}_plateplaced.vmf").read_text().count('"classname" "trigger_catapult"') == 2,
+          "Reload lost copied plate triggers")
     for name, motion, physics, player in (("aimed", "angled", 203.961, 200.36),
                                           ("straight", "straightup", 678.8225, 480.0)):
         vmf = (run / f"{prefix}_{name}.vmf").read_text()

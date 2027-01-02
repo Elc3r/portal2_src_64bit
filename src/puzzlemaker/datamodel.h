@@ -169,6 +169,7 @@ struct Item
 	bool deletable = true;
 	Fields properties;
 	void InitializeDoor( const Definition &def, bool enabled );
+	void OrientOnFace( const Definition &def, int face );
 	bool Active() const;
 	bool AnchorIn( const Definition &def, Cell lo, Cell hi ) const;
 	const SubType *Variant( const Definition &def ) const;

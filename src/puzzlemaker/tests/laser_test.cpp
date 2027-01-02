@@ -8,6 +8,51 @@
 using namespace peti;
 using std::string;
 
+static void CheckTransfers( const Catalog &catalog )
+{
+	const Definition &laser = catalog.at("ITEM_LASER_EMITTER_OFFSET");
+	Item wall;
+	wall.OrientOnFace(laser,4);
+	assert(wall.angles == Cell(0,0,90)); // Retail emitter at (2,5,1).
+	Item item;
+	for ( int oldFace = 0; oldFace < 6; ++oldFace )
+		for ( int turn = 0; turn < 4; ++turn )
+		{
+			item.angles = {};
+			item.OrientOnFace(laser,oldFace);
+			for ( int n = 0; n < turn; ++n ) assert(RotateOnSurface(item));
+			const Basis before(item.angles);
+			for ( int face = 0; face < 6; ++face )
+			{
+				Item moved = item;
+				moved.OrientOnFace(laser,face);
+				const Basis after(moved.angles);
+				assert(after.z == Grid::Normal((face+3)%6));
+				if ( face == oldFace ) assert(moved.angles == item.angles);
+				if ( before.x == after.z ) assert(after.x == Grid::Normal(oldFace));
+				else if ( before.x == Grid::Normal(face) ) assert(after.x == before.z);
+				else assert(after.x == before.x);
+				moved.OrientOnFace(laser,oldFace);
+				assert(Basis(moved.angles).x == before.x);
+			}
+		}
+	item.angles = {0,35,0};
+	item.OrientOnFace(laser,2);
+	assert(item.angles == Cell(0,35,0));
+	for ( int face : {0,1,3,4} )
+	{
+		item.angles = {};
+		item.OrientOnFace(catalog.at("ITEM_RAIL_PLATFORM"),face);
+		assert(Basis(item.angles).x.z == -1);
+		item.angles = {};
+		item.OrientOnFace(catalog.at("ITEM_LIGHT_BRIDGE"),face);
+		assert(Basis(item.angles).x.z == 1);
+		item.angles = {};
+		item.OrientOnFace(catalog.at("ITEM_PANEL_FLIP"),face);
+		assert(Basis(item.angles).x.z == 0);
+	}
+}
+
 static void CheckMounts( const Catalog &catalog )
 {
 	const struct { Cell pos, angles; } mounts[] = {
@@ -53,6 +98,7 @@ int main( int argc, char **argv )
 	Catalog catalog;
 	assert(data->LoadFromBuffer(argv[1],text.c_str()) && ParseCatalog(*data,catalog));
 	CheckMounts(catalog);
+	CheckTransfers(catalog);
 
 	Chamber room;
 	room.Initialize(catalog);

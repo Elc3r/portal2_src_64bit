@@ -442,6 +442,39 @@ int main( int argc, char **argv )
 		CHECK( check.Valid(catalog) );
 	}
 	{
+		// Copying either endpoint creates a new pair. Both start on the
+		// picked face until the other endpoint is moved into position.
+		Chamber check = c;
+		const Cell wall(-90,180,0);
+		CHECK( check.Place(catalog,Make("ITEM_CATAPULT",{4,3,0})) );
+		CHECK( check.Place(catalog,Make("ITEM_CATAPULT_TARGET",{2,3,0}),4) );
+		CHECK( AdjustCatapultHeight(check.items[3],check.items[4],2.25f) );
+		CHECK( !check.Copy(catalog,4,{4,3,0}) && !check.Copy(catalog,4,{-1,2,0}) );
+		CHECK( check.items.size() == 5 && check.connections.size() == 1 );
+		CHECK( check.Copy(catalog,4,{0,2,1},&wall) );
+		CHECK( check.items[5].type == "ITEM_CATAPULT_TARGET" && check.items[6].type == "ITEM_CATAPULT" );
+		CHECK( check.connections.back().sender == 6 && check.connections.back().receiver == 5 );
+		CHECK( check.items[6].pos == Cell(0,2,1) && check.items[6].angles == wall );
+		CHECK( check.items[6].catapultHeight == 2.25f );
+		Item moved = check.items[6];
+		moved.pos = Cell(3,2,0);
+		moved.angles = Cell();
+		CHECK( check.Place(catalog,moved,6) && check.Valid(catalog) );
+		CHECK( check.items[3].pos == Cell(4,3,0) && check.items[4].pos == Cell(2,3,0) );
+		KeyValues::AutoDelete puzzle("portal2_puzzle");
+		PuzzleFilesInfo_t info = {};
+		WritePuzzle(*puzzle,check,info,true);
+		bool dirty = false;
+		CHECK( ReadPuzzle(*puzzle,check,info,dirty) && check.Valid(catalog) );
+		CHECK( check.items[6].catapultHeight == 2.25f && check.items[5].angles == wall );
+		std::string vmf;
+		CHECK( ExportVMF(check,catalog,false,false,vmf) && vmf.find("catapult6-target") != std::string::npos );
+		CHECK( check.Remove(5) && check.items.size() == 5 && check.Valid(catalog) );
+		CHECK( check.Copy(catalog,3,{0,2,1},&wall) );
+		CHECK( check.items[6].pos == Cell(0,2,1) && check.items[6].angles == wall );
+		CHECK( check.Place(catalog,Make("ITEM_CATAPULT_TARGET",{3,2,0}),6) && check.Valid(catalog) );
+	}
+	{
 		Item plate = Make("ITEM_CATAPULT",{4,3,0});
 		Item target = Make("ITEM_CATAPULT_TARGET",{2,3,0});
 		CHECK( AdjustCatapultHeight(plate,target,2) && plate.catapultHeight == 2 );
@@ -663,9 +696,24 @@ int main( int argc, char **argv )
 	CHECK( !c.Connect(catalog,-1,7,"CONNECTION_STANDARD") );
 	CHECK( c.Remove(7) && c.items.size() == 7 && c.connections.size() == 1 );
 
+	const char *toggle = "ITEM_PROPERTY_DROPPER_ENABLED";
+	{
+		// The landing marker for a dispensed cube may overlap an open
+		// panel. A loose cube occupies its own physics volume there.
+		Chamber pair;
+		pair.Initialize();
+		CHECK( pair.Place(catalog,Make("ITEM_PANEL_ANGLED",{3,3,0})) );
+		CHECK( pair.Place(catalog,Make("ITEM_CUBE",{3,3,0})) && pair.Valid(catalog) );
+		CHECK( !pair.SetProperty(catalog,5,toggle,"0") && pair.items[5].Active() );
+		CHECK( pair.SetProperty(catalog,3,"ITEM_PROPERTY_START_DEPLOYED","0") );
+		CHECK( pair.SetProperty(catalog,4,toggle,"0") && !pair.items[5].Active() );
+		CHECK( !pair.SetProperty(catalog,3,"ITEM_PROPERTY_START_DEPLOYED","1") );
+		CHECK( pair.SetProperty(catalog,5,toggle,"1") );
+		CHECK( pair.SetProperty(catalog,3,"ITEM_PROPERTY_START_DEPLOYED","1") && pair.Valid(catalog) );
+	}
+
 	// Droppers share their parent's properties, including after saving with
 	// the device off. Inactive devices can be covered by another item.
-	const char *toggle = "ITEM_PROPERTY_DROPPER_ENABLED";
 	for ( bool cube : { true,false } )
 	{
 		Chamber pair;
@@ -703,6 +751,18 @@ int main( int argc, char **argv )
 		CHECK( ExportVMF(pair,catalog,false,false,vmf) && vmf.find("dropper4") == std::string::npos );
 		CHECK( pair.SetProperty(catalog,3,toggle,"1") );
 		CHECK( ExportVMF(pair,catalog,false,false,vmf) && vmf.find("dropper4") != std::string::npos );
+		// Copy from the ceiling end without carrying the button wire.
+		const char *variant = cube ? "ITEM_PROPERTY_CUBE_TYPE" : "ITEM_PROPERTY_PAINT_TYPE";
+		CHECK( pair.SetProperty(catalog,3,variant,"2") );
+		CHECK( !pair.Copy(catalog,4,top.pos) && pair.items.size() == 6 );
+		CHECK( pair.Copy(catalog,4,{3,2,3}) && pair.Valid(catalog) );
+		CHECK( pair.items[6].type == top.type && pair.items[7].type == parent.type );
+		CHECK( pair.items[6].properties.at("ITEM_PROPERTY_CONNECTION_COUNT") == "0" );
+		CHECK( pair.items[7].pos == Cell(3,2,0) && pair.items[7].properties.at(variant) == "2" );
+		CHECK( pair.connections.size() == 3 && pair.connections.back().sender == 7 &&
+		       pair.connections.back().receiver == 6 && pair.items[3].pos == Cell(4,2,0) );
+		CHECK( ExportVMF(pair,catalog,false,false,vmf) && vmf.find("dropper6") != std::string::npos );
+		CHECK( pair.Remove(6) && pair.items.size() == 6 && pair.Valid(catalog) );
 		if ( cube )
 			for ( int i = 0; i < 5; ++i )
 			{

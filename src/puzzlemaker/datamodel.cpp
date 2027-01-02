@@ -5,6 +5,30 @@
 
 namespace peti
 {
+// CEditorItemBase::SetValidPos (ELF 0x7aa80, Mach-O 0x2da70).
+// A new item starts with +X forward and +Z up (Mach-O 0x2b9ad).
+void Item::OrientOnFace( const Definition &def, int face )
+{
+	if ( face < 0 || face >= 6 ) return;
+	const Cell up = Grid::Normal((face+3)%6);
+	const Basis old(angles);
+	if ( old.z == up ) return;
+
+	// If forward runs into the new face, turn it 90 degrees about
+	// old.z cross up. A tangent forward vector stays in world space.
+	Cell forward = old.x;
+	const int dot = forward.x*up.x + forward.y*up.y + forward.z*up.z;
+	if ( dot ) forward = {-dot*old.z.x,-dot*old.z.y,-dot*old.z.z};
+	if ( !up.z && old.z.z )
+	{
+		if ( def.desiredFacing == "DESIRES_UP" ) forward = {0,0,1};
+		else if ( def.desiredFacing == "DESIRES_DOWN" ) forward = {0,0,-1};
+		else if ( def.desiredFacing == "DESIRES_HORIZONTAL" && forward.z )
+			forward = {up.y*forward.z,-up.x*forward.z,0};
+	}
+	angles = Basis::Angles(forward,up);
+}
+
 // CreateConnectionsFlyOut (Mach-O 0x73510) and the corresponding heart
 // callbacks enumerate inputs if present, otherwise outputs, in storage order.
 std::vector<size_t> Chamber::MenuConnections( int item ) const

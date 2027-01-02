@@ -202,6 +202,16 @@ const std::vector<OccupiedVoxel> *LocalOccupancy( const Chamber &chamber, int in
 	const Definition &def, std::vector<OccupiedVoxel> &generated )
 {
 	const Item &item = chamber.items[index];
+	if ( item.type == "ITEM_CUBE" )
+	{
+		// OnPropertyChanged / RecomputeCollisionVoxels (ELF 0xd4120 /
+		// 0xd5ec0). Only a loose cube reserves COLLIDE_PHYSICS.
+		const uint32_t mask = DropperEnabled(item) ? 0u : 2u;
+		generated = def.occupied;
+		for ( OccupiedVoxel &voxel : generated )
+			voxel.type = voxel.against = mask;
+		return &generated;
+	}
 	if ( item.type == "ITEM_BARRIER_HAZARD" )
 		return HazardFootprint(chamber,index,generated) ? &generated : nullptr;
 	if ( item.type == "ITEM_PISTON_PLATFORM" )
@@ -466,7 +476,9 @@ bool AddChildren( Chamber &chamber, const Catalog &catalog, int parent )
 	}
 	if ( item.type == "ITEM_CATAPULT" )
 	{
-		if ( !append("ITEM_CATAPULT_TARGET",Target,item.pos,Cell()) ) return false;
+		// CopyItemData (ELF 0xd2d10) starts a nonvertical target on
+		// the plate's mounting face, including wall-mounted plates.
+		if ( !append("ITEM_CATAPULT_TARGET",Target,item.pos,item.angles) ) return false;
 		const int up = Basis(item.angles).z.z;
 		SetVerticalLaunch(chamber.grid,chamber.items[parent],chamber.items.back(),
 		                  up < 0 || (up > 0 && VerticalLaunch(item)));
@@ -832,6 +844,56 @@ bool Chamber::Copy( const Catalog &catalog, int index, Cell destination, const C
 	if ( angles ) item.angles = *angles;
 	item.properties.erase(Count);
 	item.properties.erase(CountPolarity);
+	if ( IsDropper(item) )
+	{
+		// CubeDropper / PaintDropper::Copy (ELF 0xd6410 / 0xddf80)
+		// also copies the linked cube or splat. Move the new pair using
+		// the same support and collision rules as a dragged dispenser.
+		if ( items.size() > size_t(INT32_MAX)-2 ) return false;
+		for ( const Connection &link : connections )
+		{
+			if ( link.receiver != index || (link.type != CubeDropper && link.type != PaintDropper) ) continue;
+			if ( !CanLink(*this,catalog,link) ) return false;
+			Chamber next = *this;
+			const int32_t dropper = int32_t(items.size());
+			next.items.push_back(items[index]);
+			next.items.push_back(items[link.sender]);
+			next.connections.push_back({dropper+1,dropper,link.type});
+			if ( !next.Place(catalog,std::move(item),dropper) ) return false;
+			*this = std::move(next);
+			return true;
+		}
+		return false;
+	}
+	if ( item.type == "ITEM_CATAPULT_TARGET" )
+	{
+		// CItemCatapultTarget::CopyItemData (ELF 0xd3a10) creates a
+		// fresh plate on the target face and inherits only its height.
+		auto def = catalog.find("ITEM_CATAPULT");
+		if ( def == catalog.end() || !grid.Contains(destination) || items.size() > size_t(INT32_MAX)-2 )
+			return false;
+		Item plate;
+		plate.type = def->first;
+		plate.pos = item.pos;
+		plate.angles = item.angles;
+		ApplyDefaults(plate,def->second);
+		for ( const Connection &link : connections )
+			if ( link.type == Target && link.receiver == index )
+			{
+				if ( !InRange(*this,link.sender) || items[link.sender].type != plate.type ) return false;
+				plate.catapultHeight = items[link.sender].catapultHeight;
+				break;
+			}
+		SetVerticalLaunch(grid,plate,item,false);
+		Chamber next = *this;
+		const int32_t target = int32_t(items.size());
+		next.items.push_back(std::move(item));
+		next.items.push_back(std::move(plate));
+		next.connections.push_back({target+1,target,Target});
+		if ( !CheckPlacement(next,catalog) ) return false;
+		*this = std::move(next);
+		return true;
+	}
 	// CopyItemData (ELF 0xe4dc0) also uses the source handle positions.
 	if ( item.type == "ITEM_PISTON_PLATFORM" && !PistonExport(*this,index,item.properties) ) return false;
 	if ( item.type != "ITEM_RAIL_PLATFORM" && !IsBarrier(item) ) return Place(catalog,std::move(item));
