@@ -495,9 +495,22 @@ IVP_Compact_Ledge *IVP_SurfaceBuilder_Pointsoup::convert_pointsoup_to_compact_le
     //sprintf(flags, "qhull QJ Pp E7.9e-20"); // "qhull QbB Pp"
 
 
-    // first loop, try to randomize point 0 until we get an result
+    // An axis-aligned sheet cannot form a 3D simplex. Start with the same
+    // QJ perturbation used after a failed attempt, keeping the source points
+    // for the ledge. Do not treat thin, nonzero volumes as flat.
+    bool flat = false;
+    for (int axis = 0; axis < dim && numpoints >= 4; ++axis) {
+        int i = 1;
+        while (i < numpoints && points2[dim * i + axis] == points2[axis])
+            ++i;
+        if (i == numpoints) {
+            flat = true;
+            break;
+        }
+    }
+
     IVP_Compact_Ledge *res = NULL;
-    IVP_BOOL try_unjumbled = IVP_TRUE;
+    IVP_BOOL try_unjumbled = flat ? IVP_FALSE : IVP_TRUE;
     IVP_BOOL qhull_free_flag = IVP_FALSE;
     for ( IVP_DOUBLE random_eps = 1e-12f; random_eps < 0.02f;  ){  
       sprintf(flags, "qhull Qs Pp C-0 W1e-14 E1.0e-18"); // "qhull QbB Pp"

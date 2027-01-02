@@ -35,6 +35,9 @@ def compile_map(game, source, output):
                            cwd=game, env=env, stdout=stream, stderr=subprocess.STDOUT, check=True)
         if vmf.with_suffix(".lin").exists():
             raise ValueError(f"{vmf} leaked")
+        if tool == "vbsp" and any(line.lower().startswith(b"qhull ") and b"error:" in line.lower()
+                                  for line in log.read_bytes().splitlines()):
+            raise ValueError(f"Qhull reported a collision error, see {log}")
     return vmf.with_suffix(".bsp")
 
 
@@ -61,6 +64,37 @@ def check_prop_lighting(pak):
     return len(props)
 
 
+def check_collision(data):
+    # VBSP writes dphysmodel_t, length-prefixed solids and a KeyValues block
+    # per model, followed by a single sentinel (utils/vbsp/ivp.cpp).
+    pos = models = solids = 0
+    previous = -1
+    while pos + 16 <= len(data):
+        index, size, keys, count = struct.unpack_from("<4i", data, pos)
+        pos += 16
+        if (index, size, keys, count) == (-1, -1, 0, 0):
+            if pos != len(data) or not solids:
+                raise ValueError("unexpected end of physics data")
+            return models, solids
+        end = pos + size
+        if index <= previous or count < 0 or size < 4 * count or keys < 0 or end + keys > len(data):
+            raise ValueError(f"invalid physics header for model {index}")
+        for _ in range(count):
+            if pos + 4 > end:
+                raise ValueError(f"missing solid in model {index}")
+            length, = struct.unpack_from("<i", data, pos)
+            pos += 4 + length
+            if length <= 0 or pos > end:
+                raise ValueError(f"invalid solid size in model {index}")
+        if pos != end:
+            raise ValueError(f"unaccounted physics data in model {index}")
+        pos += keys
+        previous = index
+        models += 1
+        solids += count
+    raise ValueError("missing physics terminator")
+
+
 def check(path):
     data = path.read_bytes()
     if len(data) < 1036 or struct.unpack_from("<4si", data) != (b"VBSP", 21):
@@ -83,7 +117,9 @@ def check(path):
     if len(light) % 4 or not any(light):
         raise ValueError(f"{path} invalid HDR light samples")
     props = check_prop_lighting(lump(40))
+    models, solids = check_collision(lump(29))
     verify(path)
+    print(f"{path.name} has {models} physics models with {solids} collision solids")
     print(f"{path.name} has {clusters} visibility clusters, {len(light) // 4} HDR samples and {props} VHV files")
 
 
