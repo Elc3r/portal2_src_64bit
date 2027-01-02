@@ -23,6 +23,7 @@ scenarios.add_argument("--context", action="store_true", help="Check context men
 scenarios.add_argument("--keys", action="store_true", help="Check keyboard action cancellation, switching views and undo")
 scenarios.add_argument("--cursor", action="store_true", help="Move a wall selection with arrows and Page Up/Down")
 scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save through the My Chambers interface")
+scenarios.add_argument("--retail-edit", type=Path, metavar="DIR", help="Edit copies of the original base.p2c and glass.p2c captures")
 scenarios.add_argument("--ui", action="store_true", help="Check widescreen menus, co-op and history (requires libjpeg development files)")
 args = parser.parse_args()
 preview = args.preview or args.catapult_preview or args.field_preview or args.goo_preview or args.frame_preview
@@ -30,7 +31,7 @@ tests = Path(__file__).resolve().parent
 repo = tests.parents[2]
 game = repo / "game"
 mod = game / "portal2"
-if preview:
+if preview or args.retail_edit:
     for resource in ("bin/portal2.fgd", "sdk_content/maps/instances/p2editor/door_entrance_1.vmf"):
         if not (game / resource).is_file():
             raise SystemExit(f"Preview needs {game / resource}")
@@ -100,6 +101,14 @@ if args.keys:
     scenario = "peti_keys.txt"
 if args.cursor:
     scenario = "peti_cursor.txt"
+if args.retail_edit:
+    scenario = "peti_retail_edit.txt"
+    puzzles = game / "sdk_content/puzzles"
+    puzzles.mkdir(parents=True, exist_ok=True)
+    originals = {name: (args.retail_edit / f"{name}.p2c").read_bytes() for name in ("base", "glass")}
+    for name, content in originals.items():
+        with (puzzles / f"{prefix}_{name}.p2c").open("xb") as output:
+            output.write(content)
 if args.upgrade:
     scenario = "peti_upgrade.txt"
     legacy = game / "sdk_content/puzzles" / f"{prefix}_legacy.p2c"
@@ -185,6 +194,41 @@ def saved_items(name):
     items = [dict(re.findall(r'"([^"]+)"\s+"([^"]*)"', item))
              for item in re.findall(r'"Item"\s*\{([^}]+)\}', data)]
     return data, items
+
+
+if args.retail_edit:
+    def stable(name):
+        data = (run / f"{prefix}_{name}.p2c").read_bytes()
+        return [line for line in data.splitlines() if not line.lstrip().startswith(b'"Timestamp_Modified"')]
+
+    for source, edit in (("base", "timed"), ("glass", "grate")):
+        check(originals[source] == (run / f"{prefix}_{source}.p2c").read_bytes(), f"Changed input {source}")
+        for state in (source, edit):
+            check(f"Loaded ../sdk_content/puzzles/{prefix}_{state}.p2c" in console, f"Failed to load {state}")
+        check(stable(edit) == stable(edit + "_again"), f"Reload changed {edit}")
+
+    base, before = saved_items("base")
+    timed, after = saved_items("timed")
+    check(len(before) == 5 and len(after) == 6 and after[5]["Type"] == "ITEM_BUTTON_PEDESTAL"
+          and after[5]["ITEM_PROPERTY_TIMER_DELAY"] == "4", "Missing timer edit")
+    before[2].update(ITEM_PROPERTY_CONNECTION_COUNT="1", ITEM_PROPERTY_START_OPEN="0")
+    before[3].update(ITEM_PROPERTY_COOP_EXIT_STARTS_LOCKED="1")
+    check(before == after[:5], "Unexpected changes to the original doors or observation room")
+    check(base.split('"Voxels"')[1].split('"Items"')[0] == timed.split('"Voxels"')[1].split('"Items"')[0],
+          "Placing a button changed the room")
+    check(re.search(r'"Sender"\s+"5"\s+"Receiver"\s+"2"\s+"Type"\s+"CONNECTION_STANDARD"', timed),
+          "Button is not wired to the exit")
+    check(stable("glass") == stable("undo"), "Undo failed to restore the original glass chamber")
+    expected = [line.replace(b'"0"', b'"1"') if b'"ITEM_PROPERTY_BARRIER_TYPE"' in line else line
+                for line in stable("glass")]
+    check(expected != stable("glass") and stable("grate") == expected, "Expected only glass to grating change")
+    bsp = compile_chamber("timed")
+    check_timer_panel(bsp, 752)
+    check(b"doorexit2-counter\x1bAdd" in bsp and b"doorexit2-counter\x1bSubtract" in bsp, "Lost timer I/O")
+    grate = compile_chamber("grate")
+    check(b"metal/metalgrate018" in grate.lower(), "Missing compiled grating")
+    print("Both original v14 captures edited, saved, reloaded and compiled with timer wiring and grating intact")
+    sys.exit(0)
 
 
 if args.grips:

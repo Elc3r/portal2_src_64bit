@@ -654,3 +654,23 @@ The stock map uses positions reproduced by entrance 6 and exit 1. Comparing comp
 The shipped map has 401 entity records and the SDK compilation has 408. Differences include the door blocker, extra triggers and logic branches, and a different playtest manager origin. The test only compares the stated subset. No new retail VMF was obtained. The Linux write probe calls the filesystem at 0x7131e before reporting failure at 0x71788. The macOS QFile::open path at 0x29204 writes a one-byte buffer first. File-open diagnostics were unavailable on CachyOS, so the exact failing path and OS error remain unknown. The retail game stayed closed.
 
 The Linux x86-64 Steamworks build passed (`filepass/final.log`). All 17 native suites passed with both original v14 captures, the new stock comparison, VBSP, VVIS, VRAD and the entity limit error path (`filepass/final-tests.log`). The final viewport palette and piston role assertions were exercised in the Czech NO_STEAM client (`offscreen_w0odbr2f`, --grips). Drag, undo, redo and cancel checks passed. The piston, rail, glass and field maps all compiled with VBSP and their P2C and VMF outputs matched standalone replays byte for byte. The unknown-type white palette was checked statically only.
+
+## Editing official saves in the native client
+
+The new `--retail-edit` scenario exercises the two Linux v14 captures listed above through the editor, including simulated pointer and keyboard input. In the isolated NO_STEAM checkout, run `PETI_LANGUAGE=czech TMPDIR="$HOME/puzzlemaker_bins" python3 src/puzzlemaker/tests/run_offscreen.py --retail-edit "$HOME/puzzlemaker_bins/retail/fixtures"`. The test uses unique copies under sdk_content and requires the SDK instances and FGD.
+
+- [x] Open base.p2c, drag a pedestal button from the palette, set its timer to four seconds and wire it to the existing exit. Preserve the room and door variants. Verify the panel and counter Add and Subtract targets in the compiled BSP.
+- [x] Open glass.p2c, select the existing pane and change it to grating. Only the barrier type and modification timestamp changed. Undo restored the original data apart from the timestamp. VBSP emitted the grating material.
+- [x] Save both edits, reload each one in the client, save again and compare all lines apart from the modification timestamp. Check the original input copies are unchanged.
+
+Run `offscreen_20w26jl3` passed. Both maps also passed separate VVIS and HDR VRAD runs. The Steamworks x86-64 build passed in `compat/build.log`. These checks cover two editable v14 saves. A compiled BSP alone does not provide the source P2C.
+
+## Playing a native editor BSP in the official client
+
+The reconstructed client created and compiled `offscreen_d_2ro11j_preview.bsp` using the timed pedestal test. The 3,807,192-byte BSP had SHA-256 `cf30a5a9db4774a5c7d7f9016b8c5add68c446c9bbbf5195b6a70bcbb3ec3f3c` on both hosts. This test used the native editor's own new map, separate from the two imported P2C fixtures.
+
+- [x] Load the unmodified BSP locally as `peti_compat_741490d6` in the official Linux Portal 2 client on CachyOS with Steam offline. Verify player spawn and forward movement.
+- [x] Verify the pedestal with the normal Use key as well as a console activation. The indicator changed color, the exit opened, the timer advanced and the exit closed again.
+- [x] Quit the game, confirm the process and window exited, and remove the temporary installed map. All 54 monitored save and configuration files retained their hashes. Screenshots remain on CachyOS under `~/puzzlemaker_bins/retail/peti_compat_741490d6-*.png`.
+
+Lighting looked dark and the console reported an environment relay warning at spawn. Neither prevented the observed gameplay. The test excluded the autosave trigger and did not verify chamber completion, Workshop distribution, co-op or opening native P2C output in the official editor.
