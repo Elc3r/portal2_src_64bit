@@ -143,7 +143,7 @@ The following table tracks local progress against the REA obligation IDs. The or
 
 | Obligation | Verified locally | Remaining comparison |
 |---|---|---|
-| peti-abi | Public header, static library and client lifecycle on Linux | macOS arm64 and x86-64, Win64 and Steam builds |
+| peti-abi | Public header, static library and client lifecycle on Linux, macOS arm64 Release build and static client linkage | macOS arm64 runtime and map tools, macOS x86-64, Win64 and Linux Steam builds |
 | peti-core | Default grid, undo/redo, face expansion and contraction along all six directions with both portal states | Complex volume selections, irregular chambers, original undo limits |
 | peti-items | 42 definitions, 32 palette slots, collision, linked dropper properties, timer, polarity, disconnect, rotation, flooding and submerged items | Per-class handles, automatic item adjustments, coop editing and complete property ranges |
 | peti-assets | 188 3DS and 192 PNG files, malformed chunks and truncated textures | MDL animation, material groups, Win64 WIC |
@@ -825,3 +825,9 @@ The final build artifacts are in ~/puzzlemaker_bins/warning_fix/complete on the 
 - [x] On CachyOS the official offline Linux client started peti_wireedit.bsp in a fresh session with the editor closed. Normal player inputs took the player from the entrance elevator to the cube. Placing the cube on the floor button powered the laser and raised the angled panel. The player activated the three-second pedestal, used portals, crossed the exit and rode the departure elevator. No entity activation commands, cheats or movement shortcuts were used for this run.
 - [x] The earlier red warning came from console keystrokes that reached the active editor. The controlled C-key test confirmed the duplicate and its invalid-position message. See ~/puzzlemaker_bins/retail/walk_6dc193df on CachyOS for reason2.jpg, warning.p2c, crossing.jpg, elevator2.jpg and positions.csv (30 samples). The build VM has the elevator capture at ~/puzzlemaker_bins/laser_warning/saved/finish.jpg.
 - [x] Portal 2 exited normally, Steam remained offline, temporary installations were removed and all 90 monitored files matched their original hashes.
+
+## macOS arm64 Release on Apple M1
+
+- [x] At `b5686cba`, `python3 devtools/build_portal2_macos.py --arch arm64` from `src` built the Xcode 27.0 All scheme and packaged Release in 6m51s without source changes. The linker warned about `g_CCLanguageLookup` alignment in engine and client and deprecated `-bind_at_load`.
+- [x] `file` and `lipo` verified arm64 in all 28 packaged binaries, including the universal Steamworks 1.53a library. The static archive contained all 22 objects. `nm` found 168 matching PuzzleMaker definitions in the client and no unresolved PuzzleMaker symbols. `otool` confirmed no separate PuzzleMaker dylib dependency.
+- [ ] No installation or launch was attempted. The macOS group and package omit `bin/vbsp_osx`, `bin/vvis_osx` and `bin/vrad_osx` required by `CPuzzleMaker::StartStep`. In-editor map compilation and playtesting on arm64 remain unverified.
