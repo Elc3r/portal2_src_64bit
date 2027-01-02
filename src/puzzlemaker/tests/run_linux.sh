@@ -98,7 +98,18 @@ for test in save wheel cursor items goo antline_obstacles indicator_panels laser
                     grep -aq 'SilentDissolve' "$TMPDIR/pool.bsp"
                 )
             fi ;;
-        save|antline_obstacles|indicator_panels|laser|rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
+        antline_obstacles)
+            "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/dense.vmf"
+            if [[ -f ../../game/bin/portal2.fgd && -d ../../game/sdk_content/maps/instances/p2editor ]]; then
+                (
+                    cd ../../game
+                    bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/dense.vmf"
+                    test -s "$TMPDIR/dense.prt"
+                    test ! -e "$TMPDIR/dense.lin"
+                    python3 -B ../src/puzzlemaker/tests/check_dense_bsp.py "$TMPDIR/dense.bsp"
+                )
+            fi ;;
+        save|indicator_panels|laser|rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
         door)
             "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/coop.vmf" "$TMPDIR/stock.vmf"
             if [[ -f ../../game/bin/portal2.fgd && -d ../../game/sdk_content/maps/instances/p2editor ]]; then

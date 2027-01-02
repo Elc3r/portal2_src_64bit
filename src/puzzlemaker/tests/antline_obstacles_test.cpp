@@ -12,7 +12,7 @@ using namespace peti;
 
 int main( int argc, char **argv )
 {
-	CHECK( argc == 2 );
+	CHECK( argc == 2 || argc == 3 );
 	std::ifstream file(argv[1]);
 	CHECK( file.good() );
 	std::string text( (std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>() );
@@ -152,6 +152,11 @@ int main( int argc, char **argv )
 	};
 	CHECK( count("instances/p2editor/indicator_panel.vmf") == 10 );
 	CHECK( count("signage/shape05") == 3 && count("signage/signage_shape_slash") == 1 );
+	if ( argc == 3 )
+	{
+		std::ofstream out(argv[2],std::ios::binary);
+		CHECK( (out << vmf).flush().good() );
+	}
 	std::puts("Antline masks, endpoint collisions, exhausted sockets and one-sided signs passed");
 	return 0;
 }

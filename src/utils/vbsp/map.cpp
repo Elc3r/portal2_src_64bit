@@ -3406,6 +3406,23 @@ void CMapFile::MergeIOProxy( InstanceConnections_t *pSource )
 		}
 	}
 
+	// func_instance_io_proxy exposes only OnProxyRelay1 through 30.
+	// A PeTI button can fan out to more destinations than that, especially
+	// when each link also drives the timer of an indicator panel. Preserve
+	// normal relay numbering unless this instance would exceed the limit.
+	const int maxRelays = 30;
+	const char *sharedSources[maxRelays] = {};
+	int required = nNumRelay;
+	bool peti = false;
+	for ( epair_t *ep = pSource->ePairs; ep; ep = ep->next )
+	{
+		if ( !Q_stricmp( ep->key, "file" ) )
+			peti = !Q_strnicmp( ep->value, "instances/p2editor/", sizeof("instances/p2editor/") - 1 );
+		if ( !Q_strnicmp( ep->key, PROXY_ID, sizeof(PROXY_ID) - 1 ) )
+			++required;
+	}
+	const bool share = peti && required > maxRelays;
+
 	CUtlVector< epair_t * > RenameList, RemoveList;
 
 	// Now, look through all the potential entity I/O for this instance
@@ -3437,8 +3454,27 @@ void CMapFile::MergeIOProxy( InstanceConnections_t *pSource )
 
 			char szNewProxyName[ MAX_KEYVALUE_LEN ];
 
+			if ( share )
+			{
+				// Reuse a single incoming event for identical source outputs.
+				// Each destination retains its own parameters, delay and fire count.
+				int slot = 0;
+				while ( slot < nNumRelay && slot < maxRelays &&
+				        ( !sharedSources[slot] || Q_stricmp( sharedSources[slot], pszProxy ) ) )
+					++slot;
+				if ( slot >= maxRelays )
+					Error( "Puzzle Maker instance %s exceeds %d distinct proxy relays\n", pTargetName, maxRelays );
+				if ( slot < nNumRelay )
+				{
+					V_snprintf( szNewProxyName, sizeof(szNewProxyName), "%s%d", PROXY_RELAY, slot+1 );
+					SetKeyValue( io_proxy_entity, szNewProxyName, ep->value, true );
+					AddInstanceRemapFromIOString( ep->value, szNewProxyName );
+					continue;
+				}
+				sharedSources[slot] = pszProxy;
+			}
 			nNumRelay++;
-			sprintf( szNewProxyName, "%s%d", PROXY_RELAY, nNumRelay );
+			V_snprintf( szNewProxyName, sizeof(szNewProxyName), "%s%d", PROXY_RELAY, nNumRelay );
 			// attach the new I/O to the proxy
 			// NOTE: This addition of an I/O link breaks our linking with other entities and means we need to run
 			// this process twice to catch all the potentially dangling names this can cause!
