@@ -138,9 +138,45 @@ def puzzle(path):
     return groups
 
 
-def compare(reference, replay):
+def expect_timer_edit(expected, actual, index, before, after, sound):
+    """Apply just the requested edit to the baseline. Keep every other field."""
+    if before == after:
+        raise ValueError("the timer must change")
+    items = expected["items"]
+    matches = [item for name, item in items.elements()
+               if name == "Item" and ("Index", str(index)) in item]
+    if len(matches) != 1:
+        raise ValueError(f"expected a unique item at index {index}")
+    item = matches[0]
+    fields = {k: [v for key, v in item if key == k]
+              for k in ("Index", "Type", "ITEM_PROPERTY_TIMER_DELAY", "ITEM_PROPERTY_TIMER_SOUND")}
+    if (fields["Index"] != [str(index)] or fields["Type"] != ["ITEM_BUTTON_PEDESTAL"]
+            or fields["ITEM_PROPERTY_TIMER_DELAY"] != [str(before)]):
+        raise ValueError(f"expected a pedestal with a {before}s timer at index {index}")
+    if fields["ITEM_PROPERTY_TIMER_SOUND"] not in (["0"], ["1"]) or sound not in (0, 1):
+        raise ValueError("expected a binary timer sound state")
+    changes = {"ITEM_PROPERTY_TIMER_DELAY": str(after), "ITEM_PROPERTY_TIMER_SOUND": str(sound)}
+    changed = tuple((k, changes.get(k, v)) for k, v in item)
+    del items["Item", item]
+    items["Item", changed] += 1
+
+    # An editor save can change mtime. Require both records to remain present
+    # and well formed, and still check creation time, file ID, title and flags.
+    for data in (expected, actual):
+        metadata = data["metadata"]
+        stamps = [v for k, v in metadata.elements() if k == "Timestamp_Modified"]
+        if len(stamps) != 1 or not re.fullmatch(r"0x[0-9a-fA-F]{16}", stamps[0]):
+            raise ValueError("expected one 64-bit Timestamp_Modified")
+        del metadata["Timestamp_Modified", stamps[0]]
+
+
+def compare(reference, replay, timer_edit=None):
     read = puzzle if reference.suffix == ".p2c" else vmf
     expected, actual = read(reference), read(replay)
+    if timer_edit is not None:
+        if read is not puzzle:
+            raise ValueError("--timer-edit requires P2C inputs")
+        expect_timer_edit(expected, actual, *timer_edit)
     success = True
     for name, entries in expected.items():
         missing, extra = entries - actual[name], actual[name] - entries
@@ -156,7 +192,12 @@ def compare(reference, replay):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--timer-edit", type=int, nargs=4, metavar=("INDEX", "BEFORE", "AFTER", "SOUND"),
+                        help="expect a pedestal timer edit, resulting sound flag and new modification timestamp")
     parser.add_argument("reference", type=Path)
     parser.add_argument("replay", type=Path)
     args = parser.parse_args()
-    raise SystemExit(0 if compare(args.reference, args.replay) else 1)
+    try:
+        raise SystemExit(0 if compare(args.reference, args.replay, args.timer_edit) else 1)
+    except ValueError as exc:
+        parser.error(str(exc))

@@ -425,6 +425,9 @@ bool Exporter::Prepare()
 
 	IndicatorPanels layout;
 	const IndicatorRoutes paths = LayoutIndicators(chamber,catalog,&signs,&layout,coop ? nullptr : &exitSigns);
+	for ( Object &obj : objects )
+		if ( obj.def && obj.def->type == "ITEM_BUTTON_PEDESTAL" )
+			obj.values["ITEM_PROPERTY_TIMER_SOUND"] = HasTimerPanel(chamber,layout,int(obj.index)) ? "1" : "0";
 	for ( size_t i = 0; i < chamber.connections.size(); ++i )
 	{
 		const Connection &link = chamber.connections[i];

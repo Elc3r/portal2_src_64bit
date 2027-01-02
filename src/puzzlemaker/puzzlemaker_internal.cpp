@@ -358,6 +358,7 @@ bool CPuzzleMaker::Save( const std::string &path, const PuzzleFilesInfo_t &metad
 	if ( !fs || chamber.items.empty() || saving ) return false;
 	saving = true;
 	KeyValues::AutoDelete puzzle("portal2_puzzle");
+	if ( dirty ) UpdateTimerSounds(chamber,catalog);
 	WritePuzzle(*puzzle,chamber,metadata,previewDirty);
 	bool ok = Store(fs,path,puzzle);
 	saving = false;

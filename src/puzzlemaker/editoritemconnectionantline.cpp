@@ -585,6 +585,33 @@ void PlaceExitSigns( const Terminals &ports, ConnectionSigns &signs, size_t inde
 }
 }
 
+// CItemPedestalButton::OnPreExport (ELF 0xe28f0, Mach-O 0xc9f80).
+// Sound depends on the panel at the far end of any output, not just delay.
+bool HasTimerPanel( const Chamber &chamber, const IndicatorPanels &panels, int sender )
+{
+	for ( const auto &panel : panels )
+		if ( panel.second.type == IndicatorPanelType::Timer &&
+		     chamber.connections[panel.first].sender == sender ) return true;
+	return false;
+}
+
+void UpdateTimerSounds( Chamber &chamber, const Catalog &catalog )
+{
+	IndicatorPanels panels;
+	bool haveLayout = false;
+	for ( size_t i = 0; i < chamber.items.size(); ++i )
+	{
+		Item &item = chamber.items[i];
+		if ( item.type != "ITEM_BUTTON_PEDESTAL" ) continue;
+		if ( !haveLayout )
+		{
+			LayoutIndicators(chamber,catalog,nullptr,&panels);
+			haveLayout = true;
+		}
+		item.properties["ITEM_PROPERTY_TIMER_SOUND"] = HasTimerPanel(chamber,panels,int(i)) ? "1" : "0";
+	}
+}
+
 IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog,
                                   ConnectionSigns *signs, IndicatorPanels *panels, ConnectionSigns *exitSigns )
 {

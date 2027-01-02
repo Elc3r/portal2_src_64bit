@@ -24,6 +24,7 @@ scenarios.add_argument("--keys", action="store_true", help="Check keyboard actio
 scenarios.add_argument("--cursor", action="store_true", help="Move a wall selection with arrows and Page Up/Down")
 scenarios.add_argument("--upgrade", action="store_true", help="Migrate a v9 save through the My Chambers interface")
 scenarios.add_argument("--retail-edit", type=Path, metavar="DIR", help="Edit copies of the original base.p2c and glass.p2c captures")
+scenarios.add_argument("--reopen", type=Path, metavar="FILE", help="Reopen a v14 P2C, save twice, export and compile")
 scenarios.add_argument("--ui", action="store_true", help="Check widescreen menus, co-op and history (requires libjpeg development files)")
 args = parser.parse_args()
 preview = args.preview or args.catapult_preview or args.field_preview or args.goo_preview or args.frame_preview
@@ -31,7 +32,7 @@ tests = Path(__file__).resolve().parent
 repo = tests.parents[2]
 game = repo / "game"
 mod = game / "portal2"
-if preview or args.retail_edit:
+if preview or args.retail_edit or args.reopen:
     for resource in ("bin/portal2.fgd", "sdk_content/maps/instances/p2editor/door_entrance_1.vmf"):
         if not (game / resource).is_file():
             raise SystemExit(f"Preview needs {game / resource}")
@@ -101,11 +102,15 @@ if args.keys:
     scenario = "peti_keys.txt"
 if args.cursor:
     scenario = "peti_cursor.txt"
-if args.retail_edit:
-    scenario = "peti_retail_edit.txt"
+if args.retail_edit or args.reopen:
     puzzles = game / "sdk_content/puzzles"
     puzzles.mkdir(parents=True, exist_ok=True)
-    originals = {name: (args.retail_edit / f"{name}.p2c").read_bytes() for name in ("base", "glass")}
+    if args.reopen:
+        scenario = "peti_reopen.txt"
+        originals = {"input": args.reopen.read_bytes()}
+    else:
+        scenario = "peti_retail_edit.txt"
+        originals = {name: (args.retail_edit / f"{name}.p2c").read_bytes() for name in ("base", "glass")}
     for name, content in originals.items():
         with (puzzles / f"{prefix}_{name}.p2c").open("xb") as output:
             output.write(content)
@@ -196,11 +201,23 @@ def saved_items(name):
     return data, items
 
 
-if args.retail_edit:
+if args.retail_edit or args.reopen:
     def stable(name):
         data = (run / f"{prefix}_{name}.p2c").read_bytes()
         return [line for line in data.splitlines() if not line.lstrip().startswith(b'"Timestamp_Modified"')]
 
+if args.reopen:
+    check(originals["input"] == (run / f"{prefix}_input.p2c").read_bytes(), "Input changed")
+    for state in ("input", "saved"):
+        check(f"Loaded ../sdk_content/puzzles/{prefix}_{state}.p2c" in console, f"Failed to load {state}")
+    check(stable("input") == stable("saved") == stable("again"), "Reopening changed puzzle data")
+    check((run / f"{prefix}_saved.vmf").read_bytes() == (run / f"{prefix}_again.vmf").read_bytes(),
+          "VMF changed on reload")
+    check(compile_chamber("again"), "Failed to compile the reloaded chamber")
+    print("P2C preserved across two saves and both VMF exports matched")
+    sys.exit(0)
+
+if args.retail_edit:
     for source, edit in (("base", "timed"), ("glass", "grate")):
         check(originals[source] == (run / f"{prefix}_{source}.p2c").read_bytes(), f"Changed input {source}")
         for state in (source, edit):
@@ -210,7 +227,8 @@ if args.retail_edit:
     base, before = saved_items("base")
     timed, after = saved_items("timed")
     check(len(before) == 5 and len(after) == 6 and after[5]["Type"] == "ITEM_BUTTON_PEDESTAL"
-          and after[5]["ITEM_PROPERTY_TIMER_DELAY"] == "4", "Missing timer edit")
+          and after[5]["ITEM_PROPERTY_TIMER_DELAY"] == "4"
+          and after[5]["ITEM_PROPERTY_TIMER_SOUND"] == "1", "Missing timer edit or sound")
     before[2].update(ITEM_PROPERTY_CONNECTION_COUNT="1", ITEM_PROPERTY_START_OPEN="0")
     before[3].update(ITEM_PROPERTY_COOP_EXIT_STARTS_LOCKED="1")
     check(before == after[:5], "Unexpected changes to the original doors or observation room")

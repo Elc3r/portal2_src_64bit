@@ -254,6 +254,8 @@ struct IndicatorPanel
 	IndicatorPanelType type;
 };
 using IndicatorPanels = std::map<std::size_t,IndicatorPanel>;
+bool HasTimerPanel( const Chamber &chamber, const IndicatorPanels &panels, int sender );
+void UpdateTimerSounds( Chamber &chamber, const Catalog &catalog );
 // Connection signs and panels use link indices. Exit signs use item indices
 // and share the same attachment slots, after all visible links are placed.
 IndicatorRoutes LayoutIndicators( const Chamber &chamber, const Catalog &catalog,

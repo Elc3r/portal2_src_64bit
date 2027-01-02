@@ -459,11 +459,17 @@ int main( int argc, char **argv )
 	// Four saved items, four generated point lights and one toggle
 	// precede the first generated panel. The exit is on the +Y wall.
 	CheckPedestalPanel(text,9,"752 704 112","-90 90 0",3);
+	assert(Count(text,"$timer_sound 1") == 1);
 	{
 		Chamber check = chamber;
+		UpdateTimerSounds(check,catalog);
+		assert(check.items.back().properties.at("ITEM_PROPERTY_TIMER_SOUND") == "1");
 		check.items.back().properties["ITEM_PROPERTY_TIMER_DELAY"] = "0";
 		string output;
 		assert(ExportVMF(check,catalog,false,true,output));
+		assert(Count(output,"$timer_sound 0") == 1);
+		UpdateTimerSounds(check,catalog);
+		assert(check.items.back().properties.at("ITEM_PROPERTY_TIMER_SOUND") == "0");
 		CheckPedestalPanel(output,9,"752 704 112","-90 90 0",0);
 		assert(check.items.size() == 4 && check.connections.size() == 1);
 		if ( argc >= 5 )
