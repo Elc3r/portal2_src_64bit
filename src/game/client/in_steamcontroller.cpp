@@ -242,7 +242,9 @@ void CInput::SteamControllerMove( int nSlot, float flFrametime, CUserCmd *cmd )
 #else
 	static bool bWasUIVisible = true;
 
-	if ( enginevgui->IsGameUIVisible() )
+	// Disconnect and loading the menu background can briefly hide GameUI.
+	// Only resume gameplay input once a playable level is active.
+	if ( enginevgui->IsGameUIVisible() || !engine->IsInGame() || engine->IsLevelMainMenuBackground() )
 	{
 		bWasUIVisible = true;
 		return;

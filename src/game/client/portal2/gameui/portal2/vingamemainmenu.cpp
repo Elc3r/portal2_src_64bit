@@ -13,6 +13,7 @@
 #include "vflyoutmenu.h"
 #include "vhybridbutton.h"
 #include "engineinterface.h"
+#include "ienginevgui.h"
 #include "vpuzzlemakersavedialog.h"
 
 #include "fmtstr.h"
@@ -1302,11 +1303,17 @@ void InGameMainMenu::OnClose()
 {
 	Unpause();
 
+	// GameUIHidden is posted asynchronously. The front menu may already
+	// own input by the time the old pause window receives it.
+	if ( enginevguifuncs && !enginevguifuncs->IsGameUIVisible() && GameUI().IsInLevel() )
+	{
+		GameActionSet_t layout = GAME_ACTION_SET_FPSCONTROLS;
 #if defined( PORTAL2_PUZZLEMAKER )
-	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, ( g_pPuzzleMaker->GetActive() && g_pPuzzleMaker->IsVisible() ) ? GAME_ACTION_SET_PUZZLEMAKER : GAME_ACTION_SET_FPSCONTROLS );
-#else
-	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_FPSCONTROLS );
-#endif // PORTAL2_PUZZLEMAKER
+		if ( g_pPuzzleMaker->GetActive() && g_pPuzzleMaker->IsVisible() )
+			layout = GAME_ACTION_SET_PUZZLEMAKER;
+#endif
+		g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, layout );
+	}
 
 	// During shutdown this calls delete this, so Unpause should occur before this call
 	BaseClass::OnClose();
