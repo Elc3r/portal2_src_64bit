@@ -259,6 +259,33 @@ int main( int argc, char **argv )
 	Frame idle(argv[1]), toolbar(argv[2]), palette(argv[3]), hover(argv[4]), file(argv[5]);
 	// Bounds measured in the supplied 1890 x 1063 client area, scaled to 960 x 540.
 	if ( !idle.bounds(284,133,689,432) || !hover.bounds(313,152,656,405) ) return 1;
+	// Sample the same strip of white floor near the wall and further in.
+	// Average over grout lines and JPEG noise. Flat shading differs by < 5.
+	int contrast = 0;
+	for ( int y = 305; y < 311; ++y )
+		for ( int x = 394; x < 415; ++x )
+			contrast += idle.data[(y+23)*960+x] - idle.data[y*960+x];
+	contrast /= 21*6;
+	Capture<960,540,3> room(argv[1]);
+	auto blueMinusRed = [&](int x, int y) {
+		const auto *rgb = &room.data[3*(y*room.width+x)];
+		return int(rgb[2])-int(rgb[0]);
+	};
+	int glass = 0, ring = 0, opening = 0;
+	for ( int y = 168; y < 217; ++y )
+		for ( int x = 606; x < 641; ++x )
+			if ( blueMinusRed(x,y) > 13 ) ++glass;
+	// Looking through the entrance from outside, the blue-grey floor
+	// should be visible inside a dark ring, even on the first frame.
+	for ( int y = 381; y < 407; ++y )
+		for ( int x = 416; x < 451; ++x )
+			if ( idle.data[y*960+x] < 60 ) ++ring;
+	for ( int y = 388; y < 401; ++y )
+		for ( int x = 421; x < 443; ++x )
+			opening += blueMinusRed(x,y);
+	std::printf("Floor contrast %d, glass %d, entrance rim %d, opening blue-red %d\n",
+	            contrast,glass,ring,opening);
+	if ( contrast < 20 || glass < 500 || ring < 65 || opening <= 0 ) return 1;
 	int reveal = idle.changes(toolbar,0,0,960,25);
 	int drawer = toolbar.changes(palette,15,84,200,448);
 	// The title strip is above the drawer. Changes here cannot be caused

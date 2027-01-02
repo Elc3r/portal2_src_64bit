@@ -11,6 +11,9 @@
 #include "baserenderable.h"
 #include "wheelzoom.h"
 #include "assets.h"
+#include "studio.h"
+#include "istudiorender.h"
+#include "bone_setup.h"
 #include "materialsystem/imaterial.h"
 #include "materialsystem/imesh.h"
 #include "tier1/callqueue.h"
@@ -151,6 +154,59 @@ void Draw( IMatRenderContext *ctx, IMaterial *material, const Triangles &vertice
 	DrawTriangles(ctx,vertices);
 }
 
+// CQP2EditorViewport::VertexShading (ELF 0x11e0a0, Mach-O 0x11f2b0).
+// The two tangent offsets point from the open voxel towards a corner.
+int CornerShade( const Grid &grid, Cell p, int face, Cell a, Cell b )
+{
+	if ( face == 5 ) return 0;
+	int shade;
+	if ( face == 2 )
+	{
+		shade = grid.Solid(p+a) + grid.Solid(p+b) + grid.Solid(p+a+b);
+		if ( p.z < grid.Size().z-2 )
+		{
+			const Cell above = p+Cell(0,0,1);
+			shade += grid.Solid(above) + grid.Solid(above+a) +
+			         grid.Solid(above+b) + grid.Solid(above+a+b);
+		}
+	}
+	else
+	{
+		const Cell side = a.z ? b : a;
+		const Cell vertical = a.z ? a : b;
+		if ( vertical.z > 0 && p.z == grid.Size().z-1 ) return 0;
+		shade = grid.Solid(p+side) + grid.Solid(p+side+vertical);
+		if ( vertical.z > 0 && grid.Solid(p+vertical) ) shade += 2;
+	}
+	return MIN(shade,3);
+}
+
+void ShadedTile( Triangles &out, const Grid &grid, Cell p, int face, Vector center,
+                 Vector u, Vector v, Vector normal, Color base )
+{
+	// DrawTexturedSquareXYShaded (Mach-O 0x120bd4) uses four levels
+	// and a fifth vertex at the mean color to avoid a diagonal crease.
+	static const int level[] = {100,95,88,72};
+	DrawVertex corners[4];
+	int r = 0, g = 0, b = 0;
+	for ( int i = 0; i < 4; ++i )
+	{
+		const bool right = i == 1 || i == 2, top = i >= 2;
+		const Cell du = Grid::Normal((face+1)%3 + (right ? 0 : 3));
+		const Cell dv = Grid::Normal((face+2)%3 + (top ? 0 : 3));
+		const int scale = level[CornerShade(grid,p,face,du,dv)];
+		Color color((base.r()*scale+50)/100,(base.g()*scale+50)/100,(base.b()*scale+50)/100);
+		r += color.r();
+		g += color.g();
+		b += color.b();
+		corners[i] = { center+(right ? u : -u)+(top ? v : -v), normal,
+		               right ? 1.f : 0.f, top ? 0.f : 1.f, color };
+	}
+	const DrawVertex middle = {center,normal,0.5f,0.5f,Color(r/4,g/4,b/4)};
+	for ( int i = 0; i < 4; ++i )
+		out.insert(out.end(),{corners[i],corners[(i+1)%4],middle});
+}
+
 void Quad( Triangles &out, Vector center, Vector u, Vector v, Vector normal, Color bottom, Color top )
 {
 	const DrawVertex corners[] = {
@@ -239,6 +295,79 @@ struct Viewport::Scene
 	int highlightedFace = -1, plane = -1;
 	int highlightedConnection = -1, menuOwner = -1;
 	AnimatedIcons hearts, errors;
+	IMDLCache *cache = nullptr;
+	IStudioRender *studio = nullptr;
+	struct Fixture
+	{
+		MDLHandle_t handle;
+		Vector origin;
+		QAngle angles;
+	};
+	std::map<std::string,MDLHandle_t> fixtureModels;
+	std::vector<Fixture> fixtures;
+
+	~Scene()
+	{
+		for ( const auto &entry : fixtureModels )
+			if ( entry.second != MDLHANDLE_INVALID ) cache->Release(entry.second);
+	}
+
+	// Retail DrawDisplayListModel uses the compiled model. In particular
+	// the office uses observation_window_01, unlike the old 3DS preview.
+	bool AddFixture( const Item &item, const Model &model )
+	{
+		if ( !cache || !studio ) return false;
+		if ( model.mesh != "observationroom.3ds" && model.mesh != "observation_office_1x1.3ds" &&
+		     model.mesh != "doorentry.3ds" && model.mesh != "doorentrycoop2x.3ds" &&
+		     model.mesh != "door.3ds" && model.mesh != "door_open.3ds" ) return false;
+		MDLCACHE_CRITICAL_SECTION_(cache);
+		auto inserted = fixtureModels.emplace(model.mesh,MDLHANDLE_INVALID);
+		MDLHandle_t &handle = inserted.first->second;
+		if ( inserted.second )
+		{
+			std::string path = "models/props_map_editor/" + model.mesh.substr(0,model.mesh.size()-4) + ".mdl";
+			handle = cache->FindMDL(path.c_str());
+		}
+		if ( handle == MDLHANDLE_INVALID || cache->IsErrorModel(handle) ) return false;
+		const studiohdr_t *hdr = cache->GetStudioHdr(handle);
+		if ( !hdr || hdr->numbones != 1 || !cache->GetHardwareData(handle) ) return false;
+		fixtures.push_back({handle,Origin(item),QAngle(item.angles.x,item.angles.y,item.angles.z)});
+		return true;
+	}
+
+	void DrawFixtures( IMatRenderContext *ctx )
+	{
+		if ( fixtures.empty() ) return;
+		MDLCACHE_CRITICAL_SECTION_(cache);
+		// Supply a neutral ambient cube in the editor, independent of the loaded BSP.
+		Vector ambient[6];
+		for ( Vector &side : ambient ) side.Init(0.45f,0.45f,0.45f);
+		studio->SetAmbientLightColors(ambient);
+		studio->SetLocalLights(0,nullptr);
+		for ( const Fixture &fixture : fixtures )
+		{
+			DrawModelInfo_t info = {};
+			info.m_pStudioHdr = cache->GetStudioHdr(fixture.handle);
+			info.m_pHardwareData = cache->GetHardwareData(fixture.handle);
+			if ( !info.m_pStudioHdr || !info.m_pHardwareData ) continue;
+			info.m_Decals = STUDIORENDER_DECAL_INVALID;
+			// CPuzzleModel::SetupBones (Mach-O 0x1048ba..0x1049ac).
+			// Even a single rigid bone can rotate in the default sequence.
+			CStudioHdr header(info.m_pStudioHdr,cache);
+			const int mask = BONE_USED_BY_ANYTHING_AT_LOD(0);
+			float pose[MAXSTUDIOPOSEPARAM] = {};
+			Studio_CalcDefaultPoseParameters(&header,pose,MAXSTUDIOPOSEPARAM);
+			IBoneSetup setup(&header,mask,pose);
+			Vector pos[MAXSTUDIOBONES];
+			QuaternionAligned q[MAXSTUDIOBONES];
+			setup.InitPose(pos,q);
+			if ( header.GetNumSeq() ) setup.AccumulatePose(pos,q,0,0,1.0f,0,nullptr);
+			CMatRenderData<matrix3x4a_t> bones(ctx,header.numbones());
+			Studio_BuildMatrices(&header,fixture.angles,fixture.origin,pos,q,-1,1.0f/128.0f,bones.Base(),mask);
+			studio->DrawModel(nullptr,info,bones.Base(),nullptr,nullptr,fixture.origin,
+			                  STUDIORENDER_DRAW_ENTIRE_MODEL|STUDIORENDER_DRAW_NO_FLEXES|STUDIORENDER_DRAW_NO_SHADOWS);
+		}
+	}
 	SelectionCursor cursor;
 	std::map<std::string,Mesh> meshes;
 	std::map<std::string,SurfaceMaterial> materialsByName;
@@ -508,7 +637,7 @@ struct Viewport::Scene
 						Color tile = marked ? Color(102,206,244) : Color(shade,shade,shade);
 						Triangles &lightTiles = face == 2 ? floor : walls;
 						Triangles &darkTiles = face == 2 ? darkFloor : black;
-						Quad(white || marked ? lightTiles : darkTiles,center,u,v,normal,tile);
+						ShadedTile(white || marked ? lightTiles : darkTiles,grid,p,face,center,u,v,normal,tile);
 						// RenderGooSurfaces (ELF 0x74a60, Mach-O 0x27f70)
 						// tints exposed walls and floors in the translucent pass.
 						// The surface row leaves the top quarter of a wall dry.
@@ -538,8 +667,10 @@ struct Viewport::Scene
 		const Mesh &mesh = ModelMesh(model.mesh);
 		if ( mesh.vertices.empty() )
 			return;
+		// Keep the authoring mesh for picking and selection outlines.
+		const bool fixture = alpha == 255 && AddFixture(item,model);
 		const bool translucent = alpha != 255 || (modelIndex == 1 && item.type == "ITEM_GOO");
-		Triangles &batch = (translucent ? translucentModels : batches)[Material(model.texture,translucent)];
+		Triangles *batch = fixture ? nullptr : &(translucent ? translucentModels : batches)[Material(model.texture,translucent)];
 		matrix3x4_t transform;
 		AngleMatrix( QAngle(item.angles.x,item.angles.y,item.angles.z), Origin(item), transform );
 		Vector down;
@@ -550,7 +681,7 @@ struct Viewport::Scene
 				face = f;
 		for ( size_t i = 0; i < mesh.vertices.size(); i += 3 )
 		{
-			Vector normal;
+			Vector points[3], normal;
 			VectorRotate( mesh.vertices[i].normal, transform, normal.Base() );
 			float light = MAX( 0.0f, DotProduct(normal, Vector(-0.4f,-0.5f,0.76f)) );
 			int shade = 160 + int(94*light);
@@ -560,15 +691,15 @@ struct Viewport::Scene
 				Vector pos;
 				VectorTransform(v.position,transform,pos.Base());
 				DrawVertex vertex = { pos, normal, v.uv[0], 1-v.uv[1], Color(shade,shade,shade,alpha) };
-				batch.push_back(vertex);
+				points[j-i] = pos;
+				if ( batch ) batch->push_back(vertex);
 				if ( selected )
 				{
 					vertex.color = Color(58,180,255);
 					glow.push_back(vertex);
 				}
 			}
-			size_t end = batch.size();
-			hits.push_back( {item.pos,face,index,batch[end-3].point,batch[end-2].point,batch[end-1].point} );
+			hits.push_back( {item.pos,face,index,points[0],points[1],points[2]} );
 		}
 	}
 
@@ -1098,6 +1229,8 @@ void Viewport::Init( IFileSystem *fs, IMaterialSystem *materials, vgui::ISurface
 void Viewport::InitIcons( IMDLCache *cache, IStudioRender *studio, KeyValues *renderables )
 {
 	if ( !scene ) return;
+	scene->cache = cache;
+	scene->studio = studio;
 	scene->hearts.Init(cache,studio,renderables,AnimatedIcons::ConnectionHeart);
 	scene->errors.Init(cache,studio,renderables,AnimatedIcons::ErrorState);
 }
@@ -1353,6 +1486,7 @@ void Viewport::Render( const Chamber &room, const Catalog &catalog, int selected
 	for ( auto &batch : scene->batches )
 		batch.second.clear();
 	for ( auto &batch : scene->translucentModels ) batch.second.clear();
+	scene->fixtures.clear();
 	scene->hits.clear();
 	scene->glow.clear();
 	scene->panes.clear();
@@ -1397,6 +1531,7 @@ void Viewport::Render( const Chamber &room, const Catalog &catalog, int selected
 		ctx->LoadMatrix(clip * *worldToShadow);
 		ctx->MatrixMode(MATERIAL_MODEL);
 		scene->DrawScene(ctx);
+		scene->DrawFixtures(ctx);
 		ctx->PopRenderTargetAndViewport();
 	}
 	scope.SetCamera(camera);
@@ -1412,6 +1547,7 @@ void Viewport::Render( const Chamber &room, const Catalog &catalog, int selected
 		scene->DrawScene(ctx);
 		ctx->SetFlashlightMode(false);
 	}
+	scene->DrawFixtures(ctx);
 	if ( !scene->fullDots.empty() ) Draw(ctx,scene->Material("antline_circle_full.png"),scene->fullDots);
 	if ( !scene->turnDots.empty() ) Draw(ctx,scene->Material("antline_circle_aperture.png"),scene->turnDots);
 	if ( !scene->outlines.empty() ) Draw(ctx,scene->Material("antline_circle_hollow.png"),scene->outlines);
