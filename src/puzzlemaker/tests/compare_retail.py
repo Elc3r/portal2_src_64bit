@@ -4,6 +4,7 @@ from collections import Counter
 import math
 from pathlib import Path
 import re
+import struct
 
 
 # Keep repeated keys (including outputs) and repeated blocks. Generated VMFs
@@ -106,7 +107,7 @@ def vmf(path):
     return groups
 
 
-def puzzle(path):
+def puzzle(path, resave=False):
     tree = parse(path)
     if len(tree) != 1 or tree[0][0] != "portal2_puzzle":
         raise ValueError(f"{path}: expected a Portal 2 puzzle")
@@ -116,6 +117,10 @@ def puzzle(path):
         for key, value in block:
             if isinstance(value, list):
                 value = fields(value)
+            elif resave and key == "ITEM_PROPERTY_CATAPULT_SPEED":
+                # The retail autosave expands %g through KeyValues' float
+                # conversion. Compare the bits, without an epsilon.
+                value = struct.pack("<f", float(value))
             elif key in ("ChamberSize", "LocalPos", "VoxelPos", "Angles", "Facing",
                          "CompileTime", "CatapultHeight"):
                 value = numbers(value)
@@ -138,7 +143,7 @@ def puzzle(path):
     return groups
 
 
-def expect_timer_edit(expected, actual, index, before, after, sound):
+def expect_timer_edit(expected, index, before, after, sound):
     """Apply just the requested edit to the baseline. Keep every other field."""
     if before == after:
         raise ValueError("the timer must change")
@@ -160,6 +165,8 @@ def expect_timer_edit(expected, actual, index, before, after, sound):
     del items["Item", item]
     items["Item", changed] += 1
 
+
+def ignore_modified(expected, actual):
     # An editor save can change mtime. Require both records to remain present
     # and well formed, and still check creation time, file ID, title and flags.
     for data in (expected, actual):
@@ -170,13 +177,17 @@ def expect_timer_edit(expected, actual, index, before, after, sound):
         del metadata["Timestamp_Modified", stamps[0]]
 
 
-def compare(reference, replay, timer_edit=None):
-    read = puzzle if reference.suffix == ".p2c" else vmf
-    expected, actual = read(reference), read(replay)
+def compare(reference, replay, timer_edit=None, resave=False):
+    if reference.suffix == replay.suffix == ".p2c":
+        expected, actual = puzzle(reference, resave), puzzle(replay, resave)
+    elif timer_edit is not None or resave:
+        raise ValueError("editor comparisons require two P2C inputs")
+    else:
+        expected, actual = vmf(reference), vmf(replay)
     if timer_edit is not None:
-        if read is not puzzle:
-            raise ValueError("--timer-edit requires P2C inputs")
-        expect_timer_edit(expected, actual, *timer_edit)
+        expect_timer_edit(expected, *timer_edit)
+    if timer_edit is not None or resave:
+        ignore_modified(expected, actual)
     success = True
     for name, entries in expected.items():
         missing, extra = entries - actual[name], actual[name] - entries
@@ -192,12 +203,15 @@ def compare(reference, replay, timer_edit=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--timer-edit", type=int, nargs=4, metavar=("INDEX", "BEFORE", "AFTER", "SOUND"),
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resave", action="store_true",
+                      help="allow modification time and equivalent float32 catapult speed spelling")
+    mode.add_argument("--timer-edit", type=int, nargs=4, metavar=("INDEX", "BEFORE", "AFTER", "SOUND"),
                         help="expect a pedestal timer edit, resulting sound flag and new modification timestamp")
     parser.add_argument("reference", type=Path)
     parser.add_argument("replay", type=Path)
     args = parser.parse_args()
     try:
-        raise SystemExit(0 if compare(args.reference, args.replay, args.timer_edit) else 1)
-    except ValueError as exc:
+        raise SystemExit(0 if compare(args.reference, args.replay, args.timer_edit, args.resave) else 1)
+    except (ValueError, OverflowError) as exc:
         parser.error(str(exc))

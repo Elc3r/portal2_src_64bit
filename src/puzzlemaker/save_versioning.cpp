@@ -233,13 +233,13 @@ void WritePuzzle( KeyValues &root, const Chamber &c, const PuzzleFilesInfo_t &in
 	root.UsesEscapeSequences(true);
 	root.SetInt("AppID",PuzzleAppID);
 	root.SetInt("Version",SAVE_FILE_VERSION_NUMBER);
-	root.SetString("Title",info.m_strPuzzleTitle.Get());
-	root.SetString("Description",info.m_strDescription.Get());
 	root.SetUint64("FileID",info.m_uFileID);
 	root.SetUint64("Timestamp_Created",info.m_uTimeStamp_Created);
 	root.SetUint64("Timestamp_Modified",info.m_uTimeStamp_Modified);
 	root.SetFloat("CompileTime",c.compileTime);
 	root.SetInt("Coop",info.m_bIsCoop);
+	root.SetString("Title",info.m_strPuzzleTitle.Get());
+	root.SetString("Description",info.m_strDescription.Get());
 	root.SetInt("PreviewDirty",dirty);
 	WriteGrid(root,c.grid);
 	KeyValues *items = Append(&root,"Items");
@@ -346,6 +346,20 @@ bool ReadPuzzle( KeyValues &root, Chamber &out, PuzzleFilesInfo_t &info, bool &d
 				if ( end == value || *end || !std::isfinite(id) || id < -1 || id > 999 || std::floor(id) != id )
 					return false;
 				if ( id >= 0 ) item.properties["DoorInstanceID"] = std::to_string(int(id));
+			}
+			else if ( !V_stricmp(v->GetName(),"ITEM_PROPERTY_CATAPULT_SPEED") &&
+			          v->GetDataType() == KeyValues::TYPE_FLOAT )
+			{
+				// AdjustCatapultWithHeight uses %g (ELF 0xcfedc). KeyValues
+				// auto-types decimal strings and GetString expands them to %f.
+				// Keep extra precision when another writer supplied more digits.
+				float speed = v->GetFloat();
+				if ( !std::isfinite(speed) ) return false;
+				char value[48];
+				V_snprintf(value,sizeof(value),"%g",speed);
+				if ( std::strtof(value,nullptr) != speed )
+					V_snprintf(value,sizeof(value),"%.9g",speed);
+				item.properties["ITEM_PROPERTY_CATAPULT_SPEED"] = value;
 			}
 			else if ( !reserved )
 				item.properties[v->GetName()] = v->GetString();

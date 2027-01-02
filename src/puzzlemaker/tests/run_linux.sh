@@ -12,7 +12,7 @@ TMPDIR=$(mktemp -d "$HOME/puzzlemaker_bins/tests.XXXXXXXX")
 trap 'rm -rf "$TMPDIR"' EXIT
 export LD_LIBRARY_PATH="$PWD/../../game/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 data=../../game/portal2_dlc2
-for test in save wheel cursor items goo antline_obstacles indicator_panels rail piston panel door vmf assets barrier frame replay shell vmf_chunks; do
+for test in save wheel cursor items goo antline_obstacles indicator_panels rail piston panel door vmf assets barrier frame replay shell complex vmf_chunks; do
     extra=()
     if [[ $test == vmf_chunks ]]; then
         extra=(../public/chunkfile.cpp ../lib/public/linux64/tier2.a)
@@ -29,6 +29,17 @@ for test in save wheel cursor items goo antline_obstacles indicator_panels rail 
         -L../../game/bin -ltier0 -lvstdlib -lpthread -ldl -lz -o "$TMPDIR/$test"
     echo "Running $test"
     case "$test" in
+        complex)
+            "$TMPDIR/complex" "$data/scripts/editoritems.txt" "$TMPDIR/complex.p2c" "$TMPDIR/complex.vmf"
+            if [[ -f ../../game/bin/portal2.fgd && -d ../../game/sdk_content/maps/instances/p2editor ]]; then
+                (
+                    cd ../../game
+                    bin/vbsp_linux -entity_limit 1750 -game "$PWD/portal2" "$TMPDIR/complex.vmf"
+                    test -s "$TMPDIR/complex.prt"
+                    test ! -e "$TMPDIR/complex.lin"
+                    python3 -B ../src/puzzlemaker/tests/check_complex_bsp.py "$TMPDIR/complex.bsp"
+                )
+            fi ;;
         vmf_chunks)
             # CChunkFile writes CRLF. Check every other byte, including
             # repeated outputs, field separators and overlay side lists.

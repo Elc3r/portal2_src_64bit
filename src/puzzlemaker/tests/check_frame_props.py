@@ -72,10 +72,9 @@ def expected_props(path):
                        (rotate(matrix, axis) for axis in axes), map(float, lights[name].split()))
 
 
-def compiled_props(path):
-    data = path.read_bytes()
+def static_props(data):
     if struct.unpack_from("<4si", data) != (b"VBSP", 21):
-        raise ValueError(f"{path} is not a Portal 2 v21 BSP")
+        raise ValueError("Expected a Portal 2 v21 BSP")
     # LUMP_GAME_LUMP contains absolute file offsets. 'sprp' is a
     # multicharacter integer stored little endian (public/gamebspfile.h).
     directory, = struct.unpack_from("<i", data, 8 + 16 * 35)
@@ -100,7 +99,11 @@ def compiled_props(path):
     if start + 72 * count != offset + size:
         raise ValueError("Invalid StaticPropLump_t array size")
     for row in struct.iter_unpack("<6fH5xB12x3f16x", data[start:offset + size]):
-        model = names[row[6]]
+        yield names[row[6]], row
+
+
+def compiled_props(path):
+    for model, row in static_props(path.read_bytes()):
         if not model.startswith(FRAME):
             continue
         if not row[7] & 2:

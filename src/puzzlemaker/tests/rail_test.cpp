@@ -142,7 +142,8 @@ int main( int argc, char **argv )
 	assert(Count(vmf,"$travel_direction 0 0 0") == 1);
 	int64_t e,b,s,o;
 	assert(CountVMF(room,catalog,false,e,b,s,o));
-	assert(e-entities == 6 && b-brushes == 16 && s-sides == 108 && o == overlays);
+	// Each extra track replaces a wall block with three hull brushes.
+	assert(e-entities == 6 && b-brushes == 22 && s-sides == 144 && o == overlays);
 	assert(room.SetProperty(catalog,3,"ITEM_PROPERTY_RAIL_START_ACTIVE","1"));
 	assert(!room.ItemIssues(catalog)[3]);
 	assert(room.SetProperty(catalog,3,"ITEM_PROPERTY_RAIL_START_ACTIVE","0"));

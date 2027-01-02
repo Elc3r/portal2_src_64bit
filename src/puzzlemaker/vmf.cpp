@@ -118,6 +118,7 @@ struct Object
 	const Object *target = nullptr;
 	bool hasDropper = false;
 	Rail rail;
+	std::vector<Cell> recess;
 	string name;
 	Cell origin;
 	const BarrierLayout::Pane *pane = nullptr;
@@ -416,11 +417,20 @@ bool Exporter::Prepare()
 			smallGrid.insert(SurfaceID(line.Position(item,line.first),FaceForNormal(basis.z)));
 			smallGrid.insert(SurfaceID(line.Position(item,line.last),FaceForNormal(Times(basis.z,-1))));
 		}
-		for ( Cell local : def.embedded )
+		// Track VMFs extend behind the mounting surface. Their footprint
+		// follows the handles, including the collapsed single-track lift.
+		if ( type == "ITEM_RAIL_PLATFORM" )
 		{
-			Cell q = item.pos + basis.Apply(local + Cell(0,0,-1));
-			cutouts[{{q.x,q.y,q.z}}] = 0;
+			for ( int t = 0; t <= obj.rail.Length(); ++t )
+				obj.recess.push_back(obj.rail.Position(item,t) + Times(basis.z,-1));
 		}
+		else
+		{
+			for ( Cell local : def.embedded )
+				obj.recess.push_back(item.pos + basis.Apply(local + Cell(0,0,-1)));
+		}
+		for ( Cell q : obj.recess )
+			cutouts[{{q.x,q.y,q.z}}] = 0;
 	}
 
 	IndicatorPanels layout;
@@ -726,20 +736,22 @@ void Exporter::HullSolid( Cell center, Cell size, int face, Cell air, Cell ancho
 void Exporter::EmbeddingHull( const Object &obj )
 {
 	const Definition &def = *obj.def;
-	if ( def.embedded.empty() ) return;
+	if ( obj.recess.empty() ) return;
 	const Item &item = *obj.item;
 	Basis basis(item.angles);
 	std::set<Point> volume;
 	auto include = [&](Cell p) { volume.insert({{p.x,p.y,p.z}}); };
-	for ( Cell local : def.embedded )
-		include(item.pos + basis.Apply(local + Cell(0,0,-1)));
+	for ( Cell p : obj.recess )
+	{
+		include(p);
+		if ( item.type == "ITEM_RAIL_PLATFORM" ) include(p + basis.z);
+	}
 	for ( const OccupiedVoxel &voxel : def.occupied )
 		include(item.pos + basis.Apply(voxel.pos));
 	// The piston generates its occupied voxels dynamically.
 	if ( def.occupied.empty() ) include(item.pos);
-	for ( Cell local : def.embedded )
+	for ( Cell p : obj.recess )
 	{
-		Cell p = item.pos + basis.Apply(local + Cell(0,0,-1));
 		uint8_t &emitted = cutouts[{{p.x,p.y,p.z}}];
 		for ( int i = 0; i < 6; ++i )
 		{

@@ -13,6 +13,7 @@
 #include "assets.h"
 #include "materialsystem/imaterial.h"
 #include "materialsystem/imesh.h"
+#include "tier1/callqueue.h"
 #include "texture_group_names.h"
 #include "vtf/vtf.h"
 #include <cmath>
@@ -107,18 +108,18 @@ struct DrawVertex
 };
 using Triangles = std::vector<DrawVertex>;
 
-void Draw( IMatRenderContext *ctx, IMaterial *material, const Triangles &vertices )
+void DrawTriangles( IMatRenderContext *ctx, const Triangles &vertices )
 {
-	if ( !material || vertices.empty() )
-		return;
-	ctx->Bind(material);
-	int limit = MIN( ctx->GetMaxVerticesToRender(material), ctx->GetMaxIndicesToRender() ) / 3;
-	if ( limit < 1 )
-		return;
-	for ( size_t offset = 0; offset < vertices.size(); )
+	for ( size_t offset = 0; offset + 2 < vertices.size(); )
 	{
-		int count = int(MIN( size_t(limit), (vertices.size()-offset)/3 ));
 		IMesh *mesh = ctx->GetDynamicMesh();
+		// The dynamic mesh can have a larger stride than the material's
+		// minimum format. Size each lock against its actual buffers.
+		int maxVertices, maxIndices;
+		ctx->GetMaxToRender(mesh,false,&maxVertices,&maxIndices);
+		int limit = MIN(maxVertices,maxIndices) / 3;
+		if ( limit < 1 ) return;
+		int count = int(MIN( size_t(limit), (vertices.size()-offset)/3 ));
 		bool normals = (mesh->GetVertexFormat() & VERTEX_NORMAL) != 0;
 		CMeshBuilder builder;
 		builder.Begin( mesh, MATERIAL_TRIANGLES, count );
@@ -135,6 +136,19 @@ void Draw( IMatRenderContext *ctx, IMaterial *material, const Triangles &vertice
 		builder.End();
 		mesh->Draw();
 	}
+}
+
+void DrawQueued( IMaterialSystem *materials, const Triangles &vertices )
+{
+	CMatRenderContextPtr ctx(materials);
+	DrawTriangles(ctx,vertices);
+}
+
+void Draw( IMatRenderContext *ctx, IMaterial *material, const Triangles &vertices )
+{
+	if ( !material || vertices.empty() ) return;
+	ctx->Bind(material);
+	DrawTriangles(ctx,vertices);
 }
 
 void Quad( Triangles &out, Vector center, Vector u, Vector v, Vector normal, Color bottom, Color top )
@@ -1054,8 +1068,18 @@ struct Viewport::Scene
 
 	void DrawScene( IMatRenderContext *ctx )
 	{
+		// All queued dynamic meshes share a fixed per-frame vertex arena.
+		// A full palette can exhaust it even when every individual lock
+		// fits. Queue an owned copy of each opaque batch and stream it
+		// directly on the render thread, after the corresponding bind.
+		ICallQueue *queue = ctx->GetCallQueue();
 		for ( const auto &batch : batches )
-			Draw(ctx,batch.first,batch.second);
+		{
+			if ( !batch.first || batch.second.empty() ) continue;
+			ctx->Bind(batch.first);
+			if ( queue ) queue->QueueCall(DrawQueued,materials,batch.second);
+			else DrawTriangles(ctx,batch.second);
+		}
 	}
 };
 

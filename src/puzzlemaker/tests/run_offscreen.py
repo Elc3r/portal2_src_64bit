@@ -210,7 +210,9 @@ if args.reopen:
     check(originals["input"] == (run / f"{prefix}_input.p2c").read_bytes(), "Input changed")
     for state in ("input", "saved"):
         check(f"Loaded ../sdk_content/puzzles/{prefix}_{state}.p2c" in console, f"Failed to load {state}")
-    check(stable("input") == stable("saved") == stable("again"), "Reopening changed puzzle data")
+    subprocess.run([sys.executable, tests / "compare_retail.py", "--resave",
+                    run / f"{prefix}_input.p2c", run / f"{prefix}_saved.p2c"], check=True)
+    check(stable("saved") == stable("again"), "Second save changed puzzle data")
     check((run / f"{prefix}_saved.vmf").read_bytes() == (run / f"{prefix}_again.vmf").read_bytes(),
           "VMF changed on reload")
     check(compile_chamber("again"), "Failed to compile the reloaded chamber")

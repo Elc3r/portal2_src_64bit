@@ -360,7 +360,9 @@ bool ParseCatalog( KeyValues &root, Catalog &catalog )
 				if ( KeyValues *kv = props->FindKey(p.script) )
 				{
 					std::string key = std::string("ITEM_PROPERTY_") + p.puzzle;
-					def.defaults[key] = kv->GetString("DefaultValue");
+					// The shipped Catapult TargetName misspells DefaultValue.
+					// Use the same fallback as loading a missing v14 property.
+					def.defaults[key] = kv->GetString("DefaultValue",p.loadDefault);
 					def.loadDefaults[key] = p.loadDefault;
 					def.indices[key] = kv->GetInt("Index");
 					if ( p.variable )
