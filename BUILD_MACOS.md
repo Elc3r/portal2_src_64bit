@@ -114,6 +114,19 @@ Launch Portal 2 from Steam. The script forwards Steam arguments, selects the
 No development directory, custom gameinfo, symlinks or steam_appid.txt are
 required. Steam updates or file verification can replace the launch files.
 
+After installing, compare the installed files to the selected local package
+and check the four stock FGD files and the VMF instances referenced by the
+stock Puzzle Maker catalogue, including nested instances.
+
+```sh
+python3 devtools/install_portal2_macos.py --verify
+```
+
+Use the same architecture, configuration and game directory as for installation.
+This read-only check exits with an error on a mismatch. A successful check
+still leaves the in-game preview test below. For editable maps, use the
+[local chamber backup and transfer tool](README.md#back-up-or-transfer-puzzle-maker-chambers).
+
 ### Restore the previous installation
 
 Quit Portal 2, then preview and apply the restore using the same `--game-dir`

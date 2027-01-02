@@ -47,6 +47,30 @@ class InstallerTest(unittest.TestCase):
     def plan(self, restore=False):
         return installer.plan(self.build, self.game, "arm64", restore)
 
+    def test_verify_installed_editor(self):
+        argv = ["installer", "--verify", "--game-dir", str(self.game), "--arch", "arm64"]
+        items = self.game / "portal2_dlc2/scripts/editoritems.txt"
+        folder = self.game / "sdk_content/maps/instances/p2editor"
+        write(items, b'"Name" "instances/p2editor/entrance.vmf"')
+        write(folder / "entrance.vmf", b'"file" "instances/p2editor/door.vmf"')
+        for name in ("base", "halflife2", "portal", "portal2"):
+            write(self.game / f"bin/{name}.fgd", b"stock")
+        with patch.object(installer, "package_dir", return_value=self.build), patch.object(sys, "argv", argv):
+            before = snapshot(self.game)
+            with self.assertRaisesRegex(SystemExit, "differs"):
+                installer.main()
+            self.assertEqual(snapshot(self.game), before)
+            installer.install(self.game, self.plan())
+            with self.assertRaisesRegex(ValueError, "door.vmf"):
+                installer.main()
+            write(folder / "door.vmf", b'"file" "instances/p2editor/entrance.vmf"')
+            before = snapshot(self.game)
+            installer.main()
+            self.assertEqual(snapshot(self.game), before)
+            (self.game / "bin/base.fgd").unlink()
+            with self.assertRaisesRegex(ValueError, "base.fgd"):
+                installer.main()
+
     def test_roundtrip(self):
         stock = snapshot(self.game)
         changes = self.plan()

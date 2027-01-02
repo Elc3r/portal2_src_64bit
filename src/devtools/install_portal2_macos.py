@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -137,6 +138,31 @@ def plan(build, game, arch, restore=False):
     return changes
 
 
+def verify_editor_data(game):
+    """Check stock map inputs that are deliberately absent from the binary package."""
+    for name in ("base", "halflife2", "portal", "portal2"):
+        path = game / "bin" / f"{name}.fgd"
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"Missing or empty map definitions: {path}")
+    items = game / "portal2_dlc2/scripts/editoritems.txt"
+    maps = game / "sdk_content/maps"
+    # Follow the stock catalogue and nested func_instance references. Restrict
+    # matches to local PeTI filenames, even if the user has edited the data.
+    reference = re.compile(rb'"(instances/p2editor/[a-zA-Z0-9_-]+\.vmf)"', re.I)
+    pending = set(reference.findall(items.read_bytes()))
+    if not pending:
+        raise ValueError(f"No Puzzle Maker instances in {items}")
+    seen = set()
+    while pending:
+        name = pending.pop()
+        path = maps / name.decode("ascii")
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"Missing or empty Puzzle Maker instance: {path}")
+        seen.add(name)
+        pending.update(set(reference.findall(path.read_bytes())) - seen)
+    return len(seen)
+
+
 def install(game, changes):
     # Stage on the destination volume. Keep the previous versions until the
     # last rename succeeds, including when updating an existing 64-bit build.
@@ -180,12 +206,20 @@ def main():
     add_arch(parser)
     parser.add_argument("--game-dir", type=Path, default=DEFAULT_GAME, help="Steam Portal 2 directory")
     parser.add_argument("--configuration", choices=("Release", "Debug"), default="Release")
-    parser.add_argument("--restore", action="store_true", help="Revert the installation using the .old backups")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--restore", action="store_true", help="Revert the installation using the .old backups")
+    mode.add_argument("--verify", action="store_true", help="Check installed binaries and stock Puzzle Maker data without writing")
     parser.add_argument("--dry-run", action="store_true", help="Check all files without changing anything")
     args = parser.parse_args()
     game = args.game_dir.expanduser().resolve()
     print(f"Portal 2: {game}")
     changes = plan(package_dir(args.arch, args.configuration), game, args.arch, args.restore)
+    if args.verify:
+        if changes:
+            sys.exit(f"Installation differs from the package at {changes[0][1]}. Run --dry-run for details.")
+        count = verify_editor_data(game)
+        print(f"Installed files match {args.arch} {args.configuration}. Found 4 FGDs and {count} referenced instances.")
+        return
     for src, dst, backup in changes:
         if backup:
             print(f"Backup: {backup.relative_to(game)}")
