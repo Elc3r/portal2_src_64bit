@@ -5,6 +5,9 @@
 
 namespace peti
 {
+inline int EditorBarHeight( int height ) { return MAX(22,height/36); }
+inline int EditorFrameInset( int height ) { return EditorBarHeight(height)-3; }
+
 class CPuzzleMaker final : public IPuzzleMaker
 {
 public:
@@ -173,7 +176,7 @@ private:
 	void Action( int index );
 	void LoadChrome();
 	void UnloadChrome();
-	void DrawChrome( int ox, int oy );
+	void DrawChrome( int ox, int oy, int footerTop );
 	void HoverChrome( int x, int y );
 	bool ClickChrome();
 	void CloseChrome();

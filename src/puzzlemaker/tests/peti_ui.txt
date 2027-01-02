@@ -39,6 +39,19 @@ puzzlemaker_save_dev peti_reconstruct_redone
 Test_RunFrame
 puzzlemaker_load_dev peti_reconstruct_unchecked
 Test_RunFrame
+Test_PuzzleMakerKey h
+Test_PuzzleMakerWheel 4 270 0
+Test_RunFrame
+Test_PuzzleMakerDrag 39 108 490 330
+Test_RunFrame
+Test_PuzzleMakerDrag 923 56 923 56
+Test_RunFrame
+jpeg peti_reconstruct_properties
+Test_RunFrame
+puzzlemaker_save_dev peti_reconstruct_properties
+Test_RunFrame
+puzzlemaker_load_dev peti_reconstruct_properties
+Test_RunFrame
 puzzlemaker_show 0
 Test_Wait 0.4
 quit

@@ -72,7 +72,7 @@ struct Layout
 		top = (h-8*tile)/2 - MAX(4,h/125);
 		grip = MAX(8,h/40);
 		tab = MAX(15,h/40);
-		bar = MAX(22,h/36);
+		bar = EditorBarHeight(h);
 		button = MAX(28,h*45/1000);
 		row = MAX(19,h*27/1000);
 		menuWidth = MIN(w-4,MAX(236,h*346/1000));
@@ -441,7 +441,7 @@ bool CPuzzleMaker::ClickChrome()
 	return true;
 }
 
-void CPuzzleMaker::DrawChrome( int ox, int oy )
+void CPuzzleMaker::DrawChrome( int ox, int oy, int footerTop )
 {
 	Layout l(surface);
 	if ( fontHeight != l.h )
@@ -505,18 +505,22 @@ void CPuzzleMaker::DrawChrome( int ox, int oy )
 	icon(uiTextures[MainMenu],h/64,MAX(l.bar+4,h/26),h/4,h/16,Color(25,25,25,40));
 	if ( show )
 	{
-		const int edge = MAX(4,h/135), corner = l.bar-3;
+		const int edge = MAX(4,h/135), corner = EditorFrameInset(h);
 		rect(0,0,w,edge,panel);
-		rect(w-corner,edge,corner,h/3-edge,panel);
-		rect(w-edge*2,h/3,edge*2,h/3,panel);
-		rect(w-corner,h*2/3,corner,h/3+1,panel);
-		rect(w*3/4,h-corner,w/4-corner,corner,panel);
-		rect(0,h-edge,w*3/4,edge,panel);
-		for ( int i = 0; i < corner; ++i )
+		// The footer owns the full width when a hint or budget is visible.
+		const int upper = MIN(h/3,footerTop), lower = MIN(h*2/3,footerTop);
+		rect(w-corner,edge,corner,upper-edge,panel);
+		rect(w-edge*2,upper,edge*2,lower-upper,panel);
+		rect(w-corner,lower,corner,footerTop-lower,panel);
+		if ( footerTop == h )
 		{
-			rect(w*3/4-i,h-corner+i,1,corner-i,panel);
-			rect(0,edge+i,l.labels[3]+corner-i,1,panel);
+			rect(w*3/4,h-corner,w-w*3/4-corner,corner,panel);
+			rect(0,h-edge,w*3/4,edge,panel);
+			for ( int i = 0; i < corner; ++i )
+				rect(w*3/4-i,h-corner+i,1,corner-i,panel);
 		}
+		for ( int i = 0; i < corner; ++i )
+			rect(0,edge+i,l.labels[3]+corner-i,1,panel);
 		for ( int i = 0; i < 3; ++i )
 		{
 			int a = l.labels[i], width = l.labels[i+1]-a;

@@ -7,7 +7,7 @@ Test_Wait 1
 Test_PuzzleMakerWheel 4 240 0
 Test_PuzzleMakerDrag 31 113 329 293
 Test_RunFrame
-Test_PuzzleMakerDrag 618 56 618 56
+Test_PuzzleMakerDrag 603 56 603 56
 Test_RunFrame
 Test_PuzzleMakerKey k
 Test_RunFrame

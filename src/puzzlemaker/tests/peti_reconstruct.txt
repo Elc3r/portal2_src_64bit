@@ -7,7 +7,7 @@ Test_Wait 1
 Test_PuzzleMakerWheel 4 240 0
 Test_PuzzleMakerDrag 31 113 329 293
 Test_RunFrame
-Test_PuzzleMakerDrag 618 56 618 56
+Test_PuzzleMakerDrag 603 56 603 56
 Test_RunFrame
 puzzlemaker_enable_budget_bar 1
 puzzlemaker_show_budget_numbers 1
@@ -65,7 +65,7 @@ Test_Wait 1
 puzzlemaker_shadows 0
 Test_PuzzleMakerDrag 358 239 358 239
 Test_RunFrame
-Test_PuzzleMakerDrag 618 56 618 56
+Test_PuzzleMakerDrag 603 56 603 56
 Test_RunFrame
 jpeg peti_reconstruct_coop
 Test_Wait 1
@@ -86,15 +86,15 @@ Test_RunFrame
 Test_PuzzleMakerWheel 4 240 0
 Test_PuzzleMakerDrag 31 218 278 319
 Test_RunFrame
-Test_PuzzleMakerDrag 618 112 618 112
+Test_PuzzleMakerDrag 603 112 603 112
 Test_RunFrame
-Test_PuzzleMakerDrag 618 140 618 140
+Test_PuzzleMakerDrag 603 140 603 140
 Test_RunFrame
 puzzlemaker_export peti_reconstruct_fizzler
 Test_Wait 1
 jpeg peti_reconstruct_fizzler
 Test_Wait 1
-Test_PuzzleMakerDrag 618 84 618 84
+Test_PuzzleMakerDrag 603 84 603 84
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_laser
 Test_RunFrame
@@ -109,7 +109,7 @@ Test_RunFrame
 Test_PuzzleMakerWheel 4 240 0
 Test_PuzzleMakerDrag 31 148 387 316
 Test_RunFrame
-Test_PuzzleMakerDrag 618 84 618 84
+Test_PuzzleMakerDrag 603 84 603 84
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_cube
 Test_RunFrame
@@ -140,23 +140,23 @@ Test_RunFrame
 Test_PuzzleMakerWheel 4 240 0
 Test_PuzzleMakerDrag 136 218 234 310
 Test_RunFrame
-Test_PuzzleMakerDrag 618 140 618 140
+Test_PuzzleMakerDrag 603 140 603 140
 Test_RunFrame
-Test_PuzzleMakerDrag 618 169 618 169
+Test_PuzzleMakerDrag 603 169 603 169
 Test_RunFrame
-Test_PuzzleMakerDrag 618 169 618 169
+Test_PuzzleMakerDrag 603 169 603 169
 Test_RunFrame
 Test_PuzzleMakerWheel 4 240 0
 Test_PuzzleMakerDrag 101 218 405 295
 Test_RunFrame
-Test_PuzzleMakerDrag 618 84 618 84
+Test_PuzzleMakerDrag 603 84 603 84
 Test_RunFrame
-Test_PuzzleMakerDrag 618 112 618 112
+Test_PuzzleMakerDrag 603 112 603 112
 Test_RunFrame
 Test_PuzzleMakerWheel 4 240 0
 Test_PuzzleMakerDrag 66 288 324 328
 Test_RunFrame
-Test_PuzzleMakerDrag 618 84 618 84
+Test_PuzzleMakerDrag 603 84 603 84
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_platforms
 Test_RunFrame
@@ -169,9 +169,9 @@ Test_Wait 1
 Test_PuzzleMakerWheel 4 240 0
 Test_PuzzleMakerDrag 66 218 316 279
 Test_RunFrame
-Test_PuzzleMakerDrag 618 140 618 140
+Test_PuzzleMakerDrag 603 140 603 140
 Test_RunFrame
-Test_PuzzleMakerDrag 618 84 618 84
+Test_PuzzleMakerDrag 603 84 603 84
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_glass
 Test_RunFrame
@@ -179,7 +179,7 @@ puzzlemaker_export peti_reconstruct_glass
 Test_Wait 1
 jpeg peti_reconstruct_glass
 Test_Wait 1
-Test_PuzzleMakerDrag 618 55 618 55
+Test_PuzzleMakerDrag 603 55 603 55
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_grate
 Test_RunFrame

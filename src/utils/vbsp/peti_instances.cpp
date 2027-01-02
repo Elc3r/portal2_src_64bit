@@ -130,6 +130,23 @@ static void RemovePetiRecorder( CMapFile &instance )
 	recorder->epairs = nullptr;
 }
 
+// The SDK places the switch on top of its invisible no-portal volume.
+// switch001's mesh starts at its origin. Seat just the prop on the tile
+// in instance space, before VBSP transforms both the origin and its key.
+static void FixPetiPedestal( CMapFile &instance )
+{
+	for ( int i = 0; i < instance.num_entities; ++i )
+	{
+		entity_t &ent = instance.entities[i];
+		if ( Q_stricmp( ValueForKey( &ent, "classname" ), "prop_button" ) ||
+		     Q_stricmp( ValueForKey( &ent, "targetname" ), "button" ) ||
+		     ent.origin != Vector( -48, 0, -56 ) )
+			continue;
+		ent.origin.z = -64;
+		SetKeyValue( &ent, "origin", "-48 0 -64" );
+	}
+}
+
 const char *PreparePetiInstance( CMapFile &instance, const char *path, GameData &gameData )
 {
 	const char prefix[] = "instances/p2editor/";
@@ -142,6 +159,8 @@ const char *PreparePetiInstance( CMapFile &instance, const char *path, GameData 
 
 	if ( !Q_stricmp( file, "global_pti_ents.vmf" ) && !gameData.ClassForName( "playtest_manager" ) )
 		RemovePetiRecorder( instance );
+	if ( !Q_stricmp( file, "pedestal_button.vmf" ) )
+		FixPetiPedestal( instance );
 	FixPetiEntrance( instance, file );
 	return file;
 }

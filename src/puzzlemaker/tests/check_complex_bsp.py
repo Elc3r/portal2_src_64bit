@@ -182,6 +182,10 @@ def verify(path):
         device = one(kind)
         sender = device["targetname"]
         if kind == "prop_button":
+            # Cell (5,7,1), yaw zero. The invisible portal blocker extends
+            # eight units above the tile and must not lift the switch.
+            if tuple(map(float, device["origin"].split())) != (656, 960, 128):
+                raise ValueError(f"Pedestal not seated on the floor: {device['origin']}")
             if device["Delay"] != "4":
                 raise ValueError("Expected a four-second pedestal timer")
             pedestal = sender.split("-")[0]

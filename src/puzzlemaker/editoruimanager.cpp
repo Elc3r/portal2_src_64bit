@@ -175,18 +175,23 @@ std::wstring OptionValue( vgui::IVGUILocalize *localize, const Option &option, i
 }
 
 const int optionHeight = 28;
-int OptionWidth( int w ) { return clamp(w/3,236,336); }
+struct OptionLayout
+{
+	int width, left, top;
+	OptionLayout( int w, int h )
+		: width(clamp(w/3,236,336)), left(w-width-EditorFrameInset(h)-8),
+		  top(MAX(44,EditorBarHeight(h)+8)) {}
+};
 }
 
 bool CPuzzleMaker::ClickOption()
 {
-	if ( mouseY < 44 ) return false;
 	int w,h;
 	surface->GetScreenSize(w,h);
-	int optionWidth = OptionWidth(w);
-	int x = mouseX - (w-optionWidth-8);
-	if ( x < 0 || x >= optionWidth ) return false;
-	size_t index = (mouseY-44)/optionHeight;
+	const OptionLayout layout(w,h);
+	int x = mouseX - layout.left;
+	if ( x < 0 || x >= layout.width || mouseY < layout.top ) return false;
+	size_t index = (mouseY-layout.top)/optionHeight;
 	if ( selected < 0 )
 	{
 		if ( selection.empty() || index >= ARRAYSIZE(faceActions) ) return false;
@@ -594,13 +599,16 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 		if ( sizeof(wchar_t) == 2 && lo && (text[lo-1] & 0xfc00) == 0xd800 ) --lo;
 		surface->DrawUnicodeString((text.substr(0,lo)+L"...").c_str());
 	};
-	const int optionWidth = OptionWidth(w);
+	const OptionLayout layout(w,h);
+	const int optionWidth = layout.width;
+	const int textHeight = surface->GetFontTall(font);
+	const int textInset = MAX(0,(optionHeight-1-textHeight)/2);
 	const Color ink(22,33,42,235), blue(49,163,221,255), orange(255,154,54,255);
 	if ( context.empty() && selected >= 0 )
 	{
 		const Item &item = chamber.items[selected];
 		const Definition &def = catalog.at(item.type);
-		int x = w-optionWidth-8, y = 44;
+		int x = layout.left, y = layout.top;
 		ExtentOptions extents = {};
 		if ( item.type == "ITEM_RAIL_PLATFORM" || IsBarrier(item) ) extents.Read(chamber,selected);
 		for ( const Option *option : Options(def) )
@@ -610,54 +618,28 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 			int value = option->key ? Value(item,def,*option) : extents.Field(*option);
 			std::wstring text = OptionValue(localize,*option,value);
 			int valueWidth = MIN(width(text),optionWidth/2-18);
-			label(x+8,y+5,14,L"-");
-			label(x+23,y+5,optionWidth-54-valueWidth,OptionLabel(localize,*option));
-			label(x+optionWidth-23-valueWidth,y+5,valueWidth,text);
-			label(x+optionWidth-15,y+5,14,L"+");
+			label(x+8,y+textInset,14,L"-");
+			label(x+23,y+textInset,optionWidth-54-valueWidth,OptionLabel(localize,*option));
+			label(x+optionWidth-23-valueWidth,y+textInset,valueWidth,text);
+			label(x+optionWidth-15,y+textInset,14,L"+");
 			y += optionHeight;
 		}
 	}
 	else if ( context.empty() && !selection.empty() )
 	{
-		int x = w-optionWidth-8, y = 44;
+		int x = layout.left, y = layout.top;
 		const wchar_t *keys[] = { L"-",L"+",L"O" };
 		int index = 0;
 		for ( const Caption &action : faceActions )
 		{
 			bool over = mouseX >= x && mouseX < x+optionWidth && mouseY >= y && mouseY < y+optionHeight;
 			rect(x,y,optionWidth,optionHeight-1,over ? blue : ink);
-			label(x+10,y+5,optionWidth-36,CaptionText(localize,action));
-			label(x+optionWidth-18,y+5,16,keys[index++]);
+			label(x+10,y+textInset,optionWidth-36,CaptionText(localize,action));
+			label(x+optionWidth-18,y+textInset,16,keys[index++]);
 			y += optionHeight;
 		}
 	}
 
-	ConVar *bar = cvars ? cvars->FindVar("puzzlemaker_enable_budget_bar") : nullptr;
-	ConVar *numbers = cvars ? cvars->FindVar("puzzlemaker_show_budget_numbers") : nullptr;
-	const bool showBar = bar && bar->GetBool(), showNumbers = numbers && numbers->GetBool();
-	if ( (showBar || showNumbers) && budget.progress < 0 ) budget = chamber.MeasureBudget(catalog);
-	if ( showBar )
-	{
-		rect(0,h-34,w,4,ink);
-		const Color fill = budget.peak > 1 ? Color(235,65,57,255) : budget.peak > 0.7f ? orange : blue;
-		rect(0,h-34,int(w*MIN(1.0f,budget.progress)),4,fill);
-	}
-	if ( showNumbers )
-	{
-		// The diagnostic labels are normalized fractions, including the
-		// unweighted average and the weighted progress used by the bar.
-		const char *names[] = { "Edict", "Brush", "BrushSide", "Overlay", "Average", "Progress" };
-		const int row = surface->GetFontTall(font)+4;
-		const int top = h-34-2*row;
-		rect(0,top,w,2*row,ink);
-		for ( int i = 0; i < 6; ++i )
-		{
-			float value = i < 4 ? budget.fractions[i] : i == 4 ? budget.mean : budget.progress;
-			char text[64];
-			V_snprintf(text,sizeof(text),"%s: %g",names[i],value);
-			label(10+(i%3)*w/3,top+2+(i/3)*row,w/3-14,Translate(localize,"",text));
-		}
-	}
 	std::wstring hint;
 	if ( selected >= 0 )
 	{
@@ -680,12 +662,43 @@ void CPuzzleMaker::RenderPuzzleMakerUI( int ox, int oy )
 		const char *stage = step == PUZZLE_COMPILE_VBSP ? "VBSP" : step == PUZZLE_COMPILE_VVIS ? "VVIS" : "VRAD";
 		hint = Translate(localize,"",stage)+L"  "+std::to_wstring(int(progress*100))+L"%    Esc";
 	}
+	int footerTop = h;
 	if ( !hint.empty() )
 	{
-		rect(0,h-30,w,30,ink);
-		label(10,h-24,w-20,hint);
+		const int height = MAX(30,textHeight+6);
+		footerTop -= height;
+		rect(0,footerTop,w,height,ink);
+		label(10,footerTop+(height-textHeight)/2,w-20,hint);
 	}
-	DrawChrome(ox,oy);
+
+	ConVar *bar = cvars ? cvars->FindVar("puzzlemaker_enable_budget_bar") : nullptr;
+	ConVar *numbers = cvars ? cvars->FindVar("puzzlemaker_show_budget_numbers") : nullptr;
+	const bool showBar = bar && bar->GetBool(), showNumbers = numbers && numbers->GetBool();
+	if ( (showBar || showNumbers) && budget.progress < 0 ) budget = chamber.MeasureBudget(catalog);
+	if ( showBar )
+	{
+		footerTop -= 4;
+		rect(0,footerTop,w,4,ink);
+		const Color fill = budget.peak > 1 ? Color(235,65,57,255) : budget.peak > 0.7f ? orange : blue;
+		rect(0,footerTop,int(w*MIN(1.0f,budget.progress)),4,fill);
+	}
+	if ( showNumbers )
+	{
+		// The diagnostic labels are normalized fractions, including the
+		// unweighted average and the weighted progress used by the bar.
+		const char *names[] = { "Edict", "Brush", "BrushSide", "Overlay", "Average", "Progress" };
+		const int row = textHeight+4;
+		footerTop -= 2*row;
+		rect(0,footerTop,w,2*row,ink);
+		for ( int i = 0; i < 6; ++i )
+		{
+			float value = i < 4 ? budget.fractions[i] : i == 4 ? budget.mean : budget.progress;
+			char text[64];
+			V_snprintf(text,sizeof(text),"%s: %g",names[i],value);
+			label(10+(i%3)*w/3,footerTop+2+(i/3)*row,w/3-14,Translate(localize,"",text));
+		}
+	}
+	DrawChrome(ox,oy,footerTop);
 }
 
 void CPuzzleMaker::ClearSelection()

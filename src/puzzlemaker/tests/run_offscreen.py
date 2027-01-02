@@ -490,6 +490,9 @@ if args.errors:
     sys.exit(0)
 if args.ui:
     check_frames("idle", "toolbar", "palette", "hover", "file")
+    check_frames("properties", mode="--properties")
+    props = (run / f"{prefix}_properties.p2c").read_text()
+    check(re.search(r'"ITEM_PROPERTY_TIMER_DELAY"\s+"4"', props), "Timer increment missed the visible +")
     for action, mode in (("checked", 1), ("unchecked", 0), ("redone", 1)):
         data = (run / f"{prefix}_{action}.p2c").read_text()
         check(re.search(rf'"Coop"\s+"{mode}"', data), f"Incorrect co-op state after {action}")

@@ -89,6 +89,20 @@ static int HeartPixels( const ContextFrame &frame, int x0, int y0 )
 
 int main( int argc, char **argv )
 {
+	if ( argc == 3 && !std::strcmp(argv[1],"--properties") )
+	{
+		Frame frame(argv[2]);
+		// The frame must stop above the hint, including its thick lower
+		// right corner. Leave a gap between the property rows and rim.
+		const auto pixel = [&](int x, int y) { return frame.data[y*frame.width+x]; };
+		if ( pixel(740,537) > 120 || pixel(954,529) > 120 ||
+		     pixel(937,81) < 180 || pixel(912,77) > 120 )
+		{
+			std::fprintf(stderr,"Editor frame overlaps the properties or footer\n");
+			return 1;
+		}
+		return 0;
+	}
 	if ( argc == 4 && !std::strcmp(argv[1],"--goo") )
 	{
 		ContextFrame dry(argv[2]), flooded(argv[3]);

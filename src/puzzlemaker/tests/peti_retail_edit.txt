@@ -8,7 +8,7 @@ Test_RunFrame
 Test_PuzzleMakerWheel 4 240 0
 Test_PuzzleMakerDrag 31 113 329 293
 Test_RunFrame
-Test_PuzzleMakerDrag 618 56 618 56
+Test_PuzzleMakerDrag 603 56 603 56
 Test_RunFrame
 Test_PuzzleMakerKey k
 Test_RunFrame
@@ -30,7 +30,7 @@ jpeg peti_reconstruct_glass
 Test_Wait 0.5
 Test_PuzzleMakerDrag 295 299 295 299
 Test_RunFrame
-Test_PuzzleMakerDrag 618 55 618 55
+Test_PuzzleMakerDrag 603 55 603 55
 Test_RunFrame
 puzzlemaker_save_dev peti_reconstruct_grate
 Test_RunFrame
