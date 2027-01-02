@@ -5532,6 +5532,10 @@ void Host_Shutdown(void)
 		return;
 	}
 	shutting_down = true;
+
+	// A test can still be waiting for a checkpoint when the window closes.
+	// Release its file before the filesystem interface is disconnected.
+	GetTestScriptMgr()->Term();
 	
 	if( g_pDebugInputThread )
 	{

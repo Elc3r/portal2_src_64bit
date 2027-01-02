@@ -765,9 +765,18 @@ if preview:
         check(0 <= enabled < disabled, "Helper did not activate and reset during flight")
         print(f"Vertical launch, helper activation and reset passed. Peak view height {max(heights):.2f}")
         sys.exit(0)
-    before, cancel, after = console.partition("[PuzzleMaker] Canceled VBSP")
-    check(cancel and f"{name}.vmf" in before and f"{name}.vmf" in after,
-          "Did not cancel the first compile and restart the same chamber")
+    remaining = console
+    for stage in ("VBSP", "VVIS", "VRAD"):
+        attempt, cancel, remaining = remaining.partition(f"[PuzzleMaker] Canceled {stage}")
+        check(cancel and f"{name}.vmf" in attempt, f"Did not cancel {stage} for the same chamber")
+        if stage != "VBSP":
+            check(f"Valve Software - {stage.lower()}.exe" in attempt, f"No live {stage} output before Escape")
+            check(f"[PuzzleMaker] Running {stage} at " in attempt, f"Missed {stage} midpoint")
+        check("Host_NewGame on map puzzlemaker/0/" not in attempt, "Loaded a canceled preview")
+    check(f"{name}.vmf" in remaining and f"Host_NewGame on map puzzlemaker/0/{name}" in remaining,
+          "Did not retry and load the chamber after canceling VRAD")
+    for stage in ("vbsp", "vvis", "vrad"):
+        check(f"Valve Software - {stage}.exe" in remaining, f"Retry skipped {stage}")
     # Check the compiled overlay accessors. The toggle can fire successfully
     # even when VBSP drops an overlay or it has a different target name.
     offset, length = struct.unpack_from("<ii", bsp, 8)  # LUMP_ENTITIES
@@ -812,7 +821,7 @@ if preview:
     check(times[2] == times[3] and 3.9 <= times[-1] - times[3] <= 4.5, f"Unexpected four-second door cycle {times}")
     check((run / f"{prefix}_spawn.jpg").read_bytes().startswith(b"\xff\xd8"), "Missing spawn screenshot")
     check_frames("closed", "opened", "timeout", mode="--exit-panel")
-    print("Editor, VBSP cancellation and retry, compilers, entrance walk, button, indicators and timed door cycle passed")
+    print("Editor, VBSP/VVIS/VRAD cancellation and retry, entrance walk, button, indicators and timed door cycle passed")
     sys.exit(0)
 
 for event in ("Editor visible", "Saved ../sdk_content/puzzles/", "Loaded ../sdk_content/puzzles/",
@@ -872,10 +881,14 @@ for name, trigger in (("fizzler", "trigger_portal_cleanser"), ("laser", "trigger
           f"Incorrect {name} row count")
     check(field.count("barrier_hazard_base.vmf") == 1 and field.count("instance:hazard_model_close_rl;Trigger") == 2,
           f"Incorrect {name} relay count")
+nozzle = {item["Type"]: item for item in saved_items("nozzle")[1]}
 gel = {item["Type"]: item for item in saved_items("gel")[1]}
-check(gel["ITEM_PAINT_SPLAT"]["VoxelPos"] == "3 2 0" and
-      gel["ITEM_DROPPER_PAINT"]["VoxelPos"] == "3 5 2" and
-      gel["ITEM_DROPPER_PAINT"]["LocalPos"] == "0 0 0" and gel["ITEM_DROPPER_PAINT"]["Angles"] == "-90 90 0",
+# Moving from the ceiling to the back wall preserves the tangent -X forward axis.
+dropper = nozzle["ITEM_DROPPER_PAINT"]
+check(dropper["VoxelPos"] == "3 5 2" and dropper["LocalPos"] == "0 0 0" and
+      dropper["Angles"] == "0 180 -90", "Incorrect wall mounting transform")
+check(nozzle["ITEM_PAINT_SPLAT"]["VoxelPos"] != gel["ITEM_PAINT_SPLAT"]["VoxelPos"] and
+      gel["ITEM_PAINT_SPLAT"]["VoxelPos"] == "3 2 0" and gel["ITEM_DROPPER_PAINT"] == dropper,
       "Moving the splat did not preserve the wall dispenser")
 spray = (run / f"{prefix}_gel.vmf").read_text()
 check("paint_dropper.vmf" in spray and "$paint_type 2" in spray and "$max_blob_speed 387.298" in spray,

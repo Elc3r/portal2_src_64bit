@@ -1,4 +1,5 @@
-Test_Wait 6
+Test_WaitForCheckPoint FinishedMapLoad
+Test_Wait 2
 developer 0
 gameui_hide
 puzzlemaker_show 1
@@ -17,6 +18,14 @@ Test_RunFrame
 puzzlemaker_load_dev peti_reconstruct_preview
 Test_RunFrame
 puzzlemaker_compile_and_preview
+Test_PuzzleMakerKey escape
+Test_RunFrame
+puzzlemaker_compile_and_preview
+Test_PuzzleMakerWaitForStage VVIS
+Test_PuzzleMakerKey escape
+Test_RunFrame
+puzzlemaker_compile_and_preview
+Test_PuzzleMakerWaitForStage VRAD
 Test_PuzzleMakerKey escape
 Test_RunFrame
 puzzlemaker_compile_and_preview

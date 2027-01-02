@@ -323,6 +323,36 @@ CON_COMMAND_F( Test_PuzzleMakerKey, "Test_PuzzleMakerKey button", FCVAR_CLIENTDL
 	g_pPuzzleMaker->OnKeyCodeReleased( code );
 }
 
+// VVIS can finish between two software-rendered frames. Poll through the
+// normal progress API until a running tool reaches the midpoint, so the
+// next testscript command can send Escape without guessing a frame delay.
+CON_COMMAND_F( Test_PuzzleMakerWaitForStage, "Test_PuzzleMakerWaitForStage VVIS|VRAD", FCVAR_CLIENTDLL | FCVAR_HIDDEN )
+{
+	if ( args.ArgC() != 2 || !CommandLine()->FindParm( "-testscript" ) || !g_pPuzzleMaker->IsVisible() )
+		return;
+
+	PuzzleCompileSteps target;
+	if ( !V_stricmp( args[1], "VVIS" ) ) target = PUZZLE_COMPILE_VVIS;
+	else if ( !V_stricmp( args[1], "VRAD" ) ) target = PUZZLE_COMPILE_VRAD;
+	else return;
+
+	const double deadline = Plat_FloatTime() + 60.0;
+	while ( g_pPuzzleMaker->IsCompiling() && Plat_FloatTime() < deadline )
+	{
+		PuzzleCompileSteps stage;
+		float progress = g_pPuzzleMaker->GetCurrentCompileProgress( NULL, NULL, &stage );
+		if ( stage > target || !g_pPuzzleMaker->IsCompiling() )
+			break;
+		if ( stage == target && progress >= 0.5f )
+		{
+			Msg( "[PuzzleMaker] Running %s at %.3f\n", args[1], progress );
+			return;
+		}
+		ThreadSleep( 1 );
+	}
+	Warning( "[PuzzleMaker] Missed compile stage %s\n", args[1] );
+}
+
 // Exercise the My Chambers migration entry point without Steam. Only the
 // fixture bearing the running offscreen script's basename may be replaced.
 CON_COMMAND_F( Test_PuzzleMakerUpgrade, "Upgrade the offscreen legacy puzzle", FCVAR_CLIENTDLL | FCVAR_HIDDEN )
