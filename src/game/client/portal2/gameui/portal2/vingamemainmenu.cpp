@@ -653,7 +653,7 @@ void InGameMainMenu::OnCommand( const char *command )
 		engine->ExecuteClientCmd( "gameui_hide" );
 		SetGameUIActiveSplitScreenPlayerSlot( iOldSlot );
 #if defined( PORTAL2_PUZZLEMAKER )
-		if ( g_pPuzzleMaker->GetActive() && g_pInputSystem->IsSteamControllerActive() )
+		if ( g_pPuzzleMaker->GetActive() && g_pPuzzleMaker->IsVisible() && g_pInputSystem->IsSteamControllerActive() )
 		{
 			g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_PUZZLEMAKER );
 			int w, h;
@@ -1303,7 +1303,7 @@ void InGameMainMenu::OnClose()
 	Unpause();
 
 #if defined( PORTAL2_PUZZLEMAKER )
-	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, g_pPuzzleMaker->GetActive()?GAME_ACTION_SET_PUZZLEMAKER:GAME_ACTION_SET_FPSCONTROLS );
+	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, ( g_pPuzzleMaker->GetActive() && g_pPuzzleMaker->IsVisible() ) ? GAME_ACTION_SET_PUZZLEMAKER : GAME_ACTION_SET_FPSCONTROLS );
 #else
 	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_FPSCONTROLS );
 #endif // PORTAL2_PUZZLEMAKER

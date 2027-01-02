@@ -173,18 +173,11 @@ void CPuzzleMakerMenu::Activate()
 		}
 	}
 
-	if ( g_pInputSystem->IsSteamControllerActive() )
-	{
-		g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_PUZZLEMAKER );
-
-		if ( ::input->GetLastUsedInput() == LASTINPUT_STEAMCONTROLLER )
-		{
-			// Start the mouse in a reasonable position
-			int w, h;
-			engine->GetScreenSize( w, h );
-			g_pInputSystem->SetCursorPosition( w >> 1, h >> 1 );
-		}
-	}
+	// The editor layout maps the D-pad to scrolling and Cancel to Undo.
+	// Keep menu navigation until we actually enter the editor.
+	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
+	if ( Panel *pButton = m_ActiveControl ? m_ActiveControl : FindChildByName( "BtnPlayTestChambers" ) )
+		pButton->NavigateTo();
 
 	UpdateFooter();
 }
@@ -338,14 +331,6 @@ void CPuzzleMakerMenu::UpdateSpinner( void )
 
 vgui::Panel *CPuzzleMakerMenu::NavigateBack( void )
 {
-	if ( g_pInputSystem->IsSteamControllerActive() )
-	{
-		g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_FPSCONTROLS );
-
-		int w, h;
-		engine->GetScreenSize( w, h );
-		g_pInputSystem->SetCursorPosition( w * 0.25, h >> 1 );
-	}
 	BASEMODPANEL_SINGLETON.SetCommunityMapQueueMode( QUEUEMODE_INVALID );
 	BASEMODPANEL_SINGLETON.SetForceUseAlternateTileSet( false );
 	BASEMODPANEL_SINGLETON.GetTransitionEffectPanel()->SetExpectedDirection( false, WT_EDITORMAINMENU );

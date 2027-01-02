@@ -978,10 +978,7 @@ void MainMenu::OnOpen()
 	SetFooterState();
 
 #ifndef NO_STEAM
-	if ( g_pInputSystem->IsSteamControllerActive() )
-	{
-		g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
-	}
+	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
 #endif
 
 #if !defined( _GAMECONSOLE ) && !defined( PORTAL2 )
@@ -1035,15 +1032,7 @@ CEG_NOINLINE void MainMenu::Activate()
 	}
 
 #ifndef NO_STEAM
-	if ( g_pInputSystem->IsSteamControllerActive() )
-	{
-		g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
-	}
-	else
-	{
-		Msg( "Didn't find Active Steam Controller to Load Menu Controls\n");
-
-	}
+	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
 #endif
 
 }

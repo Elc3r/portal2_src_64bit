@@ -602,10 +602,7 @@ void RateMapDialog::Activate()
 
 	m_flTransitionStartTime = 0;
 
-	if ( g_pInputSystem->IsSteamControllerActive() )
-	{
-		g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_PUZZLEMAKER );
-	}
+	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
 
 	UpdateFooter();
 }

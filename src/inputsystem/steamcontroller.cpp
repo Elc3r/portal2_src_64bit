@@ -387,15 +387,11 @@ static void InitDigitalMenuActions()
 		return;
 	}
 
+	// A handle lookup can be retried while a key is down. Keep the static
+	// button state until polling has posted the matching release.
 	for ( int i = 0; i != ARRAYSIZE( g_DigitalMenuActions ); ++i )
 	{
 		g_DigitalMenuActions[i].handle = steamapicontext->SteamController()->GetDigitalActionHandle( g_DigitalMenuActions[i].strName );
-
-		// Init the button state array 
-		for( int j=0; j<STEAM_CONTROLLER_MAX_COUNT; j++ )
-		{
-			g_DigitalMenuActions[i].bState[j] = false;
-		}
 	}
 
 	for ( int i = 0; i != ARRAYSIZE( g_AnalogActions ); ++i )
@@ -446,8 +442,17 @@ void CInputSystem::PollSteamControllers( void )
 	steamapicontext->SteamController()->RunFrame();
 
 	uint64 nControllerHandles[STEAM_CONTROLLER_MAX_COUNT];
+#if defined( PLATFORM_OSX ) && defined( PLATFORM_64BITS )
+	const uint32 previousCount = MIN( m_unNumConnected, (uint32)STEAM_CONTROLLER_MAX_COUNT );
+#endif
 	m_unNumConnected = steamapicontext->SteamController()->GetConnectedControllers( nControllerHandles );
 #if defined( PLATFORM_OSX ) && defined( PLATFORM_64BITS )
+	for ( uint32 slot = m_unNumConnected; slot < previousCount; ++slot )
+	{
+		ClearOSXSteamMenuButtons( slot );
+		m_bSteamMenuSyncPending[slot] = false;
+		m_nSteamMenuWaitRelease[slot] = 0;
+	}
 	m_controllerGlyphs.Update( nControllerHandles, m_unNumConnected, GetSteamInputType );
 	memset( m_bSteamInputSlotActive, 0, sizeof( m_bSteamInputSlotActive ) );
 #endif
@@ -496,14 +501,9 @@ void CInputSystem::PollSteamControllers( void )
 
 	if ( m_unNumConnected > 0 )
 	{
-		static bool g_bInitialized = false;
-		if ( g_bInitialized == false )
-		{
-			InitDigitalMenuActions();
-			g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
-			g_bInitialized = true;
-		}
 #if defined( PLATFORM_OSX ) && defined( PLATFORM_64BITS )
+		// The UI can request a layout before the first pad connects. Use
+		// that pending layout below, including any split-screen overrides.
 		if ( !FindActionSetHandle( GAME_ACTION_SET_MENUCONTROLS ) || !g_DigitalMenuActions[0].handle )
 		{
 			InitDigitalMenuActions();
@@ -665,9 +665,11 @@ void CInputSystem::PollSteamControllers( void )
 						m_nSteamMenuWaitRelease[j] &= ~actionBit;
 					continue;
 				}
-				if ( data.bActive && data.bState != action.bState[msgSlot] )
+				// Changing layouts can deactivate an action before its key-up.
+				const bool pressed = data.bActive && data.bState;
+				if ( pressed != action.bState[msgSlot] )
 				{
-					action.bState[msgSlot] = data.bState;
+					action.bState[msgSlot] = pressed;
 					ButtonCode_t buttonCode = ButtonCodeToJoystickButtonCode( action.buttonCode, msgSlot );
 					if ( action.bState[msgSlot] )
 						PostButtonPressedEvent( IE_ButtonPressed, m_nLastSampleTick, buttonCode, buttonCode );
@@ -677,6 +679,14 @@ void CInputSystem::PollSteamControllers( void )
 			}
 		}
 #else
+		static bool g_bInitialized = false;
+		if ( g_bInitialized == false )
+		{
+			InitDigitalMenuActions();
+			g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
+			g_bInitialized = true;
+		}
+
 		// For each digital action
 		for ( int i = 0; i != ARRAYSIZE( g_DigitalMenuActions ); ++i )
 		{

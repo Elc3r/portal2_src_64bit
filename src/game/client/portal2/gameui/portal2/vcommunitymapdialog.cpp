@@ -660,23 +660,6 @@ void CommunityMapItem::ViewMapInWorkshop( void )
 				data.pfnOkCallback = CommunityMapDialog::FixFooter;
 				confirmation->SetUsageData(data);
 			}
-			if ( g_pInputSystem->IsSteamControllerActive() )
-			{
-				g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_FPSCONTROLS );
-				int w, h;
-				engine->GetScreenSize( w, h );
-				g_pInputSystem->SetCursorPosition( w * 0.25, h >> 1 );
-			}
-		}
-		else
-		{
-			if ( g_pInputSystem->IsSteamControllerActive() )
-			{
-				g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_PUZZLEMAKER );
-				int w, h;
-				engine->GetScreenSize( w, h );
-				g_pInputSystem->SetCursorPosition( w * 0.25, h >> 1 );
-			}
 		}
 #endif // !NO_STEAM
 	}
@@ -1116,6 +1099,7 @@ void CommunityMapDialog::OnCommand( char const *szCommand )
 void CommunityMapDialog::Activate()
 {
 	BaseClass::Activate();
+	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
 
 	g_CommunityCoopManager.ClearPartnerHistory();
 	
@@ -1204,23 +1188,6 @@ void CommunityMapDialog::HandleYbutton()
 			data.bOkButtonEnabled = true;
 			data.pfnOkCallback = CommunityMapDialog::FixFooter;
 			confirmation->SetUsageData(data);
-		}
-		if ( g_pInputSystem->IsSteamControllerActive() )
-		{
-			g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_FPSCONTROLS );
-			int w, h;
-			engine->GetScreenSize( w, h );
-			g_pInputSystem->SetCursorPosition( w * 0.5, h >> 1 );
-		}
-	}
-	else
-	{
-		if ( g_pInputSystem->IsSteamControllerActive() )
-		{
-			g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_PUZZLEMAKER );
-			int w, h;
-			engine->GetScreenSize( w, h );
-			g_pInputSystem->SetCursorPosition( w * 0.5, h >> 1 );
 		}
 	}
 #endif // !NO_STEAM

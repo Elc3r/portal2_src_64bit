@@ -278,6 +278,7 @@ void CPuzzleMakerMyChambers::ShowPuzzleInformation( bool bShow )
 void CPuzzleMakerMyChambers::Activate()
 {
 	BaseClass::Activate();
+	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
 
 	// FIXME: This was acting as a catch-all for refreshing the puzzle list when returning from a sub-menu
 	//		  We need to convert those cases to use the "RefreshList" message from the sub-menus

@@ -202,15 +202,13 @@ void CPuzzleMakerSaveDialog::ApplySchemeSettings( IScheme *pScheme )
 	InitializeText();
 
 	UpdateFooter();
-
-	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_PUZZLEMAKER );
-
 }
 
 
 void CPuzzleMakerSaveDialog::Activate()
 {
 	BaseClass::Activate();
+	g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
 	UpdateFooter();
 }
 
