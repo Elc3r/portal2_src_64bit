@@ -913,3 +913,8 @@ The final build artifacts are in ~/puzzlemaker_bins/warning_fix/complete on the 
 - [x] Added read-only installer --verify. On an isolated stock APFS copy it matched all 35 installed package files and located four FGD files and 95 distinct catalogue and nested instances. Installed and restored twice. All 3,741 stock hashes and modes matched afterwards. Only the two original launcher backups remained. Repeat restore planned zero changes.
 - [x] The installed VBSP, VVIS and VRAD built a solo map in the isolated copy. The entry checks passed with 160 visibility clusters, 303338 HDR samples and 129 VHV files. No game launch on the clean Mac build or changes to the live installation. The local Mac logs are under p0/clean-dist. This covers the local build and installer, excluding public distribution and first launch on another Mac.
 - [x] All 14 Python tests passed on M1 and Linux. The Linux x86-64 build completed all 67 targets and all 20 editor suites passed, including 15 VMF round trips. Logs are in ~/puzzlemaker_bins/delivery.
+
+### Workshop storage loss after cloud staging
+
+- [x] Reproduced a null ISteamRemoteStorage call in the previous PublishFile update path with GCC UBSan after two successful simulated cloud writes. PublishFile now returns false after the existing error dialog when storage is unavailable. New submissions also require SteamUtils for the app ID.
+- [x] Linux x86-64 Steamworks client rebuilt and linked. An isolated harness compiled the actual PublishFile body with fake Steam and UI services. All eight cases passed across new submissions and updates with storage missing, context missing, utilities missing and all services present. No live uploads. Logs and harness are under ~/puzzlemaker_bins/remote-storage-fix.

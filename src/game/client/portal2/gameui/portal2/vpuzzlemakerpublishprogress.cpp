@@ -211,12 +211,14 @@ bool CPuzzleMakerPublishProgress::PublishFile( )
 
 	Msg( "[PORATL2 PUZZLEMAKER]\tPublishing: Querying Steam with FileID %llu\n", puzzleInfo.m_uFileID );
 
+	// Steam may have become unavailable after the two cloud writes.
 	ISteamRemoteStorage *pRemoteStorage = GetISteamRemoteStorage();
-	if( !pRemoteStorage )
+	ISteamUtils *pSteamUtils = steamapicontext ? steamapicontext->SteamUtils() : nullptr;
+	if ( !pRemoteStorage || ( !publishedFileInfo && !pSteamUtils ) )
 	{
 		PublishingError( g_pVGuiLocalize->Find( "#PORTAL2_PuzzleMaker_PublishError_NoSteam" ) );
+		return false;
 	}
-
 
 	if( publishedFileInfo )
 	{
@@ -257,27 +259,19 @@ bool CPuzzleMakerPublishProgress::PublishFile( )
 	}
 	else
 	{
+		const AppId_t appID = pSteamUtils->GetAppID();
 		Msg( "[PORATL2 PUZZLEMAKER]\tPublishing: Published file not found.  Publishing...\n" );
 		Msg( "\t\tBSP: %s\n", szFinalBSPFilename );
 		Msg( "\t\tThumbnail: %s\n", szFinalPreviewFilename );
-		Msg( "\t\tAppID: %d\n", steamapicontext->SteamUtils()->GetAppID() );
+		Msg( "\t\tAppID: %d\n", appID );
 		Msg( "\t\tTitle: %s\n", puzzleInfo.m_strPuzzleTitle.Get() );
 		Msg( "\t\tDescription: %s\n", puzzleInfo.m_strDescription.Get() );
 
 		// Publish the file
-		SteamAPICall_t hSteamAPICall = k_uAPICallInvalid;
-		if ( pRemoteStorage )
-		{
-			hSteamAPICall = pRemoteStorage->PublishWorkshopFile( 
-							szFinalBSPFilename, 
-							szFinalPreviewFilename, 
-							steamapicontext->SteamUtils()->GetAppID(),
-							puzzleInfo.m_strPuzzleTitle,
-							puzzleInfo.m_strDescription,
-							m_eVisiblity,
-							&strArray,
-							k_EWorkshopFileTypeCommunity );
-		}
+		SteamAPICall_t hSteamAPICall = pRemoteStorage->PublishWorkshopFile(
+			szFinalBSPFilename, szFinalPreviewFilename, appID,
+			puzzleInfo.m_strPuzzleTitle, puzzleInfo.m_strDescription,
+			m_eVisiblity, &strArray, k_EWorkshopFileTypeCommunity );
 
 		// Validate the call
 		if ( hSteamAPICall != k_uAPICallInvalid )
