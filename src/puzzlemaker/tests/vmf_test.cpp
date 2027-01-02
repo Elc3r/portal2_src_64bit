@@ -617,6 +617,8 @@ int main( int argc, char **argv )
 	assert(Count(text,"item_dropper.vmf") == 1);
 	assert(Count(text,"cube_standard.vmf") == 0);
 	assert(Count(text,"paint_splat.vmf") == 0);
+	assert(Count(text,"instances/p2editor/placement_helper.vmf") == 1);
+	assert(Count(text,"instances/p2editor/faith_plate_target.vmf\"\n\t\"origin\" \"320 576 64\"") == 1);
 	assert(Count(text,"\"replace04\" \"$max_blob_speed 0\"") == 1);
 	assert(Count(text,"$blobs_per_second 10") == 1);
 	assert(Count(text,"\"paintinmap\" \"1\"") == 1);
@@ -650,6 +652,7 @@ int main( int argc, char **argv )
 		string vmf;
 		assert(ExportVMF(vertical,catalog,false,false,vmf));
 		assert(Count(vmf,"\"origin\" \"320 320 55.5\"") == 1);
+		assert(Count(vmf,"faith_plate_target.vmf") == 0);
 		assert(Count(vmf,"-helperTrigger") == 0);
 		assert(Count(vmf,"instance:animate_angled_relay;Trigger") == 1);
 		int64_t e, b, s, o;
@@ -661,6 +664,7 @@ int main( int argc, char **argv )
 		assert(Count(vmf,"\"origin\" \"320 320 56\"") == 1);
 		assert(Count(vmf,"\"launchTarget\" \"catapult10-helperTrigger\"") == 1);
 		assert(Count(vmf,"\"launchDirection\" \"-90 180 0\"") == 1);
+		assert(Count(vmf,"faith_plate_target.vmf") == 0);
 		assert(Count(vmf,"catapult10-helperTrigger\x1b" "Disable\x1b\x1b" "0\x1b-1") == 1);
 		assert(Count(vmf,"catapult10-helperTrigger\x1b" "Enable\x1b\x1b" "0\x1b-1") == 1);
 		assert(Count(vmf,"instance:animate_straightup_relay;Trigger") == 1);
@@ -671,6 +675,12 @@ int main( int argc, char **argv )
 		launcher.angles.y = 90;
 		assert(ExportVMF(vertical,catalog,false,false,vmf));
 		assert(Count(vmf,"\"launchDirection\" \"-90 -90 0\"") == 1);
+		// The separate target decal appears exactly at ceiling height.
+		launcher.catapultHeight = 4;
+		assert(ExportVMF(vertical,catalog,false,false,vmf));
+		assert(Count(vmf,"faith_plate_target.vmf\"\n\t\"origin\" \"320 320 448\"\n\t\"angles\" \"0 180 180\"") == 1);
+		assert(CountVMF(vertical,catalog,false,e,b,s,o));
+		assert(e == he+2 && b == hb && s == hs && o == ho);
 		// A wall mount offsets the origin along its normal, not Z.
 		launcher.properties["ITEM_PROPERTY_VERTICAL_ALIGNMENT"] = "0";
 		launcher.angles = {-90,-90,0};
@@ -678,6 +688,7 @@ int main( int argc, char **argv )
 		vertical.items[target] = chamber.items[target];
 		assert(ExportVMF(vertical,catalog,false,false,vmf));
 		assert(Count(vmf,"\"origin\" \"320 4 192\"") == 1);
+		assert(Count(vmf,"faith_plate_target.vmf") == 1);
 		assert(Count(vmf,"-helperTrigger") == 0);
 		CheckBrushes(vmf);
 	}
@@ -718,6 +729,7 @@ int main( int argc, char **argv )
 	assert(chamber.SetProperty(catalog,4,"ITEM_PROPERTY_PAINT_FLOW_TYPE","4"));
 	assert(ExportVMF(chamber,catalog,false,false,text));
 	assert(Count(text,"paint_dropper_bomb.vmf") == 1 && Count(text,"trigger_catapult") == 0);
+	assert(Count(text,"placement_helper.vmf") == 1);
 	assert(CountVMF(chamber,catalog,false,entities,brushes,sides,overlays));
 	Item wall = chamber.items[4];
 	wall.pos = {0,3,1};
@@ -726,6 +738,13 @@ int main( int argc, char **argv )
 	assert(ExportVMF(chamber,catalog,false,false,text));
 	assert(Count(text,"\"targetname\" \"paintdropper4-target\"\n\t\"origin\" \"448 448 0\"") == 1);
 	assert(Count(text,"\"targetname\" \"paintdropper4-catapult\"\n\t\"origin\" \"48 448 192\"") == 1);
+	assert(Count(text,"\"targetname\" \"placement_helper9\"\n"
+	                  "\t\"file\" \"instances/p2editor/placement_helper.vmf\"\n"
+	                  "\t\"origin\" \"448 448 64\"\n\t\"angles\" \"0 0 0\"\n"
+	                  "\t\"replace01\" \"$connectioncount 0\"\n\t\"replace02\" \"$start_enabled 1\"\n"
+	                  "\t\"replace03\" \"$helper_radius 64\"\n\t\"replace04\" \"$use_helper_angles 0\"\n"
+	                  "\t\"replace05\" \"$force_placement 0\"") == 1);
+	assert(chamber.items.size() == 5);
 	assert(Count(text,"\"physicsSpeed\" \"392.173\"") == 1);
 	int64_t e, b, s, o;
 	assert(CountVMF(chamber,catalog,false,e,b,s,o));

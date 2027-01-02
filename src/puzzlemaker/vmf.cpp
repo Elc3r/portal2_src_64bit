@@ -196,7 +196,7 @@ public:
 		for ( const Object &obj : objects )
 			if ( obj.def && !ExportItem(obj) )
 				return false;
-		if ( !Indicators() ) return false;
+		if ( !Indicators() || !PaintHelpers() ) return false;
 		// ExportAllFrames follows the generated items (ELF 0x9584b).
 		for ( const Object &obj : objects )
 			if ( obj.pane && !BarrierFrames(obj) ) return false;
@@ -307,6 +307,7 @@ private:
 	bool BarrierTiles( const Object &obj );
 	bool BarrierFrames( const Object &obj );
 	void Catapult( const Object &obj );
+	bool PaintHelpers();
 	bool PaintBomb( const Object &obj );
 	bool ExportItem( const Object &obj );
 	bool InstanceHeader( const Definition &def, size_t index, const string &name );
@@ -460,7 +461,10 @@ bool Exporter::Prepare()
 		}
 		if ( link.type == "CONNECTION_CATAPULT_TARGET" )
 		{
+			if ( from.def->type != "ITEM_CATAPULT" || to.def->type != "ITEM_CATAPULT_TARGET" ||
+			     from.target || to.target ) return false;
 			from.target = &to;
+			to.target = &from;
 			from.values["ITEM_PROPERTY_TARGET_NAME"] = from.name + "-target";
 			continue;
 		}
@@ -1071,6 +1075,31 @@ struct PaintTrajectory
 	}
 };
 
+// CItemPaintDropper::OnPreExport (ELF 0xde990, Mach-O 0xc1fc0)
+// creates one temporary placement helper per dispenser after lights and
+// indicators. Use the splat's mounting cell and angles even for wall shots.
+bool Exporter::PaintHelpers()
+{
+	if ( !paint ) return true;
+	const auto def = catalog.find("ITEM_PLACEMENT_HELPER");
+	size_t next = objects.size()+lights.size()+indicators.size()+panels.size();
+	for ( const Object &obj : objects )
+	{
+		if ( !obj.def || obj.def->type != "ITEM_DROPPER_PAINT" ) continue;
+		if ( !obj.target || def == catalog.end() ) return false;
+		const Item &splat = *obj.target->item;
+		Object helper;
+		helper.def = &def->second;
+		helper.values = helper.def->defaults;
+		const Cell origin = Times(splat.pos,Scale)+helper.def->offset;
+		if ( !InstanceAt(*helper.def,0,origin,splat.angles,helper.def->targetName+to_string(next++)) )
+			return false;
+		Replacements(helper);
+		End();
+	}
+	return true;
+}
+
 bool Exporter::PaintBomb( const Object &obj )
 {
 	// Vertical bombs fall freely. Wall dispensers use a 32-unit trigger
@@ -1523,8 +1552,19 @@ bool Exporter::ExportItem( const Object &obj )
 	const string &type = def.type;
 	if ( type == "ITEM_BARRIER" ) return BarrierTiles(obj);
 	if ( type == "ITEM_GOO" ) return true;
-	if ( type.find("_EXTENT") != string::npos || type == "ITEM_CATAPULT_TARGET" || obj.hasDropper )
+	if ( type.find("_EXTENT") != string::npos || obj.hasDropper )
 		return true;
+	// CItemCatapultTarget::Export (ELF 0xd3db0, Mach-O 0xb1a40) skips
+	// the bullseye and portal helper only when a vertical shot falls
+	// short of the ceiling. This instance is distinct from info_target.
+	if ( type == "ITEM_CATAPULT_TARGET" )
+	{
+		if ( !obj.target ) return false;
+		const Item &plate = *obj.target->item;
+		if ( VerticalLaunch(item) && Basis(item.angles).z.z == -1 &&
+		     MountingPoint(item).z-MountingPoint(plate).z > plate.catapultHeight*Scale )
+			return true;
+	}
 	if ( !obj.def->overlays.empty() && !Signs(obj) )
 		return false;
 	// The co-op entrance uses the ordinary slot-zero export (ELF
@@ -1621,8 +1661,22 @@ bool Exporter::ExportItem( const Object &obj )
 		for ( int i = 0; i <= rail.Length(); ++i )
 		{
 			const Cell p = rail.Position(item,reverse ? rail.Length()-i : i);
+			const Cell origin = Times(p,Scale)+def.offset;
+			// ELF 0xe86af, 0xe89dc and Mach-O 0xd3af0. Only the local
+			// +X end of a nonempty rail can be sealed on all sides
+			// except -forward, where the next track cell must be open.
+			if ( rail.Length() && !rail.axis && i == (reverse ? 0 : rail.Length()) )
+			{
+				const Basis basis(item.angles);
+				if ( grid.Solid(p+basis.x) && grid.Solid(p+basis.y) && grid.Solid(p+Times(basis.y,-1)) &&
+				     grid.Solid(p+basis.z) && grid.Solid(p+Times(basis.z,-1)) )
+				{
+					if ( !InstanceAt(def,0,origin,item.angles,"") ) return false;
+					End();
+				}
+			}
 			size_t track = !rail.Length() ? 6 : i == 0 ? 1 : i == rail.Length() ? 3 : 2;
-			if ( !InstanceAt(def,track,Times(p,Scale)+def.offset,angles,"") ) return false;
+			if ( !InstanceAt(def,track,origin,angles,"") ) return false;
 			End();
 		}
 	}

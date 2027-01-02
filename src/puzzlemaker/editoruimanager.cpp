@@ -1166,17 +1166,23 @@ void CPuzzleMaker::OnKeyCodeTyped( ButtonCode_t code )
 	else if ( code == KEY_E ) viewport.Orbit(12,0);
 	else if ( code == KEY_F ) viewport.Orbit(0,12);
 	else if ( code == KEY_R && !shift ) viewport.Orbit(0,-12);
-	else if ( code == KEY_R && selected >= 0 )
+	else if ( code == KEY_R && selected >= 0 && size_t(selected) < chamber.items.size() )
 	{
 		Item item = chamber.items[selected];
-		if ( !RotateOnSurface(item) ) return;
+		auto def = catalog.find(item.type);
+		if ( def == catalog.end() ) return;
 		Chamber next = chamber;
-		if ( next.Place(catalog,item,selected) )
+		if ( def->second.movementHandle == "HANDLE_5_POSITIONS" )
 		{
-			history.Record(chamber);
-			chamber = std::move(next);
-			Changed();
+			// Keyboard access to the five-way handle. Shift+R moves out
+			// then turns by +90 degrees, Alt+Shift+R returns to center.
+			const int config = alt ? 11 : (item.type.find("_OFFSET") == std::string::npos ? 0 : 27);
+			if ( !next.SetLaserConfig(catalog,selected,config) ) return;
 		}
+		else if ( !RotateOnSurface(item) || !next.Place(catalog,item,selected) ) return;
+		history.Record(chamber);
+		chamber = std::move(next);
+		Changed();
 	}
 	else if ( (code == KEY_P || code == KEY_O || code == KEY_LBRACKET || code == KEY_RBRACKET) && face >= 0 )
 	{

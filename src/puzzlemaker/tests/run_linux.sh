@@ -12,7 +12,7 @@ TMPDIR=$(mktemp -d "$HOME/puzzlemaker_bins/tests.XXXXXXXX")
 trap 'rm -rf "$TMPDIR"' EXIT
 export LD_LIBRARY_PATH="$PWD/../../game/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 data=../../game/portal2_dlc2
-for test in save wheel cursor items goo antline_obstacles indicator_panels rail piston panel door vmf assets barrier frame replay shell complex vmf_chunks; do
+for test in save wheel cursor items goo antline_obstacles indicator_panels laser rail piston panel door vmf assets barrier frame replay shell complex vmf_chunks; do
     extra=()
     if [[ $test == vmf_chunks ]]; then
         extra=(../public/chunkfile.cpp ../lib/public/linux64/tier2.a)
@@ -97,7 +97,7 @@ for test in save wheel cursor items goo antline_obstacles indicator_panels rail 
                     grep -aq 'SilentDissolve' "$TMPDIR/pool.bsp"
                 )
             fi ;;
-        save|antline_obstacles|indicator_panels|rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
+        save|antline_obstacles|indicator_panels|laser|rail|piston|panel) "$TMPDIR/$test" "$data/scripts/editoritems.txt" ;;
         door)
             "$TMPDIR/$test" "$data/scripts/editoritems.txt" "$TMPDIR/coop.vmf" "$TMPDIR/stock.vmf"
             if [[ -f ../../game/bin/portal2.fgd && -d ../../game/sdk_content/maps/instances/p2editor ]]; then

@@ -53,14 +53,9 @@ Cell Direction( const Basis &basis, int id )
 
 }
 
-// VectorAngles for the 24 axial orientations (ELF 0x115360).
 Cell Barrier::EdgeAngles( Cell forward, Cell up )
 {
-	auto yaw = []( Cell v ) { return v.y ? v.y*90 : v.x < 0 ? 180 : 0; };
-	if ( forward.z )
-		return {-90*forward.z,yaw({-forward.z*up.x,-forward.z*up.y,0}),0};
-	const int roll = up.z ? (up.z < 0 ? 180 : 0) : 90*(forward.y*up.x-forward.x*up.y);
-	return {0,yaw(forward),roll};
+	return Basis::Angles(forward,up);
 }
 
 // The anchor owns three extents (ELF 0xbe2f0 and 0xbe3d0). Recover

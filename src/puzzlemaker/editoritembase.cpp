@@ -653,6 +653,46 @@ bool RotateOnSurface( Item &item )
 	return false;
 }
 
+// CEditorItemBase::SetConfig (ELF 0x793c0, Mach-O 0x2c4e0). The offset
+// lives in the instance and footprint, not LocalPos. Transmute in place
+// so the wire endpoints, item properties and mounting point stay intact.
+bool Chamber::SetLaserConfig( const Catalog &catalog, int index, int config )
+{
+	if ( !InRange(*this,index) || (config != 11 && (config < 0 || config > 27 || config % 9)) )
+		return false;
+	Item &item = items[index];
+	auto source = catalog.find(item.type);
+	if ( source == catalog.end() || source->second.movementHandle != "HANDLE_5_POSITIONS" ) return false;
+	static const struct { const char *center, *offset; } lasers[] = {
+		{ "ITEM_LASER_EMITTER_CENTER", "ITEM_LASER_EMITTER_OFFSET" },
+		{ "ITEM_LASER_CATCHER_CENTER", "ITEM_LASER_CATCHER_OFFSET" },
+		{ "ITEM_LASER_RELAY_CENTER", "ITEM_LASER_RELAY_OFFSET" }
+	};
+	for ( const auto &laser : lasers )
+	{
+		if ( item.type != laser.center && item.type != laser.offset ) continue;
+		const char *type = config == 11 ? laser.center : laser.offset;
+		auto target = catalog.find(type);
+		if ( target == catalog.end() || target->second.movementHandle != "HANDLE_5_POSITIONS" ) return false;
+		if ( item.type == type && (config == 11 || config == 0) ) return false;
+		Item next = item;
+		next.type = type;
+		// Rotate (ELF 0x792a0) negates config * 10 around local up,
+		// then calls the same axial VectorAngles as the barrier handles.
+		if ( config != 11 )
+		{
+			static const Cell directions[] = { {1,0,0}, {0,-1,0}, {-1,0,0}, {0,1,0} };
+			const Basis basis(item.angles);
+			next.angles = Basis::Angles(basis.Apply(directions[config/9]),basis.z);
+		}
+		std::swap(item,next);
+		if ( CheckPlacement(*this,catalog) ) return true;
+		std::swap(item,next);
+		return false;
+	}
+	return false;
+}
+
 bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 {
 	auto def = catalog.find(item.type);
@@ -711,7 +751,10 @@ bool Chamber::Place( const Catalog &catalog, Item item, int moving )
 			Barrier span;
 			if ( !span.Read(*this,moving) || !span.Write(next,moving) ) return false;
 		}
-		else if ( !SetPistonExtents(next,moving) ) return false;
+		// OnMoved (ELF 0xe4ff0) measures both handles along the old
+		// normal before projecting those distances onto the new one.
+		else if ( !PistonExport(*this,moving,next.items[moving].properties) ||
+		          !SetPistonExtents(next,moving) ) return false;
 		if ( !CheckPlacement(next,catalog) ) return false;
 		*this = std::move(next);
 		return true;
@@ -789,6 +832,8 @@ bool Chamber::Copy( const Catalog &catalog, int index, Cell destination, const C
 	if ( angles ) item.angles = *angles;
 	item.properties.erase(Count);
 	item.properties.erase(CountPolarity);
+	// CopyItemData (ELF 0xe4dc0) also uses the source handle positions.
+	if ( item.type == "ITEM_PISTON_PLATFORM" && !PistonExport(*this,index,item.properties) ) return false;
 	if ( item.type != "ITEM_RAIL_PLATFORM" && !IsBarrier(item) ) return Place(catalog,std::move(item));
 	Chamber next = *this;
 	if ( !next.Place(catalog,std::move(item)) ) return false;
@@ -892,6 +937,9 @@ bool Chamber::SetProperty( const Catalog &catalog, int index, const std::string 
 		return (value == "0" || value == "1") && SwitchDoors(*this,catalog,value == "1");
 	if ( (key == DropperSwitch || IsExitDoor(items[index])) && value != "0" && value != "1" ) return false;
 	Chamber next = *this;
+	// Use the measured stroke as the baseline for changing a single level.
+	if ( items[index].type == "ITEM_PISTON_PLATFORM" &&
+	     !PistonExport(*this,index,next.items[index].properties) ) return false;
 	next.items[index].properties[key] = value;
 	// CItemRailPlatform::OnPropertyChanged (ELF 0xe7c20). Turning
 	// oscillation off retracts all four extents before revalidation.

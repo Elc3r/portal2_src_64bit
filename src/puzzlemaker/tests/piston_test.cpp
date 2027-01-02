@@ -202,6 +202,32 @@ int main( int argc, char **argv )
 	for ( const char *part : { "lift_standalone.vmf", "$top_level 4", "$bottom_level 1", "$start_up 1", "$allow_auto_trigger 0" } )
 		assert(vmf.find(part) != std::string::npos);
 	assert(loaded.items[3].properties.at(top) == "2");
+	// CopyItemData and OnMoved derive the stroke from the source handles.
+	// The cached top (2) would fit at floor level under a normal ceiling,
+	// but the actual start (4) only fits under the raised ceiling.
+	{
+		Chamber edited = loaded;
+		Item floor = edited.items[3];
+		floor.angles = {};
+		floor.pos = {4,2,0};
+		assert(!edited.Place(catalog,floor,3));
+		assert(!edited.Copy(catalog,3,floor.pos,&floor.angles));
+		assert(edited.items.size() == 6 && edited.items[3].properties.at(top) == "2");
+		assert(edited.Copy(catalog,3,{0,2,1}));
+		assert(edited.items[7].pos == Cell(4,2,1) && edited.items[8].pos == Cell(1,2,1));
+		assert(edited.items[6].properties.at(top) == "4" && edited.items[6].properties.at(trigger) == "0");
+		floor.pos = {3,3,0};
+		assert(edited.Remove(6) && edited.Place(catalog,floor,3));
+		assert(edited.items[4].pos == Cell(3,3,4) && edited.items[5].pos == Cell(3,3,1));
+		assert(edited.items[3].properties.at(top) == "4" && edited.items[3].properties.at(trigger) == "1");
+		assert(edited.Valid(catalog));
+	}
+	{
+		Chamber edited = loaded;
+		assert(edited.SetProperty(catalog,3,bottom,"2"));
+		assert(edited.items[4].pos == Cell(4,3,1) && edited.items[5].pos == Cell(2,3,1));
+		assert(edited.items[3].properties.at(top) == "4");
+	}
 	assert(DragPistonGrip(loaded,catalog,3,true,1));
 	assert(loaded.items[5].pos == Cell(2,3,1) && loaded.items[4].pos == Cell(4,3,1));
 	assert(loaded.items[3].properties.at(top) == "4" && loaded.items[3].properties.at(bottom) == "2");

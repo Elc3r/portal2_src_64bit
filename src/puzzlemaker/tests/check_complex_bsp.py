@@ -64,6 +64,10 @@ def verify(path):
     one("prop_tractor_beam", r"tbeam\d+-tbeam")
     plate = one("trigger_catapult", r"catapult\d+-trigger")
     one("info_target", re.escape(plate["launchTarget"]), origin="576 448 128")
+    # The SDK target instance places a decal 3 units above the landing
+    # surface and a separate portal placement helper 8 units above it.
+    one("infodecal", texture="signage/mgf_overlay_bullseye_smaller", origin="576 448 131")
+    one("info_placement_helper", origin="576 448 136", radius="64")
 
     # The secondary observation room and ceiling light have unnamed props.
     # Match their positions to exclude the main window and corridor lights.
@@ -92,6 +96,19 @@ def verify(path):
         one(kind, target)
         if outputs[relay, "OnTrigger"] != [[target, action, param, "0", "-1"]]:
             raise ValueError(f"{relay} does not send {action} {param} to {target}")
+
+    # The four dispensers have independent helpers on their floor splats.
+    # They spawn disabled and each enabled branch must address its own relay.
+    for x in (960, 1088, 1216, 1344):
+        helper = one("info_placement_helper", r"placement_helper\d+-placement_helper",
+                     origin=f"{x} 960 128", radius="64", StartDisabled="1",
+                     force_placement="0", snap_to_helper_angles="0")
+        prefix = helper["targetname"].split("-")[0]
+        branch = one("logic_branch", prefix + "-branch_toggle", InitialValue="1")
+        relay = one("logic_relay", prefix + "-helper_enable_rl")["targetname"]
+        if outputs[branch["targetname"], "OnTrue"] != [[relay, "Trigger", "", "0", "-1"]]:
+            raise ValueError(f"Missing paint placement helper activation for {prefix}")
+        relay_output(relay, "info_placement_helper", "placement_helper", "Enable", "")
 
     # Follow the sender and receiver proxy slots selected by VBSP. Slot
     # numbers and instance suffixes can change when more items are added.

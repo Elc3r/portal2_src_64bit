@@ -66,6 +66,14 @@ int main( int argc, char **argv )
 		assert(grip.outward == 0 && grip.normal == 0);
 		Chamber preview = room;
 		assert(DragRailGrip(preview,catalog,3,i,1));
+		// Moving a handle keeps all four child identities and orientations.
+		// In particular, +/-Y use slots 1 and 3, not rotated X handles.
+		for ( int j = 0; j < 4; ++j )
+		{
+			const Item &child = preview.items[4+j];
+			assert(child.angles == room.items[4+j].angles);
+			assert(child.pos == (i == j ? lift.pos+directions[j] : lift.pos));
+		}
 		std::vector<RailGrip> ends;
 		assert(RailGrips(preview,3,ends) && ends.size() == 2);
 		const RailGrip &extended = ends[i/2];
@@ -126,6 +134,43 @@ int main( int argc, char **argv )
 	string vmf;
 	assert(ExportVMF(room,catalog,false,false,vmf));
 	assert(Count(vmf,"lift_track_single.vmf") == 1);
+	// A one-cell pocket at the forward end gets a grate as well as a
+	// normal end segment. Turn the platform around, keeping the same
+	// occupied cells, to check both world directions and the budget.
+	for ( int dir : {1,-1} )
+	{
+		Chamber pocket = room;
+		Item platform = lift;
+		platform.angles.y = dir == 1 ? 0 : 180;
+		assert(pocket.Place(catalog,platform,3));
+		const int x = lift.pos.x+dir;
+		pocket.grid.At({x+dir,2,0}).solid = true;
+		pocket.grid.At({x,1,0}).solid = true;
+		pocket.grid.At({x,3,0}).solid = true;
+		pocket.grid.At({x,2,1}).solid = true;
+		assert(DragRailGrip(pocket,catalog,3,0,1));
+		assert(ExportVMF(pocket,catalog,false,false,vmf));
+		const string grate = "lift_track_bottom_grate.vmf";
+		assert(Count(vmf,grate) == 1);
+		assert(Count(vmf,"lift_track_bottom.vmf") == 1 && Count(vmf,"lift_track_top.vmf") == 1);
+		const size_t pos = vmf.find(grate);
+		const string record = vmf.substr(pos,vmf.find('}',pos)-pos);
+		assert(record.find(dir == 1 ? "576 320 64" : "320 320 64") != string::npos);
+		assert(record.find(dir == 1 ? "\"0 0 0\"" : "\"0 180 0\"") != string::npos);
+		int64_t e,b,s,o,e2,b2,s2,o2;
+		assert(CountVMF(pocket,catalog,false,e,b,s,o));
+		Chamber backwards = pocket;
+		platform.angles.y = dir == 1 ? 180 : 0;
+		Rail reversed;
+		reversed.behind = 1;
+		backwards.items[3].angles = platform.angles;
+		assert(ResizeRail(backwards,catalog,3,reversed));
+		assert(ExportVMF(backwards,catalog,false,false,vmf) && Count(vmf,grate) == 0);
+		assert(CountVMF(backwards,catalog,false,e2,b2,s2,o2));
+		assert(e-e2 == 2 && b-b2 == 4 && s-s2 == 24 && o == o2);
+		pocket.grid.At({x,2,1}).solid = false;
+		assert(ExportVMF(pocket,catalog,false,false,vmf) && Count(vmf,grate) == 0);
+	}
 	int64_t entities,brushes,sides,overlays;
 	assert(CountVMF(room,catalog,false,entities,brushes,sides,overlays));
 	rail.axis = 1;
@@ -185,12 +230,15 @@ int main( int argc, char **argv )
 	Chamber loaded;
 	assert(ReadPuzzle(*puzzle,loaded,info,dirty) && loaded.Valid(catalog));
 	assert(rail.Read(loaded,3) && rail.axis == 1 && rail.behind == 2 && rail.ahead == 1);
+	assert(loaded.items[5].pos == Cell(3,3,0) && loaded.items[7].pos == Cell(3,0,0));
 	assert(loaded.Copy(catalog,3,{4,2,0}) && rail.Read(loaded,9) && rail.Length() == 3);
+	assert(loaded.items[11].pos == Cell(4,3,0) && loaded.items[13].pos == Cell(4,0,0));
 	assert(!loaded.Copy(catalog,3,{1,0,0}) && loaded.items.size() == 14);
 	assert(loaded.Remove(9));
 	Item rotated = loaded.items[3];
 	assert(RotateOnSurface(rotated) && loaded.Place(catalog,rotated,3));
 	assert(rail.Read(loaded,3) && rail.axis == 1 && rail.Length() == 3);
+	assert(loaded.items[5].pos == Cell(2,2,0) && loaded.items[7].pos == Cell(5,2,0));
 	assert(ExportVMF(loaded,catalog,false,false,vmf) && Count(vmf,"$travel_direction 0 270 0") == 1);
 	loaded.items[5].pos = {3,3,0};
 	assert(!loaded.Valid(catalog) && !ExportVMF(loaded,catalog,false,false,vmf));

@@ -42,6 +42,17 @@ struct Basis
 		z = Cell(cr*sp*cy+sr*sy, cr*sp*sy-sr*cy, cr*cp);
 	}
 
+	// VectorAngles for the 24 axial orientations (ELF 0x115360,
+	// Mach-O 0x10eb20). Vertical forward vectors always use zero roll.
+	static Cell Angles( Cell forward, Cell up )
+	{
+		auto yaw = []( Cell v ) { return v.y ? v.y*90 : v.x < 0 ? 180 : 0; };
+		if ( forward.z )
+			return {-90*forward.z,yaw({-forward.z*up.x,-forward.z*up.y,0}),0};
+		const int roll = up.z ? (up.z < 0 ? 180 : 0) : 90*(forward.y*up.x-forward.x*up.y);
+		return {0,yaw(forward),roll};
+	}
+
 	Cell Apply( Cell p ) const
 	{
 		return Cell( x.x*p.x + y.x*p.y + z.x*p.z,
@@ -212,6 +223,8 @@ struct Chamber
 	void Initialize();
 	void Initialize( const Catalog &catalog );
 	bool Place( const Catalog &catalog, Item item, int moving = -1 );
+	// Five-way handles use relative clockwise turns (0, 9, 18, 27) or center (11).
+	bool SetLaserConfig( const Catalog &catalog, int index, int config );
 	bool Copy( const Catalog &catalog, int index, Cell destination, const Cell *angles = nullptr );
 	bool Remove( int index );
 	bool SetVolume( const Catalog &catalog, Cell lo, Cell hi, bool solid );

@@ -118,13 +118,16 @@ bool Rail::Write( Chamber &room, int index ) const
 	Item &item = room.items[index];
 	if ( !room.grid.Contains(Position(item,0)) || !room.grid.Contains(Position(item,Length())) ) return false;
 	const Basis b(item.angles);
+	// UpdateExtentPosition (ELF 0xe7a80, Mach-O 0xd1480) rotates each
+	// child by its slot * 90 degrees. Extending Y changes slots 1 and 3.
+	// Only a collapsed track uses the first arrow to store the UI axis.
 	for ( int i = 0; i < 4; ++i )
 	{
 		Item &handle = room.items[handles[i]];
-		const int direction = (i+axis)%4;
+		const int direction = Length() ? i : (i+axis)%4;
 		const Cell dir = Scale(direction%2 ? b.y : b.x,direction >= 2 ? -1 : 1);
 		handle.angles = Orientation(dir,b.z);
-		handle.pos = item.pos + Scale(dir,i%2 == 0 ? (i >= 2 ? behind : ahead) : 0);
+		handle.pos = item.pos + Scale(dir,i%2 == axis ? (i >= 2 ? behind : ahead) : 0);
 	}
 	Export(item,item.properties);
 	return true;
@@ -199,6 +202,7 @@ bool DragRailGrip( Chamber &room, const Catalog &catalog, int index, int id, int
 	}
 	if ( reached == distance ) return false;
 	distance = reached;
+	if ( !rail.Length() ) rail.axis = 0;
 	return ResizeRail(room,catalog,index,rail);
 }
 }
